@@ -174,7 +174,7 @@ Our dashboard includes one-click presets demonstrating all five required Track 1
 ```text
 gaadiclear-inferathon/
 ├── README.md                      # Project docs, checkpoint diagram & judge summary (Data/Pitch Lead)
-├── LICENSE                        # MIT / Apache 2.0 Open-Source License (Required for submission)
+├── LICENSE                        # Apache 2.0 Open-Source License (Required for submission)
 ├── .env.example                   # Environment template for SIE_API_KEY
 ├── package.json                   # Next.js 14 + TypeScript + Tailwind + OpenAI SDK
 ├── data/
@@ -200,7 +200,7 @@ gaadiclear-inferathon/
 
 1. **Clone & install dependencies:**
    ```bash
-   git clone https://github.com/<YOUR_USERNAME>/gaadiclear-inferathon.git
+   git clone https://github.com/VIHAR2212/gaadiclear-inferathon.git
    cd gaadiclear-inferathon
    npm install
    ```
@@ -227,6 +227,6 @@ gaadiclear-inferathon/
 
 ## 📜 License & Republish Permission
 
-This project is licensed under the **MIT License** (see the `LICENSE` file in this repository).
+This project is licensed under the **Apache License 2.0** (see the `LICENSE` file in this repository).
 
 "Superlinked has permission to republish this project as an example."
