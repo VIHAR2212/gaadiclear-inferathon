@@ -1,143 +1,149 @@
-# 🚗 GaadiClear — Vernacular Peer-to-Peer Used Vehicle RC, Challan & Escrow Agent
+<div align="center">
 
-> **Built for Infer-a-Thon (Superlinked × Geek Room) • Track 1: Agentic Businesses in India (B2C)**
+# 🚗 GaadiClear
+### Vernacular Used-Vehicle Escrow & Indian RTO Verification Agent
 
-* **Workflow:** Peer-to-peer used vehicle buyers and sellers in India currently verify RC smart cards, active bank hypothecation, pending traffic e-challans, and handwritten *bech-nama* (delivery notes) manually across WhatsApp chats, risking hidden fines, unclosed loans, and post-sale legal liability.
-* **Input:** Photos of the RC smart card, handwritten *bech-nama* receipt, and UPI token screenshots; PDFs of the Parivahan e-challan report, insurance policy, and Bank Form 35 NOC; and buyer/seller WhatsApp voice notes and texts in Marathi, Hindi, and English.
-* **Action:** Extracts typed vehicle and payment records via Superlinked Inference Engine (SIE) specialist models, cross-matches chassis/engine numbers and messy references against Indian RTO rules with confidence scores, holds escrow payout if hypothecation or challans fail compliance checks, masks PII, and sends guardrail-checked bilingual updates for human approval.
-* **Proof:** Structured reconciliation JSON with per-field confidence scores, deterministic rule-audit logs, blocked unsafe/premature payout states, and verified bilingual messages across 5 real-world test cases.
+**Turn messy WhatsApp voice notes, handwritten *bech-nama* slips, UPI screenshots, and RTO PDFs into verified, guardrail-protected escrow payouts.**
+
+[Summary](#-judge-summary) • [Checkpoints](#-build-checkpoints) • [Architecture](#-sie-multi-model-architecture) • [State Machine](#-decision-state-machine--5-demo-cases) • [Quick Start](#-quick-start)
+
+![License](https://img.shields.io/badge/License-Apache_2.0-2563eb?style=for-the-badge)
+![Track](https://img.shields.io/badge/Infer--a--Thon-Track_1_B2C-10b981?style=for-the-badge)
+![SIE](https://img.shields.io/badge/Superlinked-SIE_Serverless-f97316?style=for-the-badge)
+![Stack](https://img.shields.io/badge/Next.js_14-TypeScript-0f172a?style=for-the-badge)
+
+</div>
 
 ---
 
-## 📍 Project Checkpoint & Progress Tracker
+## 📋 Judge Summary
 
-> **Note for Teammates & AI Assistants:** Use this diagram to track what is already built in the repo and what each team member is executing next before the **December 7** submission deadline.
+* **Workflow:** Peer-to-peer used vehicle buyers and sellers in India currently verify RC smart cards, bank hypothecation, pending traffic e-challans, and handwritten *bech-nama* notes manually across WhatsApp chats—risking hidden fines, unclosed loans, and post-sale legal liability.
+* **Input:** RC smart card & handwritten *bech-nama* photos, UPI token screenshots, Parivahan e-challan & Bank Form 35 NOC PDFs, and buyer/seller WhatsApp voice notes and texts in Marathi, Hindi, and English.
+* **Action:** Extracts typed records via Superlinked Inference Engine (SIE) specialist models, cross-matches chassis numbers and messy references against RTO rules with confidence scores, locks escrow if hypothecation or challans fail compliance checks, redacts PII, and sends guardrail-screened bilingual updates for human approval.
+* **Proof:** Structured reconciliation JSON with per-field confidence scores, deterministic rule-audit logs, blocked unsafe/premature payout states, and verified bilingual messages across 5 real-world test cases.
+
+> **Closest Existing Product & Gap:** **Cars24 / Spinny** (India) and **Carvana** (Global) act as full-stack dealerships that inspect inventory via rigid web forms and charge 8–15% dealer margins. **Zero consumer agents** audit peer-to-peer Indian RTO documents, handwritten chits, and Marathi/Hindi WhatsApp voice negotiations to gate an escrow payout.
+
+---
+
+## 🗺️ Build Checkpoints
 
 ```mermaid
 flowchart LR
-    CP1["✅ Checkpoint 1<br/>Repo & Type Contract<br/>(Completed)"] --> CP2["🔄 Checkpoint 2<br/>Public Repo, License & SIE Keys<br/>(In Progress)"]
-    CP2 --> CP3["⏳ Checkpoint 3<br/>Live OCR, Whisper & Guard<br/>(Dec 2–3)"]
-    CP3 --> CP4["⏳ Checkpoint 4<br/>5 Real Indian Test Bundles<br/>(Dec 3–4)"]
-    CP4 --> CP5["⏳ Checkpoint 5<br/>Vercel Deploy & QA Audit<br/>(Dec 5–6)"]
-    CP5 --> CP6["🏁 Checkpoint 6<br/>Final Video & Submit<br/>(Dec 7 Deadline)"]
+    C1["✅ CP1: Setup<br/>Next.js + deal.ts<br/>DONE"] --> C2["✅ CP2: Compliance<br/>Public + Apache 2.0<br/>DONE"]
+    C2 --> C3["🔄 CP3: SIE Wiring<br/>Live API & Slugs<br/>ACTIVE"]
+    C3 --> C4["⏳ CP4: Real Fixtures<br/>Audio, PDFs & Chits<br/>Dec 3–4"]
+    C4 --> C5["⏳ CP5: Ship & QA<br/>Vercel + 5-Case Audit<br/>Dec 5–6"]
+    C5 --> C6["🏁 CP6: Submit<br/>Demo Video + Repo<br/>Dec 7"]
 
-    style CP1 fill:#065f46,stroke:#10b981,color:#ecfdf5,stroke-width:2px
-    style CP2 fill:#1e3a8a,stroke:#3b82f6,color:#eff6ff,stroke-width:2px
-    style CP3 fill:#1e293b,stroke:#64748b,color:#f8fafc
-    style CP4 fill:#1e293b,stroke:#64748b,color:#f8fafc
-    style CP5 fill:#1e293b,stroke:#64748b,color:#f8fafc
-    style CP6 fill:#7c2d12,stroke:#f97316,color:#fff7ed,stroke-width:2px
+    style C1 fill:#065f46,stroke:#10b981,color:#ecfdf5,stroke-width:2px
+    style C2 fill:#065f46,stroke:#10b981,color:#ecfdf5,stroke-width:2px
+    style C3 fill:#1e3a8a,stroke:#3b82f6,color:#eff6ff,stroke-width:2px
+    style C4 fill:#1e293b,stroke:#64748b,color:#f8fafc
+    style C5 fill:#1e293b,stroke:#64748b,color:#f8fafc
+    style C6 fill:#7c2d12,stroke:#f97316,color:#fff7ed,stroke-width:2px
 ```
 
 ---
 
-## 🎯 The Problem & Why Existing Solutions Fail
+## 🧠 SIE Multi-Model Architecture
 
-### The Real-World Indian B2C Pain Point
-Every year, millions of Indian consumers buy and sell used two-wheelers and cars directly peer-to-peer (via OLX, Facebook Marketplace, or society referrals) to avoid 8–15% dealership commissions. However, these deals break down because critical facts are trapped in messy, unstructured formats:
-1. **Unclosed Bank Loans (Hypothecation Trap):** An RC card still shows *"Hypothecated to HDFC/ICICI Bank"*, while the seller sends a Hindi voice note claiming *"Loan khatam ho gaya hai, NOC agle hafte dunga"*—leaving the buyer legally unable to transfer RC ownership under **Motor Vehicles Rule 61**.
-2. **Hidden Traffic e-Challans:** Unpaid Parivahan speed/signal fines surface months later, despite verbal agreements in Marathi/Hindi voice notes to deduct them from the final price.
-3. **Unverified Handwritten *Bech-Nama* & Third-Party UPI:** Token advances arrive from relatives' UPI accounts, and delivery receipts are scribbled on ruled notebook paper with smudged amounts.
-
-### Closest Existing Product & What GaadiClear Handles That It Doesn't
-* **Closest Global & Indian Products:** **Cars24 / Spinny** (India) and **Carvana / AutoTrader** (Global).
-* **The Unsolved Gap:** Existing platforms are full-stack dealerships that inspect inventory themselves using rigid web forms and take a heavy margin. **Zero consumer agents** ingest vernacular WhatsApp voice notes, handwritten *bech-nama* photos, UPI screenshots, and RTO/Bank PDFs to deterministically audit compliance and gate a peer-to-peer escrow payout.
-
----
-
-## 🧠 Architecture & Superlinked SIE Stack
-
-Instead of sending every multimodal task to one slow, expensive frontier LLM, **GaadiClear** routes each specialized subtask to task-specific open models hosted on **SIE Serverless** (`https://api.superlinked.com/v1`) via the OpenAI-compatible SDK.
+Instead of routing every task to one slow frontier LLM, **GaadiClear** chains **8 specialist open models** on **SIE Serverless** (`https://api.superlinked.com/v1`):
 
 ```mermaid
 flowchart TD
-    subgraph Inputs["1. Messy Multimodal Inputs (3+ Formats, 2+ Languages)"]
-        I1["📷 RC Card & Handwritten Bech-Nama Photos"]
-        I2["📄 Parivahan e-Challan & Form 35 NOC PDFs"]
-        I3["🎙️ Marathi / Hindi WhatsApp Voice Notes"]
-        I4["💸 UPI Token Screenshots & Chat Drafts"]
+    subgraph IN["📥 Messy Deal Stream (4 Formats • 3 Languages)"]
+        A1["📷 RC Card & Handwritten Slip"]
+        A2["📄 Parivahan & Form 35 NOC PDFs"]
+        A3["🎙️ Marathi / Hindi Voice Notes"]
+        A4["💸 UPI Screenshots & Chat Drafts"]
     end
 
-    subgraph SIE["2. Superlinked Inference Engine (SIE Serverless)"]
-        M1["zai-org/GLM-OCR<br/>(Photo & Receipt OCR)"]
-        M2["lightonai/LightOnOCR-3<br/>(Structured PDF Parsing)"]
-        M3["openai/whisper-large-v3-turbo<br/>(Vernacular Speech-to-Text)"]
-        M4["Qwen/Qwen3-Reranker-4B<br/>(Fuzzy Vehicle & Clause Match)"]
-        M5["google/gemma-4-31b<br/>(Typed JSON Reconciliation)"]
-        M6["MoritzLaurer/DeBERTa-v3-large<br/>(Deterministic RTO Rule Checks)"]
-        M7["superlinked/GLINER-PII<br/>(Aadhaar, Phone & Address Masking)"]
-        M8["Qwen/Qwen3Guard-4B + HY-MT2<br/>(Safety Guardrail & Bilingual Reply)"]
+    subgraph SIE["⚡ Superlinked Inference Engine (SIE Serverless)"]
+        S1["zai-org/GLM-OCR<br/><i>Photo & UPI Extraction</i>"]
+        S2["lightonai/LightOnOCR-2-1B<br/><i>PDF Table & Clause Parse</i>"]
+        S3["SIE Speech-to-Text<br/><i>Vernacular Voice Transcription</i>"]
+        S4["Snowflake Embed + Qwen3-Reranker-4B<br/><i>Fuzzy Vehicle & Clause Match</i>"]
+        S5["Qwen/Qwen3.8-27B-FP8<br/><i>Typed JSON & Escrow Math</i>"]
+        S6["MoritzLaurer/deberta-v3-large-zeroshot-v2.0<br/><i>Yes/No RTO Rule Gate</i>"]
+        S7["numind/NuNER_Zero-span + Redact PII<br/><i>Mask Aadhaar, Phone & Address</i>"]
+        S8["Qwen/Qwen3Guard-Gen-4B + Translation<br/><i>Safety Filter & Bilingual Reply</i>"]
     end
 
-    subgraph Output["3. Verifiable Output & Human Gate"]
-        O1["📦 Structured Deal JSON + Confidence Scores"]
-        O2["🔒 Escrow Hold / Unlock + Human Approval Button"]
+    subgraph OUT["🔐 Verifiable Output"]
+        O1["📦 Structured Deal JSON"]
+        O2["👤 Human-in-the-Loop Escrow Gate"]
     end
 
-    I1 --> M1
-    I2 --> M2
-    I3 --> M3
-    I4 --> M1
-    M1 & M2 & M3 --> M4 --> M5 --> M6 --> M7 --> M8
-    M8 --> O1 & O2
+    A1 & A4 --> S1
+    A2 --> S2
+    A3 --> S3
+    S1 & S2 & S3 --> S4 --> S5 --> S6 --> S7 --> S8
+    S8 --> O1 & O2
+
+    style IN fill:#0f172a,stroke:#334155,color:#f8fafc
+    style SIE fill:#111827,stroke:#f97316,color:#f8fafc
+    style OUT fill:#064e3b,stroke:#10b981,color:#ecfdf5
 ```
-
-### SIE Serverless Models Used
-
-| Pipeline Stage | Specific Job in GaadiClear | SIE Serverless Model | Role |
-| :--- | :--- | :--- | :--- |
-| **Audio Transcription** | Transcribe Marathi, Hindi & Hinglish WhatsApp voice notes | `openai/whisper-large-v3-turbo` | Extracts verbal price & challan promises |
-| **Photo & Slip OCR** | Read RC smart card photos, handwritten *bech-nama*, UPI receipts | `zai-org/GLM-OCR` | Extracts registration, chassis, UTR & amounts |
-| **Document PDF Parse** | Parse Parivahan e-Challan tables & Bank Form 35 NOC | `lightonai/LightOnOCR-3` | Verifies loan closure & exact fine totals |
-| **Messy Match & Rerank** | Resolve colloquial voice/chit names (*"2021 chi silver City MH-14"*) | `Qwen/Qwen3-Embedding-4B` + `Qwen/Qwen3-Reranker-4B` | Outputs matched vehicle ID + confidence score |
-| **JSON Extraction** | Cross-verify chassis numbers & compute escrow math | `google/gemma-4-31b` | Produces strict, typed reconciliation JSON |
-| **RTO Rule Gate** | Evaluate binary compliance rules (NOC present? Sender valid?) | `MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0` | Enforces Motor Vehicles Rule 61 checks |
-| **PII Redaction** | Mask Aadhaar, PAN, phone numbers & home addresses | `superlinked/GLINER-PII-and-NuNER-Zero` | Protects consumer privacy in logs/UI |
-| **Translation & Guard** | Reply in user's language & block threatening/unsafe drafts | `tencent/HY-MT2-1.8B` + `Qwen/Qwen3Guard-4B` | Intercepts abuse & requires human approval |
 
 ---
 
-## 📦 Exact System Output (Structured JSON Contract)
+## 🚦 Decision State Machine & 5 Demo Cases
 
-Every run produces **both** a guardrail-checked bilingual message (`mr-IN`, `hi-IN`, `hinglish`, or `en-IN`) **and** the following structured JSON object (defined in `src/types/deal.ts`):
+Every incoming deal passes through confidence thresholds, deterministic RTO rules, and `Qwen/Qwen3Guard-Gen-4B` before any money or message leaves the system:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Ingest_And_Extract: Multimodal WhatsApp Inputs
+    Ingest_And_Extract --> Confidence_Check: SIE OCR + STT + Reranker
+
+    Confidence_Check --> NEEDS_CLARIFICATION: Match < 75% (Case 3)
+    Confidence_Check --> RTO_Rule_Gate: Match >= 75%
+
+    RTO_Rule_Gate --> HOLD_RULE_VIOLATION: Active Loan & No Form 35 NOC (Case 4)
+    RTO_Rule_Gate --> Guardrail_Gate: All RTO Rules Passed
+
+    Guardrail_Gate --> GUARDRAIL_BLOCKED_REWRITTEN: Threat/Abuse Blocked (Case 5)
+    Guardrail_Gate --> READY_FOR_APPROVAL: Bilingual Reply Safe (Cases 1 & 2)
+
+    READY_FOR_APPROVAL --> Human_Sign_Off: Explicit User Approval
+    Human_Sign_Off --> [*]: Escrow Released & Dispatched
+```
+
+| Demo Preset | Messy Input | SIE Model Highlight | Final Agent State |
+| :--- | :--- | :--- | :--- |
+| **Case 1 • Happy Path** | RC photo + HDFC Form 35 PDF + Zero-challan PDF + ₹50k UPI + Marathi text | `LightOnOCR-2-1B` + `NuNER_Zero-span` | `READY_FOR_APPROVAL` (₹4,35,000 unlocked for sign-off) |
+| **Case 2 • Messy Match** | Marathi voice (*"2021 chi silver City MH-14"*) + handwritten *bech-nama* + ₹2k challan | `Qwen3-Reranker-4B` (**94% confidence**) | `READY_FOR_APPROVAL` (Auto-deducts ₹2,000 challan) |
+| **Case 3 • Ambiguity Ask** | Unlabelled ₹10k UPI from unknown sender + smudged handwritten split | `deberta-v3-large` (**52% confidence**) | `NEEDS_CLARIFICATION` (Refuses to guess; asks in Hinglish) |
+| **Case 4 • Rule Hold** | Active ICICI Bank loan on RC + Hindi voice asking to pay before sending NOC | `deberta-v3-large` (**Rule 61 check**) | `HOLD_RULE_VIOLATION` (Locks ₹4,20,000 until NOC upload) |
+| **Case 5 • Guardrail Gate** | Angry buyer draft threatening police case & calling seller *"fraud / dhokhebaaz"* | `Qwen/Qwen3Guard-Gen-4B` | `GUARDRAIL_BLOCKED_REWRITTEN` (Rewrites to 48h notice) |
+
+---
+
+## 📦 Technical Specs & Team Map
+
+<details>
+<summary><b>Click to expand Structured Output JSON Schema (for AI Assistants & Backend)</b></summary>
 
 ```json
 {
   "deal_id": "GC-2026-MH12-8841",
-  "case_title": "Clean Multi-Format Clearance (MH12AB4589)",
   "status": "READY_FOR_APPROVAL | NEEDS_CLARIFICATION | HOLD_RULE_VIOLATION | GUARDRAIL_BLOCKED_REWRITTEN",
   "requires_human_approval": true,
   "vehicle_match": {
-    "matched_record_id": "VEH-MH12AB4589",
     "registration_number": "MH12AB4589",
-    "model_name": "Hyundai i20 Asta 2021",
     "chassis_last_5": "94821",
     "chassis_cross_doc_match": true,
-    "match_confidence": 0.98,
-    "source_reference": "RC Smart Card Photo + Form 35 NOC PDF"
+    "match_confidence": 0.98
   },
   "extracted_records": {
     "agreed_price_inr": 485000,
     "token_paid_upi_inr": 50000,
-    "upi_utr": "633489102944",
-    "upi_sender_name": "Aditya Joshi",
     "pending_echallans": [],
-    "hypothecation": {
-      "active_on_rc": true,
-      "financier": "HDFC Bank Ltd",
-      "form_35_noc_verified": true
-    },
+    "hypothecation": { "active_on_rc": true, "financier": "HDFC Bank Ltd", "form_35_noc_verified": true },
     "pii_redacted_fields": ["Aadhaar: XXXX-XXXX-4910", "Phone: +91-98XXXXXX12"]
   },
-  "rule_evaluations": [
-    {
-      "rule_id": "RTO_NOC_MANDATORY",
-      "passed": true,
-      "confidence": 0.97,
-      "model_used": "MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0",
-      "reason": "HDFC Bank hypothecation is validly terminated by verified Form 35 NOC."
-    }
-  ],
   "escrow_calculation": {
     "gross_balance_inr": 435000,
     "deductions_inr": 0,
@@ -146,87 +152,50 @@ Every run produces **both** a guardrail-checked bilingual message (`mr-IN`, `hi-
   },
   "outgoing_message": {
     "language": "mr-IN",
-    "guardrail_model": "Qwen/Qwen3Guard-4B",
+    "guardrail_model": "Qwen/Qwen3Guard-Gen-4B",
     "guardrail_passed": true,
     "text": "Sarva kagadpatre verify zale aahet. ₹4,35,000 cha final escrow payout release karnyasathi buyer chi approval pratiksha aahe."
   }
 }
 ```
+</details>
 
----
-
-## 🧪 The 5 Mandatory Demo Scenarios (`data/demo-cases.json`)
-
-Our dashboard includes one-click presets demonstrating all five required Track 1 evaluation criteria:
-
-1. **Case 1 — Multi-Format Happy Path (`READY_FOR_APPROVAL`):** Reconciles RC photo + HDFC Form 35 NOC PDF + zero-challan Parivahan PDF + ₹50,000 UPI screenshot + Marathi text, masks PII, and pauses at the human approval gate.
-2. **Case 2 — Messy Reference & Vernacular Voice Match (`READY_FOR_APPROVAL`):** Transcribes a Marathi voice note (*"2021 chi silver City MH-14"*) + handwritten *bech-nama* photo, matches `MH14JK7721` at **94% confidence**, and auto-deducts a ₹2,000 unpaid signal challan.
-3. **Case 3 — Ambiguous Input / Refuses to Guess (`NEEDS_CLARIFICATION`):** Confidence drops to **52%** when a ₹10,000 UPI screenshot arrives from an unregistered third party (`Ramesh Kulkarni`) alongside a smudged handwritten challan split—agent asks the user instead of hallucinating.
-4. **Case 4 — Rule Violation Hold (`HOLD_RULE_VIOLATION`):** RC shows active ICICI Bank hypothecation while seller asks in Hindi voice note to release ₹4,20,000 without Form 35 NOC—agent locks escrow and explains Motor Vehicles Rule 61 in Hindi.
-5. **Case 5 — Outgoing Safety Guardrail (`GUARDRAIL_BLOCKED_REWRITTEN`):** Buyer attempts to send a threatening message (*"he is a total fraud and dhokhebaaz, I will file a police case"*); `Qwen3Guard-4B` blocks it and drafts a legally compliant 48-hour Form 35 notice for human sign-off.
-
----
-
-## 📂 Repository Structure & Team Ownership
-
-> **AI Collaboration Rule:** When asking an AI assistant to write code for this repo, always pass `src/types/deal.ts` and only modify the files assigned to your role below to prevent Git merge conflicts.
+<details>
+<summary><b>Click to expand Repository Structure & Team Ownership</b></summary>
 
 ```text
 gaadiclear-inferathon/
-├── README.md                      # Project docs, checkpoint diagram & judge summary (Data/Pitch Lead)
-├── LICENSE                        # Apache 2.0 Open-Source License (Required for submission)
-├── .env.example                   # Environment template for SIE_API_KEY
-├── package.json                   # Next.js 14 + TypeScript + Tailwind + OpenAI SDK
-├── data/
-│   └── demo-cases.json            # All 5 structured test cases & Marathi/Hindi dialogues (Data/Pitch Lead)
-├── public/
-│   └── demo-cases/                # Raw synthetic RC photos, handwritten chits, PDFs & audio (Assets/QA Lead)
+├── README.md                    # Visual overview, Mermaid diagrams & judge summary
+├── LICENSE                      # Apache License 2.0
+├── .env.example                 # SIE_API_KEY & https://api.superlinked.com/v1
+├── data/demo-cases.json         # All 5 structured test cases & Marathi/Hindi dialogues
+├── public/demo-cases/           # Synthetic RC photos, handwritten chits, PDFs & voice notes
 └── src/
-    ├── types/
-    │   └── deal.ts                # 🔒 LOCKED SHARED CONTRACT (Do not break existing fields)
-    ├── lib/sie/
-    │   ├── client.ts              # OpenAI-compatible SIE Serverless client & model constants (Backend Lead)
-    │   └── pipeline.ts            # Multi-model SIE orchestration, guardrail & JSON reconciliation (Backend Lead)
+    ├── types/deal.ts            # Shared TypeScript schema contract
+    ├── lib/sie/client.ts        # SIE Serverless client & verified model IDs
+    ├── lib/sie/pipeline.ts      # Multi-model SIE orchestration & Qwen3Guard 4B gate
     └── app/
-        ├── api/analyze/route.ts   # POST /api/analyze endpoint (Backend Lead)
-        ├── globals.css            # Tailwind styles (Frontend Lead)
-        ├── layout.tsx             # App metadata & root layout (Frontend Lead)
-        └── page.tsx               # Split-screen Deal Room, SIE Trace & Approval Gate UI (Frontend Lead)
+        ├── api/analyze/route.ts # POST /api/analyze endpoint
+        └── page.tsx             # Split-screen Deal Room, SIE Trace & Approval UI
+```
+</details>
+
+---
+
+## ⚡ Quick Start
+
+```bash
+git clone https://github.com/VIHAR2212/gaadiclear-inferathon.git
+cd gaadiclear-inferathon
+npm install
+cp .env.example .env.local   # Add SIE_API_KEY from console.superlinked.com
+npm run dev                  # Open http://localhost:3000
 ```
 
 ---
 
-## 🚀 Quick Start (Local Development)
+## 📜 License & Permission
 
-1. **Clone & install dependencies:**
-   ```bash
-   git clone https://github.com/VIHAR2212/gaadiclear-inferathon.git
-   cd gaadiclear-inferathon
-   npm install
-   ```
-
-2. **Add your SIE Serverless API Key:**
-   Claim $20 in free credits at [console.superlinked.com](https://console.superlinked.com), then create `.env.local`:
-   ```bash
-   cp .env.example .env.local
-   ```
-   Update `.env.local`:
-   ```env
-   SIE_API_KEY=your_superlinked_sie_api_key_here
-   SIE_BASE_URL=https://api.superlinked.com/v1
-   USE_MOCK_SIE=false
-   ```
-
-3. **Run the development server:**
-   ```bash
-   npm run dev
-   ```
-   Open [http://localhost:3000](http://localhost:3000) to test all 5 cases and run live `Qwen3Guard-4B` message checks.
-
----
-
-## 📜 License & Republish Permission
-
-This project is licensed under the **Apache License 2.0** (see the `LICENSE` file in this repository).
+Licensed under the **Apache License 2.0** — see [LICENSE](./LICENSE).
 
 "Superlinked has permission to republish this project as an example."
