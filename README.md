@@ -15,7 +15,7 @@
 
 ```mermaid
 flowchart LR
-    CP1["✅ Checkpoint 1<br/>Repo & Type Contract<br/>(Completed)"] --> CP2["🔄 Checkpoint 2<br/>SIE Serverless Keys & Slugs<br/>(In Progress)"]
+    CP1["✅ Checkpoint 1<br/>Repo & Type Contract<br/>(Completed)"] --> CP2["🔄 Checkpoint 2<br/>Public Repo, License & SIE Keys<br/>(In Progress)"]
     CP2 --> CP3["⏳ Checkpoint 3<br/>Live OCR, Whisper & Guard<br/>(Dec 2–3)"]
     CP3 --> CP4["⏳ Checkpoint 4<br/>5 Real Indian Test Bundles<br/>(Dec 3–4)"]
     CP4 --> CP5["⏳ Checkpoint 5<br/>Vercel Deploy & QA Audit<br/>(Dec 5–6)"]
@@ -174,6 +174,7 @@ Our dashboard includes one-click presets demonstrating all five required Track 1
 ```text
 gaadiclear-inferathon/
 ├── README.md                      # Project docs, checkpoint diagram & judge summary (Data/Pitch Lead)
+├── LICENSE                        # MIT / Apache 2.0 Open-Source License (Required for submission)
 ├── .env.example                   # Environment template for SIE_API_KEY
 ├── package.json                   # Next.js 14 + TypeScript + Tailwind + OpenAI SDK
 ├── data/
@@ -221,3 +222,11 @@ gaadiclear-inferathon/
    npm run dev
    ```
    Open [http://localhost:3000](http://localhost:3000) to test all 5 cases and run live `Qwen3Guard-4B` message checks.
+
+---
+
+## 📜 License & Republish Permission
+
+This project is licensed under the **MIT License** (see the `LICENSE` file in this repository).
+
+"Superlinked has permission to republish this project as an example."
