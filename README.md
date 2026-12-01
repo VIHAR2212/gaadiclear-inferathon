@@ -1,6 +1,7 @@
 <div align="center">
 
 <img src="./public/gaadiclear-car.svg" alt="GaadiClear ASCII Car" width="240" /> 
+
 # GaadiClear
 ### Vernacular Used-Vehicle Escrow & Indian RTO Verification Agent
 
