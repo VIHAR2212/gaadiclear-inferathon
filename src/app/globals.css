@@ -2,7 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  background-color: #090d16;
-  color: #f1f5f9;
+@layer base {
+  html,
+  body {
+    background-color: #000000;
+    color: #ffffff;
+    color-scheme: dark;
+  }
+
+  * {
+    border-color: #222222;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

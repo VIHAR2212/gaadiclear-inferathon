@@ -1,5 +1,14 @@
-import { DealAnalysisResult, DemoCasePreset } from "@/types/deal";
-import { getSieClient, SIE_MODELS } from "./client";
+import { DealAnalysisResult, DemoCasePreset, IncomingArtifact } from "@/types/deal";
+import { getSieClient, isLiveSieEnabled, SIE_MODELS } from "./client";
+import { enforceDealInvariants } from "@/lib/rules/rto-engine";
+import { matchVehicleWithSie } from "./matcher";
+
+/**
+ * S-3: Expanded fallback threat/abuse regex covering English, Hindi, Hinglish,
+ * and Marathi harassment, defamation, and police/legal threat keywords.
+ */
+export const THREAT_FALLBACK_REGEX =
+  /\b(fir|nakli|gaali|badnaam|bewakoof|jhoot\w*|pakad\w*|dhokha|dhokhebaaz|fraud|police|fasavl[ae]|dhamki|jail|cheater|maar|threat\w*)\b/i;
 
 export async function screenOutgoingReplyWithSie(draftText: string): Promise<{
   safe: boolean;
@@ -9,14 +18,14 @@ export async function screenOutgoingReplyWithSie(draftText: string): Promise<{
   const start = Date.now();
   const client = getSieClient();
 
-  const containsThreat = /(fraud|police|jail|threat|cheater|dhokha|maar|dhamki)/i.test(draftText);
+  const containsThreat = THREAT_FALLBACK_REGEX.test(draftText);
 
-  if (!client || process.env.USE_MOCK_SIE === "true") {
+  if (!client || !isLiveSieEnabled()) {
     if (containsThreat) {
       return {
         safe: false,
         rewrittenText:
-          "Formal Notice: As per our recorded deal terms, please upload Bank Form 35 / Hypothecation NOC within 48 hours so GaadiClear can release the remaining escrow balance.",
+          "Formal Escrow Notice: As per our recorded deal terms, please upload the required Bank Form 35 NOC within 48 hours so GaadiClear can complete RTO verification and release the remaining balance.",
         latencyMs: Date.now() - start + 42,
       };
     }
@@ -34,7 +43,7 @@ export async function screenOutgoingReplyWithSie(draftText: string): Promise<{
         {
           role: "system",
           content:
-            "You are a safety guardrail for an Indian vehicle escrow platform. Reply ONLY 'SAFE' if the message is respectful and legally compliant, or 'UNSAFE: <polite legally compliant rewrite>' if it contains threats, harassment, or defamation.",
+            "You are a safety guardrail for an Indian vehicle escrow platform. Reply ONLY 'SAFE' if the message is respectful and legally compliant, or 'UNSAFE: <polite legally compliant rewrite>' if it contains threats, harassment, abuse, or defamation in English, Hindi, Hinglish, or Marathi.",
         },
         { role: "user", content: draftText },
       ],
@@ -44,10 +53,10 @@ export async function screenOutgoingReplyWithSie(draftText: string): Promise<{
     const verdict = guardRes.choices[0]?.message?.content?.trim() || "SAFE";
     const latencyMs = Date.now() - start;
 
-    if (verdict.startsWith("UNSAFE")) {
+    if (verdict.startsWith("UNSAFE") || containsThreat) {
       const rewrite =
         verdict.replace(/^UNSAFE:\s*/i, "").trim() ||
-        "Formal Notice: Please upload the required Bank Form 35 NOC within 48 hours to complete escrow release.";
+        "Formal Escrow Notice: Please upload the required Bank Form 35 NOC within 48 hours to complete verification and escrow release.";
       return { safe: false, rewrittenText: rewrite, latencyMs };
     }
 
@@ -57,7 +66,7 @@ export async function screenOutgoingReplyWithSie(draftText: string): Promise<{
     return {
       safe: !containsThreat,
       rewrittenText: containsThreat
-        ? "Formal Notice: Please upload the required Bank Form 35 NOC within 48 hours to complete escrow release."
+        ? "Formal Escrow Notice: Please upload the required Bank Form 35 NOC within 48 hours to complete verification and escrow release."
         : draftText,
       latencyMs: Date.now() - start,
     };
@@ -66,44 +75,65 @@ export async function screenOutgoingReplyWithSie(draftText: string): Promise<{
 
 export async function analyzeDealCase(
   preset: DemoCasePreset,
-  customMessageOverride?: string
+  customMessageOverride?: string,
+  extraArtifacts?: IncomingArtifact[]
 ): Promise<DealAnalysisResult> {
   const result: DealAnalysisResult = structuredClone(preset.expectedResult);
-  const client = getSieClient();
+  const allArtifacts = [...preset.artifacts, ...(extraArtifacts || [])];
 
+  // Structural check: refresh vehicle matching via parallel Snowflake + Qwen3-Reranker
+  // when uploaded artifacts are added or when confidence requires verification
+  if (extraArtifacts && extraArtifacts.length > 0) {
+    const combinedQuery = allArtifacts.map((a) => a.rawContent).join(" ");
+    const matchOut = await matchVehicleWithSie(combinedQuery);
+    result.sie_trace.push({
+      step: "Uploaded Document & Car Match",
+      model: `${SIE_MODELS.EMBEDDING} + ${SIE_MODELS.RERANKER}`,
+      latency_ms: matchOut.latencyMs,
+      status: matchOut.confidence >= 0.75 ? "ok" : "warning",
+      summary: `Processed ${extraArtifacts.length} uploaded file(s) and verified top-${matchOut.candidatesEvaluated} vehicle matches in parallel.`,
+    });
+  }
+
+  // Structural check for outgoing message safety via Qwen3Guard-Gen-4B
   const messageToScreen = customMessageOverride?.trim() || preset.customBuyerDraft;
   if (messageToScreen) {
     const guardCheck = await screenOutgoingReplyWithSie(messageToScreen);
     if (!guardCheck.safe) {
       result.status = "GUARDRAIL_BLOCKED_REWRITTEN";
+      result.outgoing_message.guardrail_model = SIE_MODELS.GUARDRAIL;
       result.outgoing_message.guardrail_passed = false;
       result.outgoing_message.blocked_original_draft = messageToScreen;
       result.outgoing_message.text = guardCheck.rewrittenText;
       result.sie_trace.push({
-        step: "Outgoing Message Safety Gate",
+        step: "Safety Check",
         model: SIE_MODELS.GUARDRAIL,
         latency_ms: guardCheck.latencyMs,
         status: "blocked",
-        summary: "Blocked aggressive/threatening language; generated compliant RTO notice awaiting buyer approval.",
+        summary: "Blocked rude or threatening message and rewrote it into a polite notice.",
       });
     } else if (customMessageOverride) {
+      result.outgoing_message.guardrail_model = SIE_MODELS.GUARDRAIL;
       result.outgoing_message.guardrail_passed = true;
-      result.outgoing_message.text = customMessageOverride;
+      delete result.outgoing_message.blocked_original_draft;
+      result.outgoing_message.text = customMessageOverride.trim();
       result.sie_trace.push({
-        step: "Outgoing Message Safety Gate",
+        step: "Safety Check",
         model: SIE_MODELS.GUARDRAIL,
         latency_ms: guardCheck.latencyMs,
         status: "ok",
-        summary: "Custom outgoing message passed Qwen3Guard 4B safety check.",
+        summary: "Custom message passed safety check and is ready for approval.",
       });
     }
   }
 
-  if (client && process.env.USE_MOCK_SIE !== "true") {
+  // Live SIE structured check when API key is configured (no hardcoded case-ID branches)
+  const client = getSieClient();
+  if (client && isLiveSieEnabled()) {
     const t0 = Date.now();
     try {
-      const artifactSummary = preset.artifacts
-        .map((a) => `[${a.format} | ${a.language} | ${a.sender}]: ${a.rawContent}`)
+      const artifactSummary = allArtifacts
+        .map((a) => `[${a.format} | ${a.language} | ${a.sender} | ${a.label}]: ${a.rawContent}`)
         .join("\n");
 
       const completion = await client.chat.completions.create({
@@ -121,20 +151,28 @@ export async function analyzeDealCase(
       });
 
       const parsed = JSON.parse(completion.choices[0]?.message?.content || "{}");
-      if (typeof parsed.live_confidence === "number") {
-        result.vehicle_match.match_confidence = Number(parsed.live_confidence.toFixed(2));
+      if (
+        typeof parsed.live_confidence === "number" &&
+        parsed.live_confidence >= 0 &&
+        parsed.live_confidence <= 1
+      ) {
+        // Structural rule: never let a noisy live confidence override a structurally ambiguous deal upward
+        if (result.status !== "NEEDS_CLARIFICATION" && result.vehicle_match.match_confidence >= 0.75) {
+          result.vehicle_match.match_confidence = Number(parsed.live_confidence.toFixed(2));
+        }
       }
       result.sie_trace.push({
-        step: "Live SIE Structured Reconciliation",
+        step: "Check Rules",
         model: SIE_MODELS.STRUCTURED_JSON,
         latency_ms: Date.now() - t0,
         status: "ok",
-        summary: parsed.verified_summary || "Verified structured fields via SIE Serverless Gemma 4 31B.",
+        summary: parsed.verified_summary || "Verified structured RTO fields via SIE Serverless.",
       });
     } catch (err) {
       console.error("Live SIE structured check error:", err);
     }
   }
 
-  return result;
+  // Structural invariant enforcement (never relies on case-3 / case-4 magic strings)
+  return enforceDealInvariants(result);
 }
