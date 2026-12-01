@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 102" width="280" height="102" role="img" aria-label="GaadiClear Red and White ASCII Car">
+  <defs>
+    <filter id="headlight-glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="2.8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="red-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="0.7" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g
+    font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace"
+    font-size="18"
+    font-weight="700"
+    style="white-space: pre;"
+  >
+    <!-- Line 1: Roof (cols 8..14) -->
+    <text x="32" y="26"><tspan fill="#ef4444" filter="url(#red-glow)">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;_______</tspan></text>
+
+    <!-- Line 2: Hood (1..6), Windows (7..15), Trunk (16..17) -->
+    <text x="32" y="48"><tspan fill="#ef4444" filter="url(#red-glow)">&#160;______</tspan><tspan fill="#ffffff">//___][_\</tspan><tspan fill="#ef4444" filter="url(#red-glow)">__</tspan></text>
+
+    <!-- Line 3: Front (0), White Headlight (1), Body & Doors -->
+    <text x="32" y="70"><tspan fill="#ef4444" filter="url(#red-glow)">/</tspan><tspan fill="#ffffff" filter="url(#headlight-glow)">o</tspan><tspan fill="#ef4444" filter="url(#red-glow)">&#160;_&#160;&#160;&#160;|&#160;&#160;&#160;</tspan><tspan fill="#ffffff">-</tspan><tspan fill="#ef4444" filter="url(#red-glow)">|&#160;_&#160;&#160;&#160;\</tspan></text>
+
+    <!-- Line 4: Bumpers, Undercarriage & White Wheels -->
+    <text x="32" y="92"><tspan fill="#ef4444" filter="url(#red-glow)">`-</tspan><tspan fill="#ffffff">(_)</tspan><tspan fill="#ef4444" filter="url(#red-glow)">--------</tspan><tspan fill="#ffffff">(_)</tspan><tspan fill="#ef4444" filter="url(#red-glow)">---'</tspan></text>
+  </g>
+</svg>

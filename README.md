@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🚗 GaadiClear
+<img src="./public/gaadiclear-car.svg" alt="GaadiClear ASCII Car" width="240" />
+
+# GaadiClear
 ### Vernacular Used-Vehicle Escrow & Indian RTO Verification Agent
 
 **Turn messy WhatsApp voice notes, handwritten *bech-nama* slips, UPI screenshots, and RTO PDFs into verified, guardrail-protected escrow payouts.**
