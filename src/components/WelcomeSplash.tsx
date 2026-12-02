@@ -1,13 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Dancing_Script } from "next/font/google";
-
-const calligraphyFont = Dancing_Script({
-  subsets: ["latin"],
-  weight: ["600", "700"],
-  display: "swap",
-});
 
 const SESSION_KEY = "gaadiclear_welcomed";
 const AUTO_DISMISS_MS = 2800;
@@ -125,7 +118,8 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
       >
         <div className="relative inline-flex flex-col items-center">
           <h1
-            className={`${calligraphyFont.className} gc-welcome-ink text-[2.5rem] sm:text-[4rem] md:text-[5rem] font-semibold leading-[1.18] text-white whitespace-nowrap px-3`}
+            style={{ fontFamily: "'Dancing Script', cursive" }}
+            className="gc-welcome-ink text-[2.5rem] sm:text-[4rem] md:text-[5rem] font-bold leading-[1.18] text-white whitespace-nowrap px-3"
           >
             Welcome to GaadiClear!
           </h1>

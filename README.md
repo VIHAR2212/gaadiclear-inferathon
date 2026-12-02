@@ -52,7 +52,7 @@ flowchart TD
         S5["Qwen/Qwen3.8-27B-FP8<br/><i>Typed JSON & Escrow Math</i>"]
         S6["MoritzLaurer/deberta-v3-large-zeroshot-v2.0<br/><i>Yes/No RTO Rule Gate</i>"]
         S7["numind/NuNER_Zero-span + Redact PII<br/><i>Mask Aadhaar, PAN & Phone</i>"]
-        S8["Qwen/Qwen3Guard-Gen-4B + HY-MT2-1.8B<br/><i>Safety Filter & Bilingual Reply</i>"]
+        S8["Qwen/Qwen3Guard-Gen-4B + Qwen/Qwen3.8-27B-FP8<br/><i>Safety Filter & Bilingual Reply</i>"]
     end
 
     subgraph OUT["🔐 Verifiable Output"]
