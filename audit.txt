@@ -1,0 +1,119 @@
+================================================================================
+GAADICLEAR — FINAL RELEASE AUDIT (RAZORPAY + WHATSAPP + SIE + UI HARDENING)
+================================================================================
+Repository      : https://github.com/VIHAR2212/gaadiclear-inferathon
+Audited Commit  : 9c21099 (origin/main)
+Audit Date      : 2026-12-03
+Scope           : Full repository including src/app/api/escrow/order/route.ts,
+                  src/app/api/escrow/verify/route.ts, src/lib/escrow/razorpay.ts,
+                  src/components/ApprovalGate.tsx, src/components/WhatsAppReplyBox.tsx,
+                  src/components/ClarificationBox.tsx, src/lib/sie/*, src/lib/audit/*,
+                  src/lib/rules/rto-engine.ts, src/app/layout.tsx, src/app/globals.css,
+                  src/design-system/astryx/*, data/demo-cases.json, AGENTS.md, package.json
+
+--------------------------------------------------------------------------------
+1. BUILD, TYPECHECK & TEST STATUS
+--------------------------------------------------------------------------------
+- npx tsc --noEmit : PASSED (exit code 0, 0 TypeScript errors)
+- npm run build    : PASSED (exit code 0; compiled /, /_not-found, and API routes
+                     /api/analyze, /api/approve, /api/escrow/order,
+                     /api/escrow/verify, /api/rto-lookup, /api/upload)
+- Test Suite       : PASSED — 26 / 26 tests passed, 0 failed, 0 skipped
+                     (executed `npx --yes tsx@4.23.15 --test src/lib/security-and-rules.test.ts`
+                     matching package.json's `"test"` script in 2,492.75 ms)
+  Note: Run `npm install` in environments upgrading from prior commits so
+  `tsx` (^4.23.15) is linked into `node_modules/.bin/tsx` for direct `npm test`.
+- Contract Check   : `src/types/deal.ts` remains 100% unchanged (`git diff src/types/deal.ts` empty).
+
+--------------------------------------------------------------------------------
+2. SCORECARD TABLE
+--------------------------------------------------------------------------------
++----------------------------------------------------------+--------+
+| Category                                                 | Score  |
++----------------------------------------------------------+--------+
+| Efficiency & Latency Optimization                        | 9.5/10 |
+| Code Architecture & Maintainability                      | 9.5/10 |
+| Security & "Hacker-Free" Hardening                       | 9.3/10 |
+| UI Simplicity, #000000 Design & Infer-a-Thon Readiness   | 9.7/10 |
++----------------------------------------------------------+--------+
+| OVERALL SCORE                                            | 9.5/10 |
++----------------------------------------------------------+--------+
+
+--------------------------------------------------------------------------------
+3. VERIFICATION OF ALL SECURITY & FEATURE CHECKS
+--------------------------------------------------------------------------------
+
+[CHECK 1] Build, TypeScript & Test Suite
+- STATUS: PASS
+- `npx tsc --noEmit`, `npm run build`, and all 26 tests in
+  `src/lib/security-and-rules.test.ts` pass cleanly after commit `9c21099`.
+
+[CHECK 2] Razorpay Escrow Security & Signature Verification
+- STATUS: PASS
+- Secret Isolation: `RAZORPAY_KEY_SECRET` is referenced ONLY server-side in
+  `src/lib/escrow/razorpay.ts` (and test setup in `security-and-rules.test.ts`).
+  Zero references exist in any client component (`src/components/*`, `src/app/page.tsx`).
+  `POST /api/escrow/order` returns only `keyId` (`NEXT_PUBLIC_RAZORPAY_KEY_ID`)
+  and `orderId`, never `keySecret`.
+- Input Bounds: `validateEscrowAmountInr()` enforces finite INR bounds
+  (`₹100` to `₹5,00,00,000`) and converts deterministically to paise.
+- Timing-Safe Verification & Anti-Bypass: `POST /api/escrow/verify` validates
+  `${orderId}|${paymentId}` HMAC-SHA256 signatures via `verifyRazorpaySignature()`
+  using `crypto.timingSafeEqual()` (`src/lib/escrow/razorpay.ts:58-82`).
+  Lines 40-60 of `src/app/api/escrow/verify/route.ts` enforce
+  `if (requestedMockMode && !liveEnabled)` and require `orderId.startsWith("order_demo_")`,
+  blocking `mockMode: true` spoofing with HTTP 400 whenever live keys are set.
+
+[CHECK 3] 1-Click WhatsApp (wa.me) Safety Dispatch
+- STATUS: PASS
+- Guardrail Enforcement: `src/components/WhatsAppReplyBox.tsx:23,139-159` computes
+  `canDispatchOnWhatsApp = outgoing_message.guardrail_passed === true`. Whenever
+  `guardrail_passed === false` (e.g., Case 5 or an unsafe custom buyer message),
+  it renders a disabled `<button disabled aria-disabled="true">` with NO `wa.me`
+  hyperlink in the DOM.
+- Safe URL Encoding & Tabnabbing Protection: `buildWhatsAppDispatchUrl()`
+  (`src/lib/escrow/razorpay.ts:87-89`) encodes text with `encodeURIComponent()`,
+  and the `<a>` element sets `target="_blank" rel="noopener noreferrer"`.
+
+[CHECK 4] Pure #000000 Default Dark Palette, Stateless HMAC Tokens, /tmp Storage & 5 Demo Cases
+- STATUS: PASS
+- Pure `#000000` Default Palette: `src/app/layout.tsx:23,33,38`, `src/app/globals.css:7-28`,
+  `src/design-system/astryx/ThemeProvider.tsx:20,32`, and `src/design-system/astryx/themes.ts:50-71`
+  default to dark mode (`data-ax-mode="dark"`) using achromatic pitch-black tokens
+  (`#000000` canvas, `#0A0A0A` surface, `#111111` surface-subtle, `#1A1A1A` hover,
+  `#222222` border, `#333333` border-strong) with zero bluish/slate tint and an
+  inline anti-FOUC script.
+- Stateless HMAC Approval Tokens & `/tmp` Audit Storage:
+  `src/lib/audit/store.ts:61,188-301` stores audit logs in `os.tmpdir()`
+  (`/tmp/gaadiclear-audit-log.json` on Vercel/Linux) with `mtimeMs` cache
+  invalidation, issues HMAC-SHA256 `dealStateToken`s with 2-hour TTL, `nonce`,
+  `snapshotDigest`, and verifies tokens with `crypto.timingSafeEqual()` in
+  `POST /api/approve` before re-running `enforceDealInvariants()`.
+- Prior Audit Findings Resolved:
+  * HIGH-1: Negated Form 35 statements (`NOT CLOSED`, `REJECTED`, `PENDING`),
+    mixed unpaid challans, and raw `.txt` NOC bypasses are blocked; Case 4's
+    "Try Sample NOC" uses server-side `demoSample="form35_noc_pdf"`.
+  * HIGH-2: Uploaded vehicle mismatch locks payout (`match_confidence < 0.75`).
+  * HIGH-4: `buildSieExtractUrl()` avoids `%2F` slash encoding, `SIE_TIMEOUT_MS = 6000`
+    with `maxRetries: 0`, `maxDuration = 60` exported on `/api/analyze` and
+    `/api/upload`, 4 MB base64 OCR cap enforced, `AGENTS.md` present, and
+    `data/demo-cases.json:51,506` updated to verified slugs (`Qwen/Qwen3.8-27B-FP8`,
+    `Qwen/Qwen3Guard-Gen-4B`).
+  * MEDIUM-1..4: Spaced threat evasion (`"f r a u d"`), Marathi Devanagari threats,
+    interactive `ClarificationBox` for Case 3 (`₹3,98,250` on 50-50 split),
+    `blocked_original_draft` + spaced `+91 98765 43210` PII redaction, and
+    full EN/HI/MR localization in `MandatoryChecks` & `ApprovalGate` are verified.
+
+--------------------------------------------------------------------------------
+4. MINOR NON-BLOCKING RECOMMENDATIONS (OPTIONAL POLISH)
+--------------------------------------------------------------------------------
+1. `src/app/api/escrow/verify/route.ts:42`: Tighten `if (requestedMockMode && !liveEnabled)`
+   to `if (requestedMockMode && !liveEnabled && !keySecret)` so `mockMode: true` is
+   also blocked if `RAZORPAY_KEY_SECRET` is configured while `NEXT_PUBLIC_RAZORPAY_KEY_ID`
+   was accidentally omitted.
+2. `src/lib/audit/store.ts:64-73`: Set an explicit `APPROVAL_SECRET` in Vercel
+   production environment variables so HMAC token/receipt signing never falls back
+   to reusing `SIE_API_KEY` or an ephemeral process secret.
+3. `src/app/api/escrow/order/route.ts`: If Razorpay Test Escrow moves from optional
+   demo preview to mandatory pre-release funding, bind `amountInr` and `escrowFunding`
+   verification inside `dealStateToken` / `POST /api/approve`.
