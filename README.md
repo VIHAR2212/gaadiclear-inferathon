@@ -7,7 +7,7 @@
 
 <div align="center">
 
-<img src="./public/gaadiclear-car.svg" alt="GaadiClear Animated Car" width="760" />
+<img src="./public/gaadiclear-car-v2.svg" alt="GaadiClear Animated Car" width="760" />
 
 # GaadiClear
 ### Vernacular Used-Vehicle Escrow & Indian RTO Verification Agent
