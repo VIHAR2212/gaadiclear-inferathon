@@ -1,20 +1,6 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-mono",
-  display: "swap",
-});
+import { AstryxThemeProvider } from "@/design-system/astryx/ThemeProvider";
 
 export const metadata: Metadata = {
   title: "GaadiClear | Used-Car Document Check & Safe Escrow Payouts",
@@ -33,9 +19,19 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}>
-      <body className="font-sans antialiased min-h-screen bg-black text-white selection:bg-white selection:text-black">
-        {children}
+    <html lang="en" data-ax-theme="neutral" data-ax-mode="light">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        />
+      </head>
+      <body className="font-sans antialiased min-h-screen bg-[var(--ax-canvas)] text-[var(--ax-text-primary)] selection:bg-[var(--ax-accent)] selection:text-[var(--ax-accent-fg)]">
+        <AstryxThemeProvider defaultTheme="neutral" defaultMode="light">
+          {children}
+        </AstryxThemeProvider>
       </body>
     </html>
   );

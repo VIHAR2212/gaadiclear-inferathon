@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import demoCases from "../../../../data/demo-cases.json";
-import { DemoCasePreset } from "@/types/deal";
-import { extractUploadedArtifact, sanitizeFilename } from "@/lib/sie/extractors";
+import {
+  extractUploadedArtifact,
+  sanitizeFilename,
+  validateUploadedFile,
+} from "@/lib/sie/extractors";
 import { analyzeDealCase } from "@/lib/sie/pipeline";
-import { saveVerifiedDealState } from "@/lib/audit/store";
+import {
+  addUploadedArtifactForCase,
+  saveVerifiedDealState,
+} from "@/lib/audit/store";
+import { getPresetOrDefault } from "@/lib/data/presets";
 
-const PRESETS = demoCases as DemoCasePreset[];
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
-
-const ALLOWED_EXTENSIONS = /\.(png|jpe?g|webp|gif|bmp|pdf|mp3|wav|m4a|ogg|webm|aac|txt)$/i;
 
 export async function POST(req: NextRequest) {
   try {
@@ -42,19 +45,10 @@ export async function POST(req: NextRequest) {
     const sanitizedFilename = sanitizeFilename(fileEntry.name || "upload");
     const mimeType = (fileEntry.type || "application/octet-stream").toLowerCase();
 
-    const validMime =
-      mimeType.startsWith("image/") ||
-      mimeType.startsWith("audio/") ||
-      mimeType === "application/pdf" ||
-      mimeType === "text/plain" ||
-      mimeType === "application/octet-stream";
-
-    if (!validMime && !ALLOWED_EXTENSIONS.test(sanitizedFilename)) {
+    const validation = validateUploadedFile(mimeType, sanitizedFilename);
+    if (!validation.valid) {
       return NextResponse.json(
-        {
-          ok: false,
-          error: "Unsupported file type. Upload a photo (JPG/PNG), PDF, or voice note (MP3/WAV/M4A).",
-        },
+        { ok: false, error: validation.error },
         { status: 400 }
       );
     }
@@ -68,8 +62,9 @@ export async function POST(req: NextRequest) {
       rawFilename: fileEntry.name || "upload",
     });
 
-    const selected = PRESETS.find((c) => c.id === caseId) || PRESETS[0];
-    const result = await analyzeDealCase(selected, undefined, [extracted.artifact]);
+    const selected = getPresetOrDefault(caseId);
+    const allUploadedForCase = addUploadedArtifactForCase(selected.id, extracted.artifact);
+    const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
     const verified = saveVerifiedDealState(selected.id, result);
 
     return NextResponse.json({

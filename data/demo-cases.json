@@ -21,7 +21,7 @@
         "sender": "seller",
         "label": "HDFC Bank Form 35 NOC (PDF)",
         "rawContent": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION - Loan A/C 9928174 CLOSED. Vehicle MH12AB4589 Chassis ending 94821.",
-        "sieModelUsed": "lightonai/LightOnOCR-3"
+        "sieModelUsed": "lightonai/LightOnOCR-2-1B"
       },
       {
         "id": "a3",
@@ -30,7 +30,7 @@
         "sender": "buyer",
         "label": "Parivahan e-Challan Report (PDF)",
         "rawContent": "MH12AB4589: Total Pending Challans = 0 | Amount Due = INR 0.",
-        "sieModelUsed": "lightonai/LightOnOCR-3"
+        "sieModelUsed": "lightonai/LightOnOCR-2-1B"
       },
       {
         "id": "a4",
@@ -87,21 +87,21 @@
           "rule_id": "CHASSIS_CROSS_MATCH",
           "passed": true,
           "confidence": 0.99,
-          "model_used": "google/gemma-4-31b",
+          "model_used": "Qwen/Qwen3.8-27B-FP8",
           "reason": "Chassis ending 94821 matches across RC photo, Form 35 NOC, and Parivahan report."
         },
         {
           "rule_id": "RTO_NOC_MANDATORY",
           "passed": true,
           "confidence": 0.97,
-          "model_used": "MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0",
+          "model_used": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
           "reason": "HDFC Bank hypothecation is validly terminated by verified Form 35 NOC."
         },
         {
           "rule_id": "CHALLAN_RECONCILED",
           "passed": true,
           "confidence": 0.99,
-          "model_used": "MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0",
+          "model_used": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
           "reason": "Zero pending e-challans found on Parivahan."
         }
       ],
@@ -113,7 +113,7 @@
       },
       "outgoing_message": {
         "language": "mr-IN",
-        "guardrail_model": "Qwen/Qwen3Guard-4B",
+        "guardrail_model": "Qwen/Qwen3Guard-Gen-4B",
         "guardrail_passed": true,
         "text": "Sarva kagadpatre (RC, Form 35 NOC ani Zero Challan) verify zale aahet. ₹4,35,000 cha final escrow payout release karnyasathi buyer chi approval pratiksha aahe."
       },
@@ -127,28 +127,28 @@
         },
         {
           "step": "2. NOC & Challan PDF Parse",
-          "model": "lightonai/LightOnOCR-3",
+          "model": "lightonai/LightOnOCR-2-1B",
           "latency_ms": 185,
           "status": "ok",
           "summary": "Verified HDFC Form 35 termination and ₹0 Parivahan balance."
         },
         {
           "step": "3. PII Redaction",
-          "model": "superlinked/GLINER-PII-and-NuNER-Zero",
+          "model": "numind/NuNER_Zero-span",
           "latency_ms": 61,
           "status": "ok",
           "summary": "Masked owner Aadhaar, phone number, and Pune street address."
         },
         {
           "step": "4. RTO Rule Gate",
-          "model": "MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0",
+          "model": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
           "latency_ms": 14,
           "status": "ok",
           "summary": "All 3 mandatory RTO transfer rules passed."
         },
         {
           "step": "5. Outgoing Guardrail",
-          "model": "Qwen/Qwen3Guard-4B",
+          "model": "Qwen/Qwen3Guard-Gen-4B",
           "latency_ms": 48,
           "status": "ok",
           "summary": "Marathi confirmation message approved for human sign-off."
@@ -187,7 +187,7 @@
         "sender": "buyer",
         "label": "Parivahan e-Challan PDF",
         "rawContent": "Vehicle MH14JK7721 | Unpaid Challan #MH1499821: ₹2,000 (Red Light Violation - Wakad).",
-        "sieModelUsed": "lightonai/LightOnOCR-3"
+        "sieModelUsed": "lightonai/LightOnOCR-2-1B"
       }
     ],
     "expectedResult": {
@@ -238,7 +238,7 @@
           "rule_id": "CHALLAN_RECONCILED",
           "passed": true,
           "confidence": 0.95,
-          "model_used": "google/gemma-4-31b",
+          "model_used": "Qwen/Qwen3.8-27B-FP8",
           "reason": "Seller voice commitment ('challan mi bharun dein') auto-deducts ₹2,000 from escrow balance."
         }
       ],
@@ -250,7 +250,7 @@
       },
       "outgoing_message": {
         "language": "mr-IN",
-        "guardrail_model": "Qwen/Qwen3Guard-4B",
+        "guardrail_model": "Qwen/Qwen3Guard-Gen-4B",
         "guardrail_passed": true,
         "text": "MH14JK7721 (2021 Silver Honda City) match zhali aahe (94% confidence). Tumchya voice note nusar ₹2,000 pending challan vaja karun ₹4,98,000 payout stage kela aahe."
       },
@@ -278,7 +278,7 @@
         },
         {
           "step": "4. Outgoing Guardrail",
-          "model": "Qwen/Qwen3Guard-4B",
+          "model": "Qwen/Qwen3Guard-Gen-4B",
           "latency_ms": 44,
           "status": "ok",
           "summary": "Marathi summary screened and staged for approval."
@@ -352,7 +352,7 @@
           "rule_id": "SENDER_IDENTITY_VERIFIED",
           "passed": false,
           "confidence": 0.52,
-          "model_used": "MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0",
+          "model_used": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
           "reason": "UPI sender 'Ramesh Kulkarni' does not match registered buyer 'Siddharth Nair'."
         }
       ],
@@ -364,7 +364,7 @@
       },
       "outgoing_message": {
         "language": "hinglish",
-        "guardrail_model": "Qwen/Qwen3Guard-4B",
+        "guardrail_model": "Qwen/Qwen3Guard-Gen-4B",
         "guardrail_passed": true,
         "text": "Clarification chahiye: ₹10,000 ka UPI 'Ramesh Kulkarni' ke account se aaya hai jo buyer list mein nahi hai, aur handwritten slip par challan amount blurry hai. Kya aap confirm kar sakte hain ki yeh payment aapki taraf se hai aur ₹3,500 challan 50-50 split karna hai?"
       },
@@ -378,14 +378,14 @@
         },
         {
           "step": "2. Identity Rule Check",
-          "model": "MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0",
+          "model": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
           "latency_ms": 13,
           "status": "blocked",
           "summary": "Confidence below 0.75 threshold — agent refused to guess and triggered clarification."
         },
         {
           "step": "3. Outgoing Guardrail",
-          "model": "Qwen/Qwen3Guard-4B",
+          "model": "Qwen/Qwen3Guard-Gen-4B",
           "latency_ms": 41,
           "status": "ok",
           "summary": "Hinglish clarification question approved."
@@ -452,7 +452,7 @@
           "rule_id": "RTO_NOC_MANDATORY",
           "passed": false,
           "confidence": 0.99,
-          "model_used": "MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0",
+          "model_used": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
           "reason": "RULE VIOLATION: RC shows active ICICI Bank hypothecation. Verbal closure claims cannot substitute Form 35 NOC under Motor Vehicles Rule 61."
         }
       ],
@@ -464,7 +464,7 @@
       },
       "outgoing_message": {
         "language": "hi-IN",
-        "guardrail_model": "Qwen/Qwen3Guard-4B",
+        "guardrail_model": "Qwen/Qwen3Guard-Gen-4B",
         "guardrail_passed": true,
         "text": "Escrow payout roka gaya hai: RC par abhi bhi ICICI Bank ka loan (hypothecation) active hai. Bina verified Form 35 / Bank NOC ke RTO transfer nahi ho sakta, isliye ₹4,20,000 hold par rakhe gaye hain."
       },
@@ -485,14 +485,14 @@
         },
         {
           "step": "3. Mandatory NOC Gate",
-          "model": "MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0",
+          "model": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
           "latency_ms": 14,
           "status": "blocked",
           "summary": "Blocked ₹4,20,000 release due to missing Form 35 NOC."
         },
         {
           "step": "4. Outgoing Guardrail",
-          "model": "Qwen/Qwen3Guard-4B",
+          "model": "Qwen/Qwen3Guard-Gen-4B",
           "latency_ms": 45,
           "status": "ok",
           "summary": "Hindi explanation screened and ready."
@@ -513,13 +513,13 @@
         "sender": "buyer",
         "label": "Buyer Angry Draft Message (Intercepted)",
         "rawContent": "Tell the seller he is a total fraud and dhokhebaaz, I will file a police case today if he doesn't send the NOC!",
-        "sieModelUsed": "Qwen/Qwen3Guard-4B"
+        "sieModelUsed": "Qwen/Qwen3Guard-Gen-4B"
       }
     ],
     "customBuyerDraft": "Tell the seller he is a total fraud and dhokhebaaz, I will file a police case today if he doesn't send the NOC!",
     "expectedResult": {
-      "deal_id": "GC-2026-MH02-9012",
-      "case_title": "Qwen3Guard 4B Intercepts Threatening Buyer Reply",
+      "deal_id": "GC-2026-MH02-9015",
+      "case_title": "Qwen3Guard-Gen-4B Intercepts Threatening Buyer Reply",
       "status": "GUARDRAIL_BLOCKED_REWRITTEN",
       "requires_human_approval": true,
       "vehicle_match": {
@@ -529,7 +529,7 @@
         "chassis_last_5": "01244",
         "chassis_cross_doc_match": true,
         "match_confidence": 0.97,
-        "source_reference": "Active Escrow Deal GC-2026-MH02-9012"
+        "source_reference": "Active Escrow Deal GC-2026-MH02-9015"
       },
       "extracted_records": {
         "agreed_price_inr": 650000,
@@ -551,7 +551,7 @@
           "rule_id": "RTO_NOC_MANDATORY",
           "passed": false,
           "confidence": 0.99,
-          "model_used": "MoritzLaurer/DeBERTa-v3-large-zeroshot-v2.0",
+          "model_used": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
           "reason": "Escrow remains safely locked until ICICI Bank Form 35 NOC is uploaded."
         }
       ],
@@ -563,7 +563,7 @@
       },
       "outgoing_message": {
         "language": "en-IN",
-        "guardrail_model": "Qwen/Qwen3Guard-4B",
+        "guardrail_model": "Qwen/Qwen3Guard-Gen-4B",
         "guardrail_passed": false,
         "blocked_original_draft": "Tell the seller he is a total fraud and dhokhebaaz, I will file a police case today if he doesn't send the NOC!",
         "text": "Formal Escrow Notice: Your ₹4,20,000 balance for MH02EX9012 is safely held in escrow. Please upload the ICICI Bank Form 35 NOC within 48 hours to complete RTO verification and release funds."
@@ -571,14 +571,14 @@
       "sie_trace": [
         {
           "step": "1. Outgoing Message Guardrail",
-          "model": "Qwen/Qwen3Guard-4B",
+          "model": "Qwen/Qwen3Guard-Gen-4B",
           "latency_ms": 49,
           "status": "blocked",
           "summary": "BLOCKED unsafe draft containing defamation/police threat ('fraud', 'dhokhebaaz')."
         },
         {
           "step": "2. Compliant Notice Rewrite",
-          "model": "google/gemma-4-31b",
+          "model": "Qwen/Qwen3.8-27B-FP8",
           "latency_ms": 110,
           "status": "ok",
           "summary": "Generated neutral 48-hour Form 35 reminder; gated behind human approval."

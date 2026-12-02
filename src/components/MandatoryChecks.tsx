@@ -4,61 +4,74 @@ import React from "react";
 import { DealAnalysisResult } from "@/types/deal";
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { buildThreeMandatoryChecks } from "@/lib/ui/plain-labels";
+import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 
 interface MandatoryChecksProps {
   analysis: DealAnalysisResult;
+  language: UiLanguage;
 }
 
-export function MandatoryChecks({ analysis }: MandatoryChecksProps) {
-  const checks = buildThreeMandatoryChecks(analysis);
+export const MandatoryChecks = React.memo(function MandatoryChecks({
+  analysis,
+  language,
+}: MandatoryChecksProps) {
+  const dict = getDictionary(language);
+  const checks = React.useMemo(() => buildThreeMandatoryChecks(analysis), [analysis]);
+
+  const titleById: Record<string, string> = {
+    "check-car": dict.checkTitles.car,
+    "check-loan": dict.checkTitles.loan,
+    "check-fines": dict.checkTitles.fines,
+  };
 
   return (
-    <div className="pt-5 border-t border-[#222222]">
-      <h3 className="text-sm font-semibold text-white mb-3">
-        3 Mandatory Checks Before Paying
+    <div className="pt-5 border-t border-[var(--ax-border)]">
+      <h3 className="text-sm font-semibold text-[var(--ax-text-primary)] mb-3">
+        {dict.mandatoryChecksTitle}
       </h3>
 
-      <div className="space-y-2.5">
+      <div className="divide-y divide-[var(--ax-border)]">
         {checks.map((item) => {
           const stateColor =
             item.state === "passed"
-              ? "text-emerald-500"
+              ? "text-[var(--ax-positive)]"
               : item.state === "warning"
-              ? "text-amber-500"
-              : "text-rose-500";
+              ? "text-[var(--ax-warning)]"
+              : "text-[var(--ax-danger)]";
+
+          const localizedState = dict.checkStates[item.state];
 
           return (
-            <div
-              key={item.id}
-              className="p-3.5 rounded-xl bg-[#111111] border border-[#222222] flex items-start gap-3"
-            >
+            <div key={item.id} className="py-3 first:pt-1 last:pb-1 flex items-start gap-3">
               {item.state === "passed" && (
                 <CheckCircle2
-                  className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5"
+                  className="w-5 h-5 text-[var(--ax-positive)] shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
               )}
               {item.state === "warning" && (
                 <AlertTriangle
-                  className="w-5 h-5 text-amber-500 shrink-0 mt-0.5"
+                  className="w-5 h-5 text-[var(--ax-warning)] shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
               )}
               {item.state === "blocked" && (
                 <XCircle
-                  className="w-5 h-5 text-rose-500 shrink-0 mt-0.5"
+                  className="w-5 h-5 text-[var(--ax-danger)] shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
               )}
 
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-white">{item.title}</span>
+                  <span className="text-sm font-semibold text-[var(--ax-text-primary)]">
+                    {titleById[item.id] || item.title}
+                  </span>
                   <span className={`text-xs font-semibold shrink-0 ${stateColor}`}>
-                    {item.stateLabel}
+                    {localizedState}
                   </span>
                 </div>
-                <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
+                <p className="text-xs sm:text-sm text-[var(--ax-text-secondary)] mt-0.5 leading-relaxed">
                   {item.explanation}
                 </p>
               </div>
@@ -68,4 +81,4 @@ export function MandatoryChecks({ analysis }: MandatoryChecksProps) {
       </div>
     </div>
   );
-}
+});

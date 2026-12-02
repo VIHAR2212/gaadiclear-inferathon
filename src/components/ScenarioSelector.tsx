@@ -2,40 +2,46 @@
 
 import React from "react";
 import { DemoCasePreset } from "@/types/deal";
-import { getPlainScenarioMeta } from "@/lib/ui/plain-labels";
+import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 
 interface ScenarioSelectorProps {
-  presets: DemoCasePreset[];
+  presets: readonly DemoCasePreset[];
   selectedId: string;
   loading: boolean;
+  language: UiLanguage;
   onSelect: (preset: DemoCasePreset) => void;
 }
 
-export function ScenarioSelector({
+export const ScenarioSelector = React.memo(function ScenarioSelector({
   presets,
   selectedId,
   loading,
+  language,
   onSelect,
 }: ScenarioSelectorProps) {
+  const dict = getDictionary(language);
+
   return (
-    <section aria-labelledby="scenario-heading" className="mb-6">
-      <div className="flex items-center justify-between gap-4 mb-3">
-        <h2 id="scenario-heading" className="text-sm font-semibold text-neutral-300">
-          Step 1: Pick a Test Scenario (5 Real Examples)
-        </h2>
-        {loading && (
-          <span className="text-xs text-neutral-400 tabular-nums">Checking documents...</span>
-        )}
-      </div>
+    <section aria-label={dict.stepPickScenario} className="mb-6">
+      {loading && (
+        <div className="flex justify-end mb-2">
+          <span className="text-xs text-[var(--ax-text-muted)] tabular-nums">
+            {dict.checkingDocuments}
+          </span>
+        </div>
+      )}
 
       <div
         role="tablist"
-        aria-label="Test scenarios"
+        aria-label={dict.stepPickScenario}
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5"
       >
         {presets.map((preset, idx) => {
           const active = preset.id === selectedId;
-          const { caseNumber, plainTitle } = getPlainScenarioMeta(preset.id, preset.title, idx);
+          const meta = dict.scenarios[preset.id] || {
+            caseNumber: `Case ${idx + 1}`,
+            title: preset.title,
+          };
           return (
             <button
               key={preset.id}
@@ -43,24 +49,24 @@ export function ScenarioSelector({
               role="tab"
               aria-selected={active}
               onClick={() => onSelect(preset)}
-              className={`text-left px-4 py-3.5 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+              className={`text-left px-4 py-3.5 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
                 active
-                  ? "bg-white text-black border-white"
-                  : "bg-[#0A0A0A] text-white border-[#222222] hover:bg-[#111111] hover:border-neutral-700"
+                  ? "bg-[var(--ax-accent-subtle)] text-[var(--ax-text-primary)] border-[var(--ax-accent)] ring-1 ring-[var(--ax-accent)]"
+                  : "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] border-[var(--ax-border)] hover:bg-[var(--ax-surface-hover)] hover:border-[var(--ax-border-strong)]"
               }`}
             >
               <div
-                className={`text-xs font-medium ${
-                  active ? "text-neutral-700" : "text-neutral-400"
+                className={`text-xs font-semibold ${
+                  active ? "text-[var(--ax-accent)]" : "text-[var(--ax-text-muted)]"
                 }`}
               >
-                {caseNumber}
+                {meta.caseNumber}
               </div>
-              <div className="text-sm font-semibold mt-1 leading-snug">{plainTitle}</div>
+              <div className="text-sm font-semibold mt-1 leading-snug">{meta.title}</div>
             </button>
           );
         })}
       </div>
     </section>
   );
-}
+});

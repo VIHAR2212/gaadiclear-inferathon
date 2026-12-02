@@ -1,0 +1,636 @@
+export type UiLanguage = "en" | "hi" | "mr";
+
+export interface RtoChecklistItemCopy {
+  id: string;
+  title: string;
+  why: string;
+  requiredForLoanOnly?: boolean;
+}
+
+export interface UiDictionary {
+  tagline: string;
+  navDealCheck: string;
+  navCalculator: string;
+  navChecklist: string;
+  navReceipts: string;
+  topActionCheckMyCar: string;
+  languageLabel: string;
+  themeLabel: string;
+  modeLight: string;
+  modeDark: string;
+  stepPickScenario: string;
+  checkingDocuments: string;
+  whatWasSent: string;
+  itemSingular: string;
+  itemPlural: string;
+  uploadTitle: string;
+  chooseFile: string;
+  readingFile: string;
+  trySampleNoc: string;
+  safetyCheckTitle: string;
+  safetyInputPlaceholder: string;
+  checkBtn: string;
+  matchAndPayoutTitle: string;
+  carPriceLabel: string;
+  tokenPaidLabel: string;
+  trafficFinesLabel: string;
+  finalPayableLabel: string;
+  privateInfoHidden: string;
+  mandatoryChecksTitle: string;
+  whatsappReplyTitle: string;
+  safetyPassed: string;
+  rudeBlocked: string;
+  blockedDraftLabel: string;
+  copyReply: string;
+  copiedReply: string;
+  listenReply: string;
+  stopListening: string;
+  downloadSummary: string;
+  finalApprovalTitle: string;
+  payoutUnlocked: string;
+  payoutLocked: string;
+  approveWhatsapp: string;
+  sendingWhatsapp: string;
+  whatsappSent: string;
+  approvePayPrefix: string;
+  processingPayout: string;
+  paidPrefix: string;
+  aiModelsTitle: string;
+  rawJsonTitle: string;
+  showSimpleView: string;
+  showRawJson: string;
+  progressSteps: readonly [string, string, string, string];
+  statusLabels: {
+    READY_FOR_APPROVAL: string;
+    NEEDS_CLARIFICATION: string;
+    HOLD_RULE_VIOLATION: string;
+    GUARDRAIL_BLOCKED_REWRITTEN: string;
+  };
+  checkTitles: {
+    car: string;
+    loan: string;
+    fines: string;
+  };
+  checkStates: {
+    passed: string;
+    warning: string;
+    blocked: string;
+  };
+  scenarios: Record<string, { caseNumber: string; title: string }>;
+  calculator: {
+    heading: string;
+    regLabel: string;
+    modelLabel: string;
+    priceLabel: string;
+    tokenLabel: string;
+    challanLabel: string;
+    loanQuestion: string;
+    bankNameLabel: string;
+    nocQuestion: string;
+    yesLabel: string;
+    noLabel: string;
+    resultHeading: string;
+    safeVerdict: string;
+    holdVerdict: string;
+    whatsappDraftHeading: string;
+    resetBtn: string;
+  };
+  checklist: {
+    heading: string;
+    progressSuffix: string;
+    allReadyMessage: string;
+    resetChecklist: string;
+    items: readonly RtoChecklistItemCopy[];
+  };
+  receipts: {
+    heading: string;
+    refreshBtn: string;
+    emptyTitle: string;
+    emptyBody: string;
+  };
+  rtoLookup: {
+    heading: string;
+    placeholder: string;
+    searchBtn: string;
+    searching: string;
+    clearBtn: string;
+    emptyError: string;
+    statusClear: string;
+    statusLoanActive: string;
+    statusFinesPending: string;
+    statusOfficeMatched: string;
+    ownerLabel: string;
+    fuelColorLabel: string;
+    chassisLabel: string;
+    loanLabel: string;
+    loanActiveShort: string;
+    loanClosedShort: string;
+    noLoanShort: string;
+    finesLabel: string;
+    rcValidLabel: string;
+    rtoOfficeLabel: string;
+    stateLabel: string;
+    seriesLabel: string;
+  };
+}
+
+export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
+  en: {
+    tagline: "Used-Car Deal Check",
+    navDealCheck: "Deal Check",
+    navCalculator: "My Car Check",
+    navChecklist: "RTO Checklist",
+    navReceipts: "History",
+    topActionCheckMyCar: "Check My Car",
+    languageLabel: "Language",
+    themeLabel: "Theme",
+    modeLight: "Light",
+    modeDark: "Dark",
+    stepPickScenario: "Select a case",
+    checkingDocuments: "Checking...",
+    whatWasSent: "Sent Papers",
+    itemSingular: "item",
+    itemPlural: "items",
+    uploadTitle: "Add Photo, PDF, or Voice Note",
+    chooseFile: "Upload",
+    readingFile: "Reading...",
+    trySampleNoc: "Try Sample NOC",
+    safetyCheckTitle: "Test a WhatsApp Message",
+    safetyInputPlaceholder: "Type a message to check...",
+    checkBtn: "Check",
+    matchAndPayoutTitle: "Payment Summary",
+    carPriceLabel: "Car Price",
+    tokenPaidLabel: "Token paid",
+    trafficFinesLabel: "Traffic Fines",
+    finalPayableLabel: "Final to Pay",
+    privateInfoHidden: "Hidden",
+    mandatoryChecksTitle: "3 Checks",
+    whatsappReplyTitle: "WhatsApp Reply",
+    safetyPassed: "Safe",
+    rudeBlocked: "Fixed",
+    blockedDraftLabel: "Blocked message",
+    copyReply: "Copy",
+    copiedReply: "Copied",
+    listenReply: "Listen",
+    stopListening: "Stop",
+    downloadSummary: "Save",
+    finalApprovalTitle: "Approval",
+    payoutUnlocked: "Ready",
+    payoutLocked: "Locked",
+    approveWhatsapp: "Send WhatsApp",
+    sendingWhatsapp: "Sending...",
+    whatsappSent: "WhatsApp Sent",
+    approvePayPrefix: "Pay",
+    processingPayout: "Paying...",
+    paidPrefix: "Paid",
+    aiModelsTitle: "AI Details (SIE)",
+    rawJsonTitle: "JSON Output",
+    showSimpleView: "Simple",
+    showRawJson: "JSON",
+    progressSteps: ["Papers", "RTO Check", "WhatsApp", "Payment"],
+    statusLabels: {
+      READY_FOR_APPROVAL: "Safe to Pay",
+      NEEDS_CLARIFICATION: "Check First",
+      HOLD_RULE_VIOLATION: "Locked",
+      GUARDRAIL_BLOCKED_REWRITTEN: "Reply Fixed",
+    },
+    checkTitles: {
+      car: "1. Car & Chassis Match",
+      loan: "2. Bank Loan NOC",
+      fines: "3. Fines & UPI",
+    },
+    checkStates: {
+      passed: "OK",
+      warning: "Check",
+      blocked: "Blocked",
+    },
+    scenarios: {
+      "case-1": { caseNumber: "Case 1", title: "All Papers Clear" },
+      "case-2": { caseNumber: "Case 2", title: "Marathi Voice + Slip" },
+      "case-3": { caseNumber: "Case 3", title: "Unknown UPI + Note" },
+      "case-4": { caseNumber: "Case 4", title: "Bank Loan Pending" },
+      "case-5": { caseNumber: "Case 5", title: "Rude Message Fixed" },
+    },
+    calculator: {
+      heading: "Check Your Car Deal",
+      regLabel: "Car Number",
+      modelLabel: "Car Model",
+      priceLabel: "Car Price (₹)",
+      tokenLabel: "Token Paid (₹)",
+      challanLabel: "Pending Fines (₹)",
+      loanQuestion: "Active bank loan on RC?",
+      bankNameLabel: "Bank Name",
+      nocQuestion: "Got bank Form 35 NOC?",
+      yesLabel: "Yes",
+      noLabel: "No",
+      resultHeading: "Payment Result",
+      safeVerdict: "Safe to pay after checking original RC and signing Form 29/30.",
+      holdVerdict: "Hold payment until you get the signed bank Form 35 NOC.",
+      whatsappDraftHeading: "WhatsApp Message",
+      resetBtn: "Reset",
+    },
+    checklist: {
+      heading: "Handover Checklist",
+      progressSuffix: "done",
+      allReadyMessage: "All 6 checks done. Ready for transfer.",
+      resetChecklist: "Reset",
+      items: [
+        {
+          id: "rc-original",
+          title: "Original RC Card",
+          why: "Check owner name, car number, and if any bank loan is listed.",
+        },
+        {
+          id: "chassis-physical",
+          title: "Chassis Number Under Bonnet",
+          why: "Match the last 5 metal digits with the RC card.",
+        },
+        {
+          id: "form-35-noc",
+          title: "Bank Form 35 NOC (If Loan)",
+          why: "RTO will not transfer the car without this NOC.",
+          requiredForLoanOnly: true,
+        },
+        {
+          id: "form-29-30",
+          title: "Signed Form 29 & Form 30",
+          why: "Owner signature must match the RC card.",
+        },
+        {
+          id: "echallan-zero",
+          title: "Parivahan e-Challan Checked",
+          why: "Make sure pending fines are ₹0 or cut from the price.",
+        },
+        {
+          id: "insurance-puc",
+          title: "Valid Insurance & PUC",
+          why: "Transfer insurance to your name within 14 days.",
+        },
+      ],
+    },
+    receipts: {
+      heading: "Approval History",
+      refreshBtn: "Refresh",
+      emptyTitle: "No approvals yet",
+      emptyBody: "Approve a message or payment in Deal Check to see it here.",
+    },
+    rtoLookup: {
+      heading: "Quick RTO Lookup",
+      placeholder: "Enter car number (e.g. MH12AB4589)",
+      searchBtn: "Search",
+      searching: "Checking...",
+      clearBtn: "Clear",
+      emptyError: "Enter a car number like MH12AB4589.",
+      statusClear: "Clear",
+      statusLoanActive: "Bank Loan Active",
+      statusFinesPending: "Pending Fines",
+      statusOfficeMatched: "RTO Office Found",
+      ownerLabel: "Owner",
+      fuelColorLabel: "Fuel & Color",
+      chassisLabel: "Chassis",
+      loanLabel: "Bank Loan",
+      loanActiveShort: "Active",
+      loanClosedShort: "NOC Clear",
+      noLoanShort: "None",
+      finesLabel: "Traffic Fines",
+      rcValidLabel: "RC Valid Till",
+      rtoOfficeLabel: "RTO Office",
+      stateLabel: "State",
+      seriesLabel: "Plate Type",
+    },
+  },
+
+  hi: {
+    tagline: "गाड़ी डील जांच",
+    navDealCheck: "डील जांच",
+    navCalculator: "मेरी गाड़ी",
+    navChecklist: "RTO यादी",
+    navReceipts: "हिस्ट्री",
+    topActionCheckMyCar: "गाड़ी जांचें",
+    languageLabel: "भाषा",
+    themeLabel: "थीम",
+    modeLight: "लाइट",
+    modeDark: "डार्क",
+    stepPickScenario: "उदाहरण चुनें",
+    checkingDocuments: "जांच हो रही है...",
+    whatWasSent: "भेजे गए कागज़",
+    itemSingular: "फ़ाइल",
+    itemPlural: "फ़ाइलें",
+    uploadTitle: "फ़ोटो, PDF या वॉइस नोट जोड़ें",
+    chooseFile: "अपलोड",
+    readingFile: "पढ़ रहे हैं...",
+    trySampleNoc: "सैंपल NOC आज़माएं",
+    safetyCheckTitle: "व्हाट्सऐप मैसेज जांचें",
+    safetyInputPlaceholder: "जांचने के लिए मैसेज लिखें...",
+    checkBtn: "जांचें",
+    matchAndPayoutTitle: "पेमेंट हिसाब",
+    carPriceLabel: "गाड़ी कीमत",
+    tokenPaidLabel: "टोकन दिया",
+    trafficFinesLabel: "ट्रैफिक चालान",
+    finalPayableLabel: "बाकी पेमेंट",
+    privateInfoHidden: "छुपाया गया",
+    mandatoryChecksTitle: "3 जांच",
+    whatsappReplyTitle: "व्हाट्सऐप जवाब",
+    safetyPassed: "सही है",
+    rudeBlocked: "सुधारा गया",
+    blockedDraftLabel: "रोका गया मैसेज",
+    copyReply: "कॉपी",
+    copiedReply: "कॉपी हुआ",
+    listenReply: "सुनें",
+    stopListening: "रोकें",
+    downloadSummary: "सेव",
+    finalApprovalTitle: "मंजूरी",
+    payoutUnlocked: "तैयार",
+    payoutLocked: "लॉक",
+    approveWhatsapp: "व्हाट्सऐप भेजें",
+    sendingWhatsapp: "भेज रहे हैं...",
+    whatsappSent: "भेज दिया",
+    approvePayPrefix: "भुगतान करें",
+    processingPayout: "हो रहा है...",
+    paidPrefix: "दिया गया",
+    aiModelsTitle: "AI विवरण (SIE)",
+    rawJsonTitle: "JSON आउटपुट",
+    showSimpleView: "सरल",
+    showRawJson: "JSON",
+    progressSteps: ["कागज़", "RTO जांच", "व्हाट्सऐप", "पेमेंट"],
+    statusLabels: {
+      READY_FOR_APPROVAL: "पेमेंट सुरक्षित",
+      NEEDS_CLARIFICATION: "पहले जांचें",
+      HOLD_RULE_VIOLATION: "पेमेंट लॉक",
+      GUARDRAIL_BLOCKED_REWRITTEN: "जवाब सुधारा",
+    },
+    checkTitles: {
+      car: "1. गाड़ी और चेसिस मिलान",
+      loan: "2. बैंक लोन NOC",
+      fines: "3. चालान और UPI",
+    },
+    checkStates: {
+      passed: "सही",
+      warning: "जांचें",
+      blocked: "रोका",
+    },
+    scenarios: {
+      "case-1": { caseNumber: "केस 1", title: "सभी कागज़ सही" },
+      "case-2": { caseNumber: "केस 2", title: "मराठी वॉइस + पर्ची" },
+      "case-3": { caseNumber: "केस 3", title: "अंजान UPI + पर्ची" },
+      "case-4": { caseNumber: "केस 4", title: "बैंक लोन बाकी" },
+      "case-5": { caseNumber: "केस 5", title: "संदेश सुधारा गया" },
+    },
+    calculator: {
+      heading: "अपनी गाड़ी जांचें",
+      regLabel: "गाड़ी नंबर",
+      modelLabel: "गाड़ी मॉडल",
+      priceLabel: "कीमत (₹)",
+      tokenLabel: "टोकन (₹)",
+      challanLabel: "चालान (₹)",
+      loanQuestion: "क्या RC पर बैंक लोन है?",
+      bankNameLabel: "बैंक का नाम",
+      nocQuestion: "क्या बैंक का Form 35 NOC मिला?",
+      yesLabel: "हाँ",
+      noLabel: "नहीं",
+      resultHeading: "पेमेंट नतीजा",
+      safeVerdict: "असली RC देखकर और Form 29/30 साइन करवाकर पैसे देना सुरक्षित है।",
+      holdVerdict: "बैंक का Form 35 NOC मिले बिना पेमेंट न करें।",
+      whatsappDraftHeading: "व्हाट्सऐप संदेश",
+      resetBtn: "रीसेट",
+    },
+    checklist: {
+      heading: "गाड़ी लेते समय चेकलिस्ट",
+      progressSuffix: "पूरे",
+      allReadyMessage: "सभी 6 जांच पूरी हुईं। अब ट्रांसफर कर सकते हैं।",
+      resetChecklist: "रीसेट",
+      items: [
+        {
+          id: "rc-original",
+          title: "असली RC कार्ड",
+          why: "मालिक का नाम, गाड़ी नंबर और बैंक लोन जांचें।",
+        },
+        {
+          id: "chassis-physical",
+          title: "बोनट के नीचे चेसिस नंबर",
+          why: "आखिरी 5 अंक RC कार्ड से मिलाएं।",
+        },
+        {
+          id: "form-35-noc",
+          title: "बैंक का Form 35 NOC (लोन होने पर)",
+          why: "इसके बिना RTO नाम ट्रांसफर नहीं करता।",
+          requiredForLoanOnly: true,
+        },
+        {
+          id: "form-29-30",
+          title: "साइन किए Form 29 और Form 30",
+          why: "मालिक के साइन RC से मेल खाने चाहिए।",
+        },
+        {
+          id: "echallan-zero",
+          title: "Parivahan ई-चालान जांचें",
+          why: "बकाया चालान ₹0 हो या कीमत से कटे।",
+        },
+        {
+          id: "insurance-puc",
+          title: "बीमा और PUC",
+          why: "14 दिनों में बीमा अपने नाम ट्रांसफर कराएं।",
+        },
+      ],
+    },
+    receipts: {
+      heading: "मंजूरी हिस्ट्री",
+      refreshBtn: "ताज़ा करें",
+      emptyTitle: "अभी कोई रसीद नहीं",
+      emptyBody: "डील जांच में मंजूरी देने पर रसीद यहाँ दिखेगी।",
+    },
+    rtoLookup: {
+      heading: "RTO नंबर जांच",
+      placeholder: "गाड़ी नंबर लिखें (जैसे MH12AB4589)",
+      searchBtn: "खोजें",
+      searching: "जांच रहे हैं...",
+      clearBtn: "साफ़ करें",
+      emptyError: "गाड़ी नंबर लिखें जैसे MH12AB4589।",
+      statusClear: "सब सही",
+      statusLoanActive: "बैंक लोन चालू",
+      statusFinesPending: "चालान बाकी",
+      statusOfficeMatched: "RTO ऑफिस मिला",
+      ownerLabel: "मालिक",
+      fuelColorLabel: "ईंधन और रंग",
+      chassisLabel: "चेसिस",
+      loanLabel: "बैंक लोन",
+      loanActiveShort: "चालू",
+      loanClosedShort: "NOC सही",
+      noLoanShort: "कोई नहीं",
+      finesLabel: "ट्रैफिक चालान",
+      rcValidLabel: "RC वैधता",
+      rtoOfficeLabel: "RTO ऑफिस",
+      stateLabel: "राज्य",
+      seriesLabel: "नंबर प्रकार",
+    },
+  },
+
+  mr: {
+    tagline: "गाडी डील तपासणी",
+    navDealCheck: "डील तपासणी",
+    navCalculator: "माझी गाडी",
+    navChecklist: "RTO यादी",
+    navReceipts: "नोंदी",
+    topActionCheckMyCar: "गाडी तपासा",
+    languageLabel: "भाषा",
+    themeLabel: "थीम",
+    modeLight: "लाइट",
+    modeDark: "डार्क",
+    stepPickScenario: "उदाहरण निवडा",
+    checkingDocuments: "तपासत आहे...",
+    whatWasSent: "पाठवलेली कागदपत्रे",
+    itemSingular: "फाइल",
+    itemPlural: "फाइल्स",
+    uploadTitle: "फोटो, PDF किंवा व्हॉइस नोट जोडा",
+    chooseFile: "अपलोड",
+    readingFile: "वाचत आहे...",
+    trySampleNoc: "नमुना NOC तपासा",
+    safetyCheckTitle: "व्हॉट्सॲप संदेश तपासा",
+    safetyInputPlaceholder: "तपासण्यासाठी संदेश लिहा...",
+    checkBtn: "तपासा",
+    matchAndPayoutTitle: "पेमेंट हिशोब",
+    carPriceLabel: "गाडी किंमत",
+    tokenPaidLabel: "टोकन दिले",
+    trafficFinesLabel: "ट्रॅफिक चलन",
+    finalPayableLabel: "अंतिम रक्कम",
+    privateInfoHidden: "लपवले",
+    mandatoryChecksTitle: "3 तपासण्या",
+    whatsappReplyTitle: "व्हॉट्सॲप उत्तर",
+    safetyPassed: "सुरक्षित",
+    rudeBlocked: "सुधारले",
+    blockedDraftLabel: "थांबवलेला संदेश",
+    copyReply: "कॉपी",
+    copiedReply: "कॉपी झाले",
+    listenReply: "ऐका",
+    stopListening: "थांबवा",
+    downloadSummary: "सेव्ह",
+    finalApprovalTitle: "मंजुरी",
+    payoutUnlocked: "तयार",
+    payoutLocked: "लॉक",
+    approveWhatsapp: "व्हॉट्सॲप पाठवा",
+    sendingWhatsapp: "पाठवत आहे...",
+    whatsappSent: "पाठवले",
+    approvePayPrefix: "पैसे द्या",
+    processingPayout: "सुरू...",
+    paidPrefix: "दिले",
+    aiModelsTitle: "AI तपशील (SIE)",
+    rawJsonTitle: "JSON आउटपुट",
+    showSimpleView: "सोपे",
+    showRawJson: "JSON",
+    progressSteps: ["कागदपत्रे", "RTO तपासणी", "व्हॉट्सॲप", "पेमेंट"],
+    statusLabels: {
+      READY_FOR_APPROVAL: "पैसे देण्यास सुरक्षित",
+      NEEDS_CLARIFICATION: "आधी तपासा",
+      HOLD_RULE_VIOLATION: "लॉक आहे",
+      GUARDRAIL_BLOCKED_REWRITTEN: "संदेश सुधारला",
+    },
+    checkTitles: {
+      car: "1. गाडी व चेसिस जुळणी",
+      loan: "2. बँक कर्ज NOC",
+      fines: "3. चलन व UPI",
+    },
+    checkStates: {
+      passed: "बरोबर",
+      warning: "तपासा",
+      blocked: "थांबवले",
+    },
+    scenarios: {
+      "case-1": { caseNumber: "केस 1", title: "सर्व कागदपत्रे क्लिअर" },
+      "case-2": { caseNumber: "केस 2", title: "मराठी व्हॉइस + चिठ्ठी" },
+      "case-3": { caseNumber: "केस 3", title: "अनोळखी UPI + चिठ्ठी" },
+      "case-4": { caseNumber: "केस 4", title: "बँक कर्ज बाकी" },
+      "case-5": { caseNumber: "केस 5", title: "संदेश सुधारला" },
+    },
+    calculator: {
+      heading: "तुमची गाडी तपासा",
+      regLabel: "गाडी क्रमांक",
+      modelLabel: "गाडी मॉडेल",
+      priceLabel: "किंमत (₹)",
+      tokenLabel: "टोकन (₹)",
+      challanLabel: "चलन (₹)",
+      loanQuestion: "RC वर बँक कर्ज आहे का?",
+      bankNameLabel: "बँकेचे नाव",
+      nocQuestion: "बँकेचा Form 35 NOC मिळाला का?",
+      yesLabel: "होय",
+      noLabel: "नाही",
+      resultHeading: "पेमेंट निकाल",
+      safeVerdict: "मूळ RC तपासून आणि Form 29/30 वर सही घेऊन पैसे देणे सुरक्षित आहे.",
+      holdVerdict: "बँकेचा Form 35 NOC मिळाल्याशिवाय पैसे देऊ नका.",
+      whatsappDraftHeading: "व्हॉट्सॲप संदेश",
+      resetBtn: "रीसेट",
+    },
+    checklist: {
+      heading: "गाडी घेताना चेकलिस्ट",
+      progressSuffix: "पूर्ण",
+      allReadyMessage: "सर्व 6 तपासण्या पूर्ण. आता ट्रान्सफर करता येईल.",
+      resetChecklist: "रीसेट",
+      items: [
+        {
+          id: "rc-original",
+          title: "मूळ RC कार्ड",
+          why: "मालकाचे नाव, गाडी नंबर आणि बँक कर्ज तपासा.",
+        },
+        {
+          id: "chassis-physical",
+          title: "बॉनेटखालील चेसिस नंबर",
+          why: "शेवटचे 5 अंक RC कार्डशी जुळवा.",
+        },
+        {
+          id: "form-35-noc",
+          title: "बँकेचा Form 35 NOC (कर्ज असल्यास)",
+          why: "याशिवाय RTO नाव बदलत नाही.",
+          requiredForLoanOnly: true,
+        },
+        {
+          id: "form-29-30",
+          title: "सही केलेले Form 29 व Form 30",
+          why: "मालकाची सही RC शी जुळायला हवी.",
+        },
+        {
+          id: "echallan-zero",
+          title: "Parivahan ई-चलन तपासा",
+          why: "थकीत चलन ₹0 असावे किंवा किमतीतून वजा करा.",
+        },
+        {
+          id: "insurance-puc",
+          title: "वैध इन्शुरन्स व PUC",
+          why: "14 दिवसांत इन्शुरन्स तुमच्या नावावर करा.",
+        },
+      ],
+    },
+    receipts: {
+      heading: "मंजुरी नोंदी",
+      refreshBtn: "ताजे करा",
+      emptyTitle: "अजून नोंदी नाहीत",
+      emptyBody: "डील तपासणीमध्ये मंजुरी दिल्यावर पावती येथे दिसेल.",
+    },
+    rtoLookup: {
+      heading: "RTO नंबर तपासणी",
+      placeholder: "गाडी नंबर टाका (उदा. MH12AB4589)",
+      searchBtn: "शोधा",
+      searching: "तपासत आहे...",
+      clearBtn: "साफ करा",
+      emptyError: "गाडी नंबर टाका जसे MH12AB4589.",
+      statusClear: "क्लिअर",
+      statusLoanActive: "बँक कर्ज सुरू",
+      statusFinesPending: "चलन बाकी",
+      statusOfficeMatched: "RTO ऑफिस सापडले",
+      ownerLabel: "मालक",
+      fuelColorLabel: "इंधन व रंग",
+      chassisLabel: "चेसिस",
+      loanLabel: "बँक कर्ज",
+      loanActiveShort: "सुरू",
+      loanClosedShort: "NOC क्लिअर",
+      noLoanShort: "नाही",
+      finesLabel: "ट्रॅफिक चलन",
+      rcValidLabel: "RC वैधता",
+      rtoOfficeLabel: "RTO ऑफिस",
+      stateLabel: "राज्य",
+      seriesLabel: "प्लेट प्रकार",
+    },
+  },
+};
+
+export function getDictionary(lang: UiLanguage): UiDictionary {
+  return UI_TRANSLATIONS[lang] || UI_TRANSLATIONS.en;
+}

@@ -5,7 +5,9 @@ import {
   AuditReceipt,
   computeAuditHmac,
   getCanonicalDealRecord,
+  isEscrowAlreadyReleased,
   loadAuditRecords,
+  markEscrowReleased,
   saveAuditRecords,
 } from "@/lib/audit/store";
 import {
@@ -13,6 +15,7 @@ import {
   evaluateEscrowEligibility,
   MIN_MATCH_CONFIDENCE,
 } from "@/lib/rules/rto-engine";
+import { containsUnsafeDraft } from "@/lib/sie/pipeline";
 
 const ALLOWED_ACTIONS = new Set<ApprovalAction>(["SEND_WHATSAPP_REPLY", "RELEASE_ESCROW"]);
 
@@ -22,15 +25,29 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  let body: Record<string, unknown>;
   try {
-    const body = await req.json();
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Invalid JSON request body." },
+      { status: 400 }
+    );
+  }
 
-    // S-1 Zero-Trust: Read ONLY dealId, optional caseId, and action from the caller.
-    // Explicitly ignore any caller-supplied rule_evaluations, active_on_rc,
-    // form_35_noc_verified, match_confidence, payout_unlocked, or deal objects.
+  try {
+    // S-1 Zero-Trust: Read ONLY dealId, optional caseId, action, and optional
+    // expectedNetPayableInr (for stale-amount protection). Explicitly ignore any
+    // caller-supplied rule_evaluations, active_on_rc, form_35_noc_verified,
+    // match_confidence, payout_unlocked, or deal objects.
     const dealId = typeof body?.dealId === "string" ? body.dealId.trim() : "";
     const caseId = typeof body?.caseId === "string" ? body.caseId.trim() : undefined;
     const action = body?.action as ApprovalAction;
+    const expectedNetPayableInr =
+      typeof body?.expectedNetPayableInr === "number" &&
+      Number.isFinite(body.expectedNetPayableInr)
+        ? Math.round(body.expectedNetPayableInr)
+        : undefined;
 
     if (!dealId) {
       return NextResponse.json(
@@ -41,16 +58,19 @@ export async function POST(req: NextRequest) {
 
     if (!ALLOWED_ACTIONS.has(action)) {
       return NextResponse.json(
-        { ok: false, error: "Invalid approval action. Use SEND_WHATSAPP_REPLY or RELEASE_ESCROW." },
+        {
+          ok: false,
+          error: "Invalid approval action. Use SEND_WHATSAPP_REPLY or RELEASE_ESCROW.",
+        },
         { status: 400 }
       );
     }
 
-    // Look up canonical server-side deal record from data/demo-cases.json + verified state
+    // Look up canonical server-side deal record strictly (rejects mismatched dealId/caseId pairs)
     const canonical = getCanonicalDealRecord(dealId, caseId);
     if (!canonical) {
       return NextResponse.json(
-        { ok: false, error: `Unknown dealId '${dealId}'. Approval denied.` },
+        { ok: false, error: `Unknown or mismatched dealId '${dealId}'. Approval denied.` },
         { status: 404 }
       );
     }
@@ -58,6 +78,18 @@ export async function POST(req: NextRequest) {
     // Re-run all mandatory RTO & confidence invariants server-side
     const enforcedDeal = enforceDealInvariants(canonical.deal);
     const eligibility = evaluateEscrowEligibility(enforcedDeal);
+
+    if (action === "SEND_WHATSAPP_REPLY") {
+      if (containsUnsafeDraft(enforcedDeal.outgoing_message.text)) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Outgoing WhatsApp reply failed server safety verification and cannot be sent.",
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     if (action === "RELEASE_ESCROW") {
       const hasUnverifiedLoan =
@@ -85,11 +117,33 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
+
+      if (
+        expectedNetPayableInr !== undefined &&
+        expectedNetPayableInr !== enforcedDeal.escrow_calculation.net_payable_on_clearance_inr
+      ) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Payout amount changed since you last viewed this deal. Refresh and review before approving.",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (isEscrowAlreadyReleased(enforcedDeal.deal_id, canonical.version)) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `Escrow payout has already been released for ${enforcedDeal.deal_id}. Duplicate payout blocked.`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
-    // E-2: Load audit records exactly once inside POST (eliminates duplicate disk read)
     const existingRecords = loadAuditRecords();
-
     const approvedAt = new Date().toISOString();
     const receiptId = `REC-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
 
@@ -124,8 +178,11 @@ export async function POST(req: NextRequest) {
       snapshot_hash: snapshotHash,
     };
 
-    const updatedRecords = [...existingRecords.slice(-99), receipt];
-    saveAuditRecords(updatedRecords);
+    if (action === "RELEASE_ESCROW") {
+      markEscrowReleased(enforcedDeal.deal_id, canonical.version);
+    }
+
+    saveAuditRecords([...existingRecords.slice(-99), receipt]);
 
     return NextResponse.json({
       ok: true,

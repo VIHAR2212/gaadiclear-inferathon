@@ -1,4 +1,4 @@
-import { getSieClient, isLiveSieEnabled, SIE_MODELS } from "./client";
+import { callSieRerank, getSieClient, isLiveSieEnabled, SIE_MODELS } from "./client";
 
 export interface VehicleCandidate {
   record_id: string;
@@ -40,7 +40,18 @@ export const VEHICLE_CATALOGUE: VehicleCandidate[] = [
     color: "Silver",
     rto_code: "MH14",
     chassis_last_5: "61209",
-    keywords: ["mh14", "mh-14", "mh14jk7721", "city", "honda", "silver", "2021", "21", "61209", "wakad"],
+    keywords: [
+      "mh14",
+      "mh-14",
+      "mh14jk7721",
+      "city",
+      "honda",
+      "silver",
+      "2021",
+      "21",
+      "61209",
+      "wakad",
+    ],
   },
   {
     record_id: "VEH-MH01DR3310",
@@ -60,7 +71,17 @@ export const VEHICLE_CATALOGUE: VehicleCandidate[] = [
     color: "Grey",
     rto_code: "MH02",
     chassis_last_5: "01244",
-    keywords: ["mh02", "mh-02", "mh02ex9012", "nexon", "tata", "2022", "01244", "icici", "malbb51blkm901244"],
+    keywords: [
+      "mh02",
+      "mh-02",
+      "mh02ex9012",
+      "nexon",
+      "tata",
+      "2022",
+      "01244",
+      "icici",
+      "malbb51blkm901244",
+    ],
   },
   {
     record_id: "VEH-MH04KL2218",
@@ -73,6 +94,9 @@ export const VEHICLE_CATALOGUE: VehicleCandidate[] = [
     keywords: ["mh04", "mh-04", "mh04kl2218", "baleno", "maruti", "2022", "77410", "thane"],
   },
 ];
+
+// In-memory embedding cache for static catalogue documents to cut live SIE payload by ~75%
+const candidateEmbeddingCache = new Map<string, number[]>();
 
 function candidateToDocument(c: VehicleCandidate): string {
   return `${c.registration_number} | ${c.model_name} | ${c.year} ${c.color} | RTO ${c.rto_code} | Chassis ending ${c.chassis_last_5}`;
@@ -108,7 +132,9 @@ export function getTopDeterministicCandidates(
   limit = 3
 ): VehicleCandidate[] {
   return [...VEHICLE_CATALOGUE]
-    .sort((a, b) => deterministicLexicalScore(queryText, b) - deterministicLexicalScore(queryText, a))
+    .sort(
+      (a, b) => deterministicLexicalScore(queryText, b) - deterministicLexicalScore(queryText, a)
+    )
     .slice(0, limit);
 }
 
@@ -136,14 +162,27 @@ async function scoreWithSnowflakeEmbedding(
   }
 
   try {
-    const inputs = [queryText, ...candidates.map(candidateToDocument)];
+    const uncachedCandidates = candidates.filter((c) => !candidateEmbeddingCache.has(c.record_id));
+    const inputs = [queryText, ...uncachedCandidates.map(candidateToDocument)];
+
     const embRes = await client.embeddings.create({
       model: SIE_MODELS.EMBEDDING,
       input: inputs,
     });
+
     const queryVec = embRes.data[0]?.embedding || [];
-    return candidates.map((_, idx) => {
-      const candVec = embRes.data[idx + 1]?.embedding || [];
+    for (let i = 0; i < uncachedCandidates.length; i++) {
+      const vec = embRes.data[i + 1]?.embedding;
+      if (vec && vec.length > 0) {
+        candidateEmbeddingCache.set(uncachedCandidates[i].record_id, vec);
+      }
+    }
+
+    return candidates.map((c) => {
+      const candVec = candidateEmbeddingCache.get(c.record_id);
+      if (!candVec || !queryVec.length) {
+        return deterministicLexicalScore(queryText, c);
+      }
       return Math.max(0, Math.min(1, Number(cosineSimilarity(queryVec, candVec).toFixed(2))));
     });
   } catch {
@@ -155,47 +194,32 @@ async function scoreWithQwenReranker(
   queryText: string,
   candidates: VehicleCandidate[]
 ): Promise<number[]> {
-  const client = getSieClient();
-  if (!client || !isLiveSieEnabled()) {
+  if (!isLiveSieEnabled()) {
     return candidates.map((c) => deterministicLexicalScore(queryText, c));
   }
 
-  try {
-    const baseUrl = process.env.SIE_BASE_URL || "https://api.superlinked.com/v1";
-    const apiKey = process.env.SIE_API_KEY || "";
-    const res = await fetch(`${baseUrl}/rerank`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: SIE_MODELS.RERANKER,
-        query: queryText,
-        documents: candidates.map(candidateToDocument),
-      }),
-    });
-    if (!res.ok) {
-      throw new Error(`Rerank HTTP ${res.status}`);
-    }
-    const payload = (await res.json()) as {
-      results?: Array<{ index: number; relevance_score: number }>;
-    };
-    const scores = candidates.map((c) => deterministicLexicalScore(queryText, c));
-    for (const item of payload.results || []) {
-      if (typeof item.index === "number" && item.index >= 0 && item.index < scores.length) {
-        scores[item.index] = Math.max(0, Math.min(1, Number(item.relevance_score.toFixed(2))));
-      }
-    }
-    return scores;
-  } catch {
+  const results = await callSieRerank(
+    queryText,
+    candidates.map(candidateToDocument),
+    SIE_MODELS.RERANKER
+  );
+
+  if (!results) {
     return candidates.map((c) => deterministicLexicalScore(queryText, c));
   }
+
+  const scores = candidates.map((c) => deterministicLexicalScore(queryText, c));
+  for (const item of results) {
+    if (typeof item.index === "number" && item.index >= 0 && item.index < scores.length) {
+      scores[item.index] = Math.max(0, Math.min(1, Number(item.relevance_score.toFixed(2))));
+    }
+  }
+  return scores;
 }
 
 /**
- * E-1: Runs Snowflake embedding and Qwen/Qwen3-Reranker-4B in parallel via Promise.all
- * against the top-3 deterministic candidates to cut matching latency in half.
+ * E-1: Runs Snowflake embedding (with catalogue vector caching) and Qwen/Qwen3-Reranker-4B
+ * in parallel via Promise.all against the top-3 deterministic candidates.
  */
 export async function matchVehicleWithSie(queryText: string): Promise<VehicleMatchOutput> {
   const start = Date.now();

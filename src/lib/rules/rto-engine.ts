@@ -12,8 +12,11 @@ export const INDIAN_PAN_REGEX = /(?<![A-Z0-9])[A-Z]{5}[0-9]{4}[A-Z](?![A-Z0-9])/
 
 /**
  * Standalone 12-digit Indian Aadhaar pattern (optionally space/hyphen grouped).
+ * Valid UIDAI Aadhaar numbers always start with digits 2-9 and must NOT match
+ * 12-digit UPI UTR / transaction references (e.g., "UTR: 633489102944").
  */
-export const INDIAN_AADHAAR_REGEX = /(?<![A-Z0-9])\d{4}[\s-]?\d{4}[\s-]?\d{4}(?![A-Z0-9])/g;
+export const INDIAN_AADHAAR_REGEX =
+  /(?<!(?:UTR|REF|TXN|TXNID|CHALLAN)[\s:#-]{0,4})(?<![A-Z0-9])[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}(?![A-Z0-9])/gi;
 
 /**
  * Indian 10-digit mobile number pattern (+91 optional), avoiding 12+ digit UTRs.
@@ -27,7 +30,7 @@ export interface RedactionResult {
 
 /**
  * Masks Indian PII (PAN, Aadhaar, mobile numbers) without corrupting
- * 17-character vehicle chassis numbers or numeric UTR transaction IDs.
+ * 17-character vehicle chassis numbers or 12-digit UPI UTR transaction IDs.
  */
 export function redactPiiInText(text: string): RedactionResult {
   const detectedFields: string[] = [];
@@ -38,7 +41,12 @@ export function redactPiiInText(text: string): RedactionResult {
     return "[REDACTED_PAN]";
   });
 
-  redactedText = redactedText.replace(INDIAN_AADHAAR_REGEX, (match) => {
+  redactedText = redactedText.replace(INDIAN_AADHAAR_REGEX, (match, offset: number, full: string) => {
+    // Double-guard against UPI/bank reference prefixes immediately preceding the number
+    const prefix = full.slice(Math.max(0, offset - 16), offset);
+    if (/(?:utr|ref|txn|order|account|a\/c)\s*(?:no\.?|id)?\s*[:#-]?\s*$/i.test(prefix)) {
+      return match;
+    }
     const digits = match.replace(/\D/g, "");
     const masked = `Aadhaar: XXXX-XXXX-${digits.slice(-4)}`;
     detectedFields.push(masked);
@@ -59,7 +67,7 @@ export function redactPiiInText(text: string): RedactionResult {
 
 /**
  * Applies PII redaction across outgoing messages and source references while
- * keeping vehicle chassis numbers and registration numbers intact.
+ * keeping vehicle chassis numbers, registration numbers, and UPI UTRs intact.
  */
 export function redactPiiInDeal(deal: DealAnalysisResult): DealAnalysisResult {
   const next: DealAnalysisResult = structuredClone(deal);
@@ -120,14 +128,22 @@ export function evaluateEscrowEligibility(deal: DealAnalysisResult): EscrowEligi
     if (rule.rule_id === "RTO_NOC_MANDATORY" && active_on_rc && !form_35_noc_verified) {
       continue;
     }
-    if (rule.rule_id === "SENDER_IDENTITY_VERIFIED" && deal.vehicle_match.match_confidence < MIN_MATCH_CONFIDENCE) {
+    if (
+      rule.rule_id === "SENDER_IDENTITY_VERIFIED" &&
+      deal.vehicle_match.match_confidence < MIN_MATCH_CONFIDENCE
+    ) {
+      continue;
+    }
+    if (rule.rule_id === "CHASSIS_CROSS_MATCH" && !deal.vehicle_match.chassis_cross_doc_match) {
       continue;
     }
     reasons.push(`Locked: ${rule.reason}`);
   }
 
   if (deal.status === "NEEDS_CLARIFICATION" && reasons.length === 0) {
-    reasons.push("Locked: Waiting for buyer confirmation on unclear details before releasing money.");
+    reasons.push(
+      "Locked: Waiting for buyer confirmation on unclear details before releasing money."
+    );
   }
 
   if (deal.status === "HOLD_RULE_VIOLATION" && reasons.length === 0) {
@@ -144,7 +160,8 @@ export function evaluateEscrowEligibility(deal: DealAnalysisResult): EscrowEligi
 /**
  * S-1: Re-runs and enforces every non-negotiable GaadiClear invariant server-side.
  * Never allows payout_unlocked === true when hypothecation is active without Form 35 NOC,
- * when match_confidence < 0.75, when chassis cross-match fails, or when any rule failed.
+ * when match_confidence < 0.75, when chassis cross-match fails, when unpaid challans are
+ * unreconciled, or when any mandatory rule failed.
  */
 export function enforceDealInvariants(deal: DealAnalysisResult): DealAnalysisResult {
   const next: DealAnalysisResult = structuredClone(deal);
@@ -203,17 +220,34 @@ export function enforceDealInvariants(deal: DealAnalysisResult): DealAnalysisRes
 
   // Recompute escrow math deterministically
   const agreedPrice = Math.max(0, Number(next.extracted_records.agreed_price_inr) || 0);
-  const tokenPaid = Math.max(0, Number(next.extracted_records.token_paid_upi_inr) || 0);
+  const rawTokenPaid = Math.max(0, Number(next.extracted_records.token_paid_upi_inr) || 0);
+  const tokenPaid = Math.min(agreedPrice, rawTokenPaid);
   const grossBalance = Math.max(0, agreedPrice - tokenPaid);
 
-  const challanRule = next.rule_evaluations.find((r) => r.rule_id === "CHALLAN_RECONCILED");
   const unpaidChallanTotal = next.extracted_records.pending_echallans
     .filter((c) => c.status === "UNPAID")
     .reduce((sum, c) => sum + Math.max(0, Number(c.amount_inr) || 0), 0);
 
+  let challanRule = next.rule_evaluations.find((r) => r.rule_id === "CHALLAN_RECONCILED");
+
+  // Loophole guard: Never allow unpaid traffic challans to slip through unreconciled
+  if (unpaidChallanTotal > 0 && !challanRule && !hasLowConfidence) {
+    const unreconciledRule: RuleEvaluation = {
+      rule_id: "CHALLAN_RECONCILED",
+      passed: false,
+      confidence: 0.96,
+      model_used: SIE_MODELS.RULE_DECIDER,
+      reason: `Unpaid Parivahan e-challan of ₹${unpaidChallanTotal.toLocaleString("en-IN")} has no verified deduction agreement yet.`,
+    };
+    next.rule_evaluations.push(unreconciledRule);
+    challanRule = unreconciledRule;
+  }
+
   // Deduct unpaid challans automatically only when challan responsibility is reconciled
   const deductions =
-    challanRule && challanRule.passed && !hasLowConfidence ? unpaidChallanTotal : 0;
+    challanRule && challanRule.passed && !hasLowConfidence
+      ? Math.min(grossBalance, unpaidChallanTotal)
+      : 0;
 
   next.escrow_calculation.gross_balance_inr = grossBalance;
   next.escrow_calculation.deductions_inr = deductions;
@@ -241,7 +275,9 @@ export function enforceDealInvariants(deal: DealAnalysisResult): DealAnalysisRes
   next.requires_human_approval = true;
   const eligibility = evaluateEscrowEligibility(next);
   next.escrow_calculation.payout_unlocked =
-    eligibility.eligible && next.status !== "NEEDS_CLARIFICATION" && next.status !== "HOLD_RULE_VIOLATION";
+    eligibility.eligible &&
+    next.status !== "NEEDS_CLARIFICATION" &&
+    next.status !== "HOLD_RULE_VIOLATION";
 
   return redactPiiInDeal(next);
 }

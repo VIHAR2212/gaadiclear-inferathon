@@ -124,26 +124,26 @@ export function buildThreeMandatoryChecks(analysis: DealAnalysisResult): Mandato
 
   const carCheck: MandatoryCheckItem = {
     id: "check-car",
-    title: "1. Car & Chassis Number Match",
+    title: "1. Car & Chassis Match",
     state: carCheckPassed ? "passed" : vehicle_match.match_confidence < MIN_MATCH_CONFIDENCE ? "warning" : "blocked",
-    stateLabel: carCheckPassed ? "Passed" : vehicle_match.match_confidence < MIN_MATCH_CONFIDENCE ? "Confirm First" : "Blocked",
+    stateLabel: carCheckPassed ? "OK" : vehicle_match.match_confidence < MIN_MATCH_CONFIDENCE ? "Check" : "Blocked",
     explanation: carCheckPassed
-      ? `${vehicle_match.registration_number} (chassis ...${vehicle_match.chassis_last_5}) matched across all files with ${confidencePct}% confidence.`
-      : `Only ${confidencePct}% match confidence for ${vehicle_match.registration_number} — confirm unclear details before paying.`,
+      ? `${vehicle_match.registration_number} (chassis ...${vehicle_match.chassis_last_5}) matched (${confidencePct}%).`
+      : `Low match (${confidencePct}%) for ${vehicle_match.registration_number}. Confirm details first.`,
   };
 
   // 2. Bank Loan & Form 35 NOC Check
   const loanBlocked = hypothecation.active_on_rc && !hypothecation.form_35_noc_verified;
   const loanCheck: MandatoryCheckItem = {
     id: "check-loan",
-    title: "2. Bank Loan Clearance (Form 35 NOC)",
+    title: "2. Bank Loan NOC",
     state: loanBlocked ? "blocked" : "passed",
-    stateLabel: loanBlocked ? "Blocked" : "Passed",
+    stateLabel: loanBlocked ? "Blocked" : "OK",
     explanation: loanBlocked
-      ? `RC card still shows an active ${hypothecation.financier || "bank"} loan — seller must upload a verified Form 35 NOC first.`
+      ? `Active ${hypothecation.financier || "bank"} loan on RC. Seller must send Form 35 NOC.`
       : hypothecation.active_on_rc
-      ? `${hypothecation.financier || "Bank"} loan closure is confirmed by a verified Form 35 NOC.`
-      : "No active bank loan on this car's RC card, so ownership transfer is clear.",
+      ? `${hypothecation.financier || "Bank"} loan closed with verified Form 35 NOC.`
+      : "No active bank loan on RC.",
   };
 
   // 3. Traffic Fines & Payment Sender Check
@@ -153,24 +153,24 @@ export function buildThreeMandatoryChecks(analysis: DealAnalysisResult): Mandato
   const deductions = analysis.escrow_calculation.deductions_inr;
 
   let finesState: "passed" | "warning" | "blocked" = "passed";
-  let finesStateLabel = "Passed";
-  let finesExplanation = "No unpaid traffic fines found on Parivahan, and buyer UPI token is verified.";
+  let finesStateLabel = "OK";
+  let finesExplanation = "No unpaid fines. UPI token verified.";
 
   if (senderFailed) {
     finesState = "warning";
-    finesStateLabel = "Confirm First";
-    finesExplanation = `UPI sender (${extracted_records.upi_sender_name}) does not match the buyer, and the handwritten fine split is blurry.`;
+    finesStateLabel = "Check";
+    finesExplanation = `UPI sender (${extracted_records.upi_sender_name}) is unknown and fine split is unclear.`;
   } else if (challanRule && !challanRule.passed) {
     finesState = "blocked";
     finesStateLabel = "Blocked";
     finesExplanation = challanRule.reason;
   } else if (unpaidCount > 0 && deductions > 0) {
-    finesExplanation = `${unpaidCount} unpaid traffic fine (₹${deductions.toLocaleString("en-IN")}) is automatically deducted from the seller's payout.`;
+    finesExplanation = `₹${deductions.toLocaleString("en-IN")} unpaid fine cut from final payment.`;
   }
 
   const finesCheck: MandatoryCheckItem = {
     id: "check-fines",
-    title: "3. Traffic Fines & UPI Payment Check",
+    title: "3. Fines & UPI",
     state: finesState,
     stateLabel: finesStateLabel,
     explanation: finesExplanation,

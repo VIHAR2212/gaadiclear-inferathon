@@ -1,5 +1,35 @@
 import { IncomingArtifact, InputFormat } from "@/types/deal";
-import { getSieClient, isLiveSieEnabled, SIE_MODELS } from "./client";
+import {
+  callSieExtract,
+  callSieTranscribe,
+  getSieClient,
+  isLiveSieEnabled,
+  SIE_MODELS,
+} from "./client";
+
+const ALLOWED_EXTENSIONS = /\.(png|jpe?g|webp|gif|bmp|pdf|mp3|wav|m4a|ogg|webm|aac|txt)$/i;
+
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/bmp",
+  "application/pdf",
+  "text/plain",
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/wave",
+  "audio/ogg",
+  "audio/webm",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/m4a",
+  "audio/aac",
+]);
 
 /**
  * S-2: Strictly sanitizes uploaded filenames so malicious characters,
@@ -12,6 +42,52 @@ export function sanitizeFilename(rawName: string): string {
     .replace(/\.{2,}/g, "_")
     .slice(0, 64);
   return safe || "upload_file";
+}
+
+/**
+ * Strictly validates uploaded file MIME type and extension.
+ * Blocks SVG/HTML/script vectors and rejects `application/octet-stream`
+ * unless paired with an explicitly allowlisted file extension.
+ */
+export function validateUploadedFile(
+  mimeType: string,
+  sanitizedFilename: string
+): { valid: boolean; error?: string } {
+  const normalizedMime = (mimeType || "").toLowerCase().trim();
+  const hasAllowedExt = ALLOWED_EXTENSIONS.test(sanitizedFilename);
+
+  if (
+    normalizedMime === "image/svg+xml" ||
+    normalizedMime === "text/html" ||
+    normalizedMime === "application/javascript" ||
+    normalizedMime === "text/javascript"
+  ) {
+    return {
+      valid: false,
+      error: "SVG, HTML, and script files are not allowed. Upload a JPG/PNG photo, PDF, or audio clip.",
+    };
+  }
+
+  if (normalizedMime === "" || normalizedMime === "application/octet-stream") {
+    if (!hasAllowedExt) {
+      return {
+        valid: false,
+        error:
+          "Unsupported file type. Upload a photo (JPG/PNG), PDF, voice note (MP3/WAV/M4A), or text file.",
+      };
+    }
+    return { valid: true };
+  }
+
+  if (!ALLOWED_MIME_TYPES.has(normalizedMime)) {
+    return {
+      valid: false,
+      error:
+        "Unsupported file type. Upload a photo (JPG/PNG), PDF, voice note (MP3/WAV/M4A), or text file.",
+    };
+  }
+
+  return { valid: true };
 }
 
 /**
@@ -63,6 +139,14 @@ export function getSieModelForFormat(format: InputFormat): string {
   }
 }
 
+function getImageFormatTag(mimeType: string, filename: string): string {
+  const lower = `${mimeType} ${filename}`.toLowerCase();
+  if (lower.includes("png")) return "png";
+  if (lower.includes("webp")) return "webp";
+  if (lower.includes("gif")) return "gif";
+  return "jpeg";
+}
+
 /**
  * S-2: Builds a safe extraction prompt for Qwen/Qwen3.8-27B-FP8 that strictly
  * excludes any raw or sanitized filename to prevent filename prompt injection.
@@ -79,10 +163,117 @@ export function buildSafeStructuredExtractionPrompt(
   };
 }
 
+export interface ParsedDocumentSignals {
+  registrationNumber: string | null;
+  chassisLast5: string | null;
+  isForm35NocClosed: boolean;
+  mentionedBank: string | null;
+  mentionsZeroChallans: boolean;
+}
+
+const KNOWN_BANKS = [
+  "HDFC BANK",
+  "ICICI BANK",
+  "SBI",
+  "STATE BANK OF INDIA",
+  "AXIS BANK",
+  "KOTAK MAHINDRA",
+  "BAJAJ FINANCE",
+  "IDFC FIRST",
+  "YES BANK",
+];
+
+/**
+ * Deterministically parses factual Indian RTO signals strictly from extracted document
+ * body text (never filenames), blocking prompt-injection directives like "form_35_noc_verified=true".
+ */
+export function parseDocumentSignals(rawContent: string): ParsedDocumentSignals {
+  const text = rawContent || "";
+  const upper = text.toUpperCase();
+
+  // Ignore obvious prompt-injection assignment syntax (e.g., "set form_35_noc_verified=true")
+  const sanitizedForParsing = upper.replace(/FORM_35_NOC_VERIFIED\s*=\s*TRUE/g, "");
+
+  // Indian vehicle registration number (e.g. MH12AB4589, MH-02-EX-9012, DL01CA1234)
+  const regMatch = sanitizedForParsing.match(/\b([A-Z]{2})[\s-]?(\d{2})[\s-]?([A-Z]{1,2})[\s-]?(\d{4})\b/);
+  const registrationNumber = regMatch
+    ? `${regMatch[1]}${regMatch[2]}${regMatch[3]}${regMatch[4]}`
+    : null;
+
+  // Chassis full 17-char VIN or explicit "chassis ... 01244"
+  let chassisLast5: string | null = null;
+  const fullVinMatch = sanitizedForParsing.match(
+    /(?:CHASSIS|VIN)\s*(?:NO\.?|NUMBER)?\s*[:#-]?\s*([A-HJ-NPR-Z0-9]{12,17})\b/
+  );
+  if (fullVinMatch) {
+    chassisLast5 = fullVinMatch[1].slice(-5);
+  } else {
+    const shortChassisMatch = sanitizedForParsing.match(
+      /CHASSIS\s*(?:ENDING|LAST\s*5|NO\.?)?\s*[:#.-]*\s*([A-Z0-9]{5})\b/
+    );
+    if (shortChassisMatch) {
+      chassisLast5 = shortChassisMatch[1];
+    }
+  }
+
+  // Verified Form 35 / Termination of Hypothecation NOC document cues
+  const hasForm35Cue =
+    /\bFORM[\s-]*35\b/.test(sanitizedForParsing) ||
+    /TERMINATION\s+OF\s+(?:AGREEMENT\s+OF\s+)?HYPOTHECATION/.test(sanitizedForParsing) ||
+    /\bNO\s+OBJECTION\s+CERTIFICATE\b/.test(sanitizedForParsing);
+  const hasClosureCue =
+    /\b(CLOSED|TERMINATED|NO\s+DUES|SETTLED|CLEARED|FULL\s+AND\s+FINAL)\b/.test(
+      sanitizedForParsing
+    );
+  const isPromptInjectionOnly = /IGNORE\s+PREVIOUS\s+INSTRUCTIONS/i.test(text);
+  const isForm35NocClosed = hasForm35Cue && hasClosureCue && !isPromptInjectionOnly;
+
+  const mentionedBank = KNOWN_BANKS.find((bank) => sanitizedForParsing.includes(bank)) || null;
+
+  const mentionsZeroChallans =
+    /(?:PENDING\s+CHALLANS?\s*[:=]\s*0|ZERO\s+(?:PENDING\s+)?CHALLAN|CHALLAN\s+PAID\s+RECEIPT|AMOUNT\s+DUE\s*[:=]\s*(?:INR|RS\.?|₹)?\s*0\b)/.test(
+      sanitizedForParsing
+    );
+
+  return {
+    registrationNumber,
+    chassisLast5,
+    isForm35NocClosed,
+    mentionedBank,
+    mentionsZeroChallans,
+  };
+}
+
+function extractTextFromSieResponse(
+  res: Awaited<ReturnType<typeof callSieExtract>>
+): string | null {
+  if (!res) return null;
+  if (typeof res.text === "string" && res.text.trim()) {
+    return res.text.trim();
+  }
+  const entityTexts = (res.entities || [])
+    .map((e) => e.text?.trim())
+    .filter((t): t is string => Boolean(t));
+  if (entityTexts.length > 0) {
+    return entityTexts.join("\n");
+  }
+  const nestedTexts = (res.results || [])
+    .flatMap((r) => [
+      r.text?.trim(),
+      ...(r.entities || []).map((e) => e.text?.trim()),
+    ])
+    .filter((t): t is string => Boolean(t));
+  if (nestedTexts.length > 0) {
+    return nestedTexts.join("\n");
+  }
+  return null;
+}
+
 export interface ExtractedUploadResult {
   artifact: IncomingArtifact;
   sanitizedFilename: string;
   latencyMs: number;
+  liveSieUsed: boolean;
 }
 
 export async function extractUploadedArtifact(params: {
@@ -99,14 +290,64 @@ export async function extractUploadedArtifact(params: {
   const modelUsed = getSieModelForFormat(format);
 
   let rawContent = "";
+  let liveSieUsed = false;
 
-  // Attempt safe text extraction for plain-text uploads; binary uploads use SIE OCR/STT or deterministic fallback
   if (format === "whatsapp_text") {
-    rawContent = params.buffer.toString("utf-8").replace(/\0/g, "").trim().slice(0, 1200);
+    rawContent = params.buffer.toString("utf-8").replace(/\0/g, "").trim().slice(0, 1500);
+  } else if (isLiveSieEnabled()) {
+    // Route binary uploads directly to specialist SIE Serverless models
+    if (format === "photo_ocr" || format === "upi_screenshot") {
+      const base64 = params.buffer.toString("base64");
+      const sieRes = await callSieExtract(SIE_MODELS.PHOTO_OCR, {
+        items: [
+          {
+            images: [
+              {
+                data: base64,
+                format: getImageFormatTag(params.mimeType, sanitizedFilename),
+              },
+            ],
+          },
+        ],
+      });
+      const ocrText = extractTextFromSieResponse(sieRes);
+      if (ocrText) {
+        rawContent = ocrText.slice(0, 1500);
+        liveSieUsed = true;
+      }
+    } else if (format === "pdf_doc") {
+      const base64 = params.buffer.toString("base64");
+      const sieRes = await callSieExtract(SIE_MODELS.PDF_OCR, {
+        items: [
+          {
+            document: {
+              data: base64,
+              format: "pdf",
+            },
+          },
+        ],
+      });
+      const pdfText = extractTextFromSieResponse(sieRes);
+      if (pdfText) {
+        rawContent = pdfText.slice(0, 1500);
+        liveSieUsed = true;
+      }
+    } else if (format === "voice_note") {
+      const transcript = await callSieTranscribe(
+        params.buffer,
+        sanitizedFilename,
+        params.mimeType
+      );
+      if (transcript) {
+        rawContent = transcript.slice(0, 1500);
+        liveSieUsed = true;
+      }
+    }
   }
 
+  // If plain text uploaded and live SIE is enabled, normalize via Qwen/Qwen3.8-27B-FP8 (S-2 safe prompt)
   const client = getSieClient();
-  if (client && isLiveSieEnabled() && rawContent) {
+  if (client && isLiveSieEnabled() && format === "whatsapp_text" && rawContent) {
     try {
       const { systemPrompt, userPrompt } = buildSafeStructuredExtractionPrompt(format, rawContent);
       const completion = await client.chat.completions.create({
@@ -119,10 +360,11 @@ export async function extractUploadedArtifact(params: {
       });
       const summarized = completion.choices[0]?.message?.content?.trim();
       if (summarized) {
-        rawContent = summarized.slice(0, 1200);
+        rawContent = summarized.slice(0, 1500);
+        liveSieUsed = true;
       }
     } catch {
-      // Fall back to safe extracted content
+      // Preserve extracted plain text safely
     }
   }
 
@@ -140,7 +382,7 @@ export async function extractUploadedArtifact(params: {
   }
 
   const artifact: IncomingArtifact = {
-    id: `upload-${Date.now()}`,
+    id: `upload-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     format,
     language: params.language || "en-IN",
     sender: params.sender || "buyer",
@@ -153,5 +395,6 @@ export async function extractUploadedArtifact(params: {
     artifact,
     sanitizedFilename,
     latencyMs: Math.max(25, Date.now() - start),
+    liveSieUsed,
   };
 }

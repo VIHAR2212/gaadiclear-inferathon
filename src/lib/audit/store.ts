@@ -1,9 +1,9 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-import demoCasesData from "../../../data/demo-cases.json";
-import { DealAnalysisResult, DemoCasePreset } from "@/types/deal";
+import { DealAnalysisResult, IncomingArtifact } from "@/types/deal";
 import { enforceDealInvariants } from "@/lib/rules/rto-engine";
+import { ALL_PRESETS, getPresetByDealId } from "@/lib/data/presets";
 
 export type ApprovalAction = "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW";
 
@@ -20,58 +20,123 @@ export interface AuditReceipt {
   snapshot_hash: string;
 }
 
-const PRESETS = demoCasesData as DemoCasePreset[];
+interface StoredDealState {
+  caseId: string;
+  deal: DealAnalysisResult;
+  version: number;
+}
 
-// Server-side verified state store keyed by `${caseId}` and `${dealId}`
-const verifiedDealsByCase = new Map<string, DealAnalysisResult>();
-const verifiedDealsByDealId = new Map<string, { caseId: string; deal: DealAnalysisResult }>();
+// Ephemeral per-process fallback secret when APPROVAL_SECRET env var is not configured
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
+
+// Server-side verified state store keyed by caseId and dealId
+const verifiedDealsByCase = new Map<string, StoredDealState>();
+const verifiedDealsByDealId = new Map<string, StoredDealState>();
+const uploadedArtifactsByCase = new Map<string, IncomingArtifact[]>();
+const releasedEscrowKeys = new Set<string>();
+
+let stateVersionCounter = 1;
+let auditRecordsCache: AuditReceipt[] | null = null;
+
+function getAuditSigningSecret(): string {
+  const configured = process.env.APPROVAL_SECRET?.trim();
+  return configured && configured.length > 0 ? configured : EPHEMERAL_FALLBACK_SECRET;
+}
 
 function ensureSeeded() {
   if (verifiedDealsByCase.size > 0) return;
-  for (const preset of PRESETS) {
+  for (const preset of ALL_PRESETS) {
     const enforced = enforceDealInvariants(preset.expectedResult);
-    verifiedDealsByCase.set(preset.id, enforced);
+    const entry: StoredDealState = {
+      caseId: preset.id,
+      deal: enforced,
+      version: stateVersionCounter++,
+    };
+    verifiedDealsByCase.set(preset.id, entry);
     if (!verifiedDealsByDealId.has(enforced.deal_id)) {
-      verifiedDealsByDealId.set(enforced.deal_id, { caseId: preset.id, deal: enforced });
+      verifiedDealsByDealId.set(enforced.deal_id, entry);
     }
   }
 }
 
-export function saveVerifiedDealState(caseId: string, deal: DealAnalysisResult): DealAnalysisResult {
+export function saveVerifiedDealState(
+  caseId: string,
+  deal: DealAnalysisResult
+): DealAnalysisResult {
   ensureSeeded();
   const enforced = enforceDealInvariants(deal);
-  verifiedDealsByCase.set(caseId, enforced);
-  verifiedDealsByDealId.set(enforced.deal_id, { caseId, deal: enforced });
+  const entry: StoredDealState = {
+    caseId,
+    deal: enforced,
+    version: stateVersionCounter++,
+  };
+  verifiedDealsByCase.set(caseId, entry);
+  verifiedDealsByDealId.set(enforced.deal_id, entry);
   return enforced;
+}
+
+export function getUploadedArtifactsForCase(caseId: string): IncomingArtifact[] {
+  return [...(uploadedArtifactsByCase.get(caseId) || [])];
+}
+
+export function addUploadedArtifactForCase(
+  caseId: string,
+  artifact: IncomingArtifact
+): IncomingArtifact[] {
+  const existing = uploadedArtifactsByCase.get(caseId) || [];
+  const next = [...existing.slice(-9), artifact];
+  uploadedArtifactsByCase.set(caseId, next);
+  return [...next];
+}
+
+export function clearUploadedArtifactsForCase(caseId: string): void {
+  uploadedArtifactsByCase.delete(caseId);
 }
 
 /**
  * S-1: Looks up the canonical deal record strictly from server-side state and
  * data/demo-cases.json. Never trusts any client-supplied deal payload.
+ * Rejects mismatched (dealId, caseId) pairs instead of returning the wrong deal.
  */
 export function getCanonicalDealRecord(
   dealId?: string,
   caseId?: string
-): { caseId: string; deal: DealAnalysisResult } | null {
+): { caseId: string; deal: DealAnalysisResult; version: number } | null {
   ensureSeeded();
 
-  if (caseId && verifiedDealsByCase.has(caseId)) {
-    const stored = verifiedDealsByCase.get(caseId)!;
-    if (!dealId || stored.deal_id === dealId) {
-      return { caseId, deal: enforceDealInvariants(stored) };
+  const normalizedDealId = dealId?.trim();
+  const normalizedCaseId = caseId?.trim();
+
+  if (normalizedCaseId) {
+    const storedByCase = verifiedDealsByCase.get(normalizedCaseId);
+    if (!storedByCase) {
+      return null;
     }
+    if (normalizedDealId && storedByCase.deal.deal_id !== normalizedDealId) {
+      return null;
+    }
+    return {
+      caseId: storedByCase.caseId,
+      deal: enforceDealInvariants(storedByCase.deal),
+      version: storedByCase.version,
+    };
   }
 
-  if (dealId) {
-    const canonicalPreset = PRESETS.find((p) => p.expectedResult.deal_id === dealId);
-    const storedByDeal = verifiedDealsByDealId.get(dealId);
+  if (normalizedDealId) {
+    const storedByDeal = verifiedDealsByDealId.get(normalizedDealId);
     if (storedByDeal) {
-      return { caseId: storedByDeal.caseId, deal: enforceDealInvariants(storedByDeal.deal) };
+      return {
+        caseId: storedByDeal.caseId,
+        deal: enforceDealInvariants(storedByDeal.deal),
+        version: storedByDeal.version,
+      };
     }
+    const canonicalPreset = getPresetByDealId(normalizedDealId);
     if (canonicalPreset) {
       return {
         caseId: canonicalPreset.id,
         deal: enforceDealInvariants(canonicalPreset.expectedResult),
+        version: 0,
       };
     }
   }
@@ -79,45 +144,79 @@ export function getCanonicalDealRecord(
   return null;
 }
 
+/**
+ * Double-spend guard: tracks whether RELEASE_ESCROW has already been executed
+ * for a given canonical deal snapshot version.
+ */
+export function isEscrowAlreadyReleased(dealId: string, version: number): boolean {
+  return releasedEscrowKeys.has(`${dealId}::v${version}`);
+}
+
+export function markEscrowReleased(dealId: string, version: number): void {
+  releasedEscrowKeys.add(`${dealId}::v${version}`);
+}
+
 const AUDIT_LOG_PATH = path.resolve(process.cwd(), "data", "audit-log.json");
 
 export function loadAuditRecords(): AuditReceipt[] {
+  if (auditRecordsCache !== null) {
+    return [...auditRecordsCache];
+  }
   try {
     if (!fs.existsSync(AUDIT_LOG_PATH)) {
+      auditRecordsCache = [];
       return [];
     }
     const raw = fs.readFileSync(AUDIT_LOG_PATH, "utf-8");
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as AuditReceipt[]) : [];
+    auditRecordsCache = Array.isArray(parsed) ? (parsed as AuditReceipt[]) : [];
+    return [...auditRecordsCache];
   } catch {
+    auditRecordsCache = [];
     return [];
   }
 }
 
 export function saveAuditRecords(records: AuditReceipt[]): void {
+  const bounded = records.slice(-100);
+  auditRecordsCache = bounded;
   try {
     const dir = path.dirname(AUDIT_LOG_PATH);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(AUDIT_LOG_PATH, JSON.stringify(records, null, 2), "utf-8");
+    fs.writeFileSync(AUDIT_LOG_PATH, JSON.stringify(bounded, null, 2), "utf-8");
   } catch {
-    // Non-fatal in read-only serverless filesystems; receipt is still returned
+    // Non-fatal in read-only serverless filesystems; receipt is still cached and returned
   }
 }
 
 /**
  * S-6: Computes a tamper-evident HMAC-SHA256 signature over the canonical
- * deal approval snapshot using APPROVAL_SECRET || SIE_API_KEY || local fallback.
+ * deal approval snapshot using APPROVAL_SECRET (with ephemeral in-memory randomBytes fallback).
  */
 export function computeAuditHmac(snapshotPayload: Record<string, unknown>): string {
-  const secret =
-    process.env.APPROVAL_SECRET ||
-    process.env.SIE_API_KEY ||
-    "gaadiclear-local-audit-secret";
-
   return crypto
-    .createHmac("sha256", secret)
+    .createHmac("sha256", getAuditSigningSecret())
     .update(JSON.stringify(snapshotPayload))
     .digest("hex");
+}
+
+/**
+ * Timing-safe verification of an audit snapshot HMAC-SHA256 signature.
+ */
+export function verifyAuditHmac(
+  snapshotPayload: Record<string, unknown>,
+  providedSignature: string
+): boolean {
+  if (!/^[a-f0-9]{64}$/i.test(providedSignature)) {
+    return false;
+  }
+  const expected = computeAuditHmac(snapshotPayload);
+  const expectedBuf = Buffer.from(expected, "hex");
+  const providedBuf = Buffer.from(providedSignature, "hex");
+  if (expectedBuf.length !== providedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
 }

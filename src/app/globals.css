@@ -2,19 +2,53 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Astryx default Light Neutral tokens (SSR-ready, zero FOUC) */
+  --ax-canvas: #f8f9fa;
+  --ax-surface: #ffffff;
+  --ax-surface-subtle: #f1f3f5;
+  --ax-surface-hover: #e9ecef;
+  --ax-border: #e2e6ea;
+  --ax-border-strong: #c7cfd6;
+  --ax-text-primary: #111418;
+  --ax-text-secondary: #444c56;
+  --ax-text-muted: #656e78;
+  --ax-accent: #111418;
+  --ax-accent-hover: #292f36;
+  --ax-accent-fg: #ffffff;
+  --ax-accent-subtle: #edf0f3;
+  --ax-positive: #15803d;
+  --ax-positive-subtle: #ecfdf5;
+  --ax-warning: #b45309;
+  --ax-warning-subtle: #fffbeb;
+  --ax-danger: #b91c1c;
+  --ax-danger-subtle: #fef2f2;
+  --ax-focus-ring: #111418;
+}
+
 @layer base {
   html,
   body {
-    background-color: #000000;
-    color: #ffffff;
-    color-scheme: dark;
+    background-color: var(--ax-canvas);
+    color: var(--ax-text-primary);
+    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 150ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   * {
-    border-color: #222222;
+    border-color: var(--ax-border);
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
