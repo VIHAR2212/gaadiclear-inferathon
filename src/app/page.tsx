@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Moon, Sun } from "lucide-react";
+import { Moon, RotateCcw, Sun } from "lucide-react";
 import { DealAnalysisResult, DemoCasePreset, IncomingArtifact } from "@/types/deal";
 import { ALL_PRESETS } from "@/lib/data/presets";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
@@ -26,6 +26,7 @@ import { OwnCarCalculator } from "@/components/OwnCarCalculator";
 import { RtoChecklist } from "@/components/RtoChecklist";
 import { AuditReceiptsPanel } from "@/components/AuditReceiptsPanel";
 import { RtoLookupSection } from "@/components/RtoLookupSection";
+import { WelcomeSplash } from "@/components/WelcomeSplash";
 import { ClarificationReply } from "@/lib/sie/pipeline";
 
 type ActiveTab = "deals" | "calculator" | "checklist" | "receipts";
@@ -54,6 +55,7 @@ export default function GaadiClearDashboard() {
   const [payoutReceipt, setPayoutReceipt] = useState<ClientAuditReceipt | null>(null);
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
+  const [introReplayCount, setIntroReplayCount] = useState<number>(0);
 
   const activeRequestRef = useRef<AbortController | null>(null);
   const dict = getDictionary(language);
@@ -324,6 +326,7 @@ export default function GaadiClearDashboard() {
 
   return (
     <div className="min-h-screen bg-[var(--ax-canvas)] text-[var(--ax-text-primary)]">
+      <WelcomeSplash replayCount={introReplayCount} />
       {/* Top Bar Contract: 3 clean single-row zones separated by gap-8 */}
       <header className="border-b border-[var(--ax-border)] bg-[var(--ax-surface)]">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
@@ -417,6 +420,16 @@ export default function GaadiClearDashboard() {
                 { value: "mr", label: "मराठी" },
               ]}
             />
+
+            {/* Replay first-visit welcome animation for demo recording */}
+            <AstryxButton
+              variant="ghost"
+              onClick={() => setIntroReplayCount((prev) => prev + 1)}
+              className="min-h-[34px] px-2.5 py-1.5 text-xs whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Replay Intro</span>
+            </AstryxButton>
 
             {/* Light / Dark Mode Toggle */}
             <AstryxButton

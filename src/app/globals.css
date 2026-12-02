@@ -69,6 +69,66 @@ html[data-ax-mode="light"] {
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes gc-ink-reveal {
+  0% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.35;
+    transform: translateY(6px);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    clip-path: inset(0 0% 0 0);
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gc-signature-draw {
+  0% {
+    stroke-dashoffset: 540;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.92;
+  }
+}
+
+@keyframes gc-subtitle-fade {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gc-welcome-ink {
+  clip-path: inset(0 100% 0 0);
+  will-change: clip-path, transform, opacity;
+  animation: gc-ink-reveal 1.55s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+}
+
+.gc-welcome-stroke {
+  stroke-dasharray: 540;
+  stroke-dashoffset: 540;
+  will-change: stroke-dashoffset, opacity;
+  animation: gc-signature-draw 1.35s cubic-bezier(0.22, 1, 0.36, 1) 0.38s forwards;
+}
+
+.gc-welcome-subtitle {
+  opacity: 0;
+  will-change: opacity, transform;
+  animation: gc-subtitle-fade 0.65s cubic-bezier(0.16, 1, 0.3, 1) 1.05s forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
