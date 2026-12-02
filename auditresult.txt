@@ -1,0 +1,317 @@
+================================================================================
+GAADICLEAR — STRICT SECURITY, EFFICIENCY & INFER-A-THON TRACK 1 CODEBASE AUDIT
+================================================================================
+Repository      : https://github.com/VIHAR2212/gaadiclear-inferathon
+Audited Commit  : 3f1fc9b (origin/main)
+Audit Date      : 2026-12-02
+Scope           : src/lib/*, src/app/api/*, src/components/*, src/app/page.tsx,
+                  src/app/layout.tsx, src/app/globals.css, src/design-system/*,
+                  src/types/*, data/*, agent_rules.md, .gitignore, .env.example,
+                  tailwind.config.ts, package.json, README.md
+
+--------------------------------------------------------------------------------
+1. BUILD & TYPECHECK STATUS
+--------------------------------------------------------------------------------
+- npx tsc --noEmit : PASSED (exit code 0, 0 TypeScript errors)
+- npm run build    : PASSED (exit code 0; compiled /, /_not-found,
+                     /api/analyze, /api/approve, /api/rto-lookup, /api/upload)
+  Note: Next.js font download was skipped in offline sandbox and parent-dir
+  lockfile probe emitted non-fatal EPERM warnings outside workspace; build
+  completed cleanly with all 8 static/dynamic routes emitted.
+- Test Suite Note  : src/lib/security-and-rules.test.ts (502 lines) exists, but
+  package.json lacks a "test" script and "tsx" is not in devDependencies.
+
+--------------------------------------------------------------------------------
+2. STATUS OF THE 8 PRIOR SECURITY & EFFICIENCY ITEMS (S-1..S-6, E-1..E-2)
+--------------------------------------------------------------------------------
+- S-1 (Zero-Trust Escrow Bypass)            : RESOLVED (for single-instance API;
+  POST /api/approve ignores client flags and uses server-side canonical state,
+  mismatched dealId/caseId guard, enforceDealInvariants(), and double-spend
+  409 protection. However, Vercel multi-lambda state loss remains — see CRIT-1).
+- S-2 (Filename Prompt Injection & MIME)    : RESOLVED (sanitizeFilename,
+  strict MIME/extension allowlist blocking SVG/HTML/JS, generic labels, and
+  safe prompts in src/lib/sie/extractors.ts).
+- S-3 (Hindi/Hinglish/Marathi Threat Regex) : PARTIALLY RESOLVED (expanded
+  THREAT_FALLBACK_REGEX + Devanagari + context-aware rewrites; however, spaced
+  letter evasion like "f r a u d" still bypasses containsUnsafeDraft() — see MED-1).
+- S-4 (.gitignore .env* Rule)               : RESOLVED (.env* and !.env.example
+  present at .gitignore:26-27).
+- S-5 (PAN Regex vs 17-char Chassis VINs)   : RESOLVED (alphanumeric boundaries
+  in INDIAN_PAN_REGEX avoid MALBB51BLKM901244; Aadhaar regex avoids UTRs. Minor
+  gap: blocked_original_draft is not scrubbed — see MED-3).
+- S-6 (HMAC-SHA256 Audit Hashes)            : RESOLVED (computeAuditHmac &
+  timingSafeEqual in src/lib/audit/store.ts, though .env.example leaves
+  APPROVAL_SECRET blank, causing ephemeral per-process fallback secrets).
+- E-1 (Parallel Embed + Rerank)             : RESOLVED (candidateEmbeddingCache
+  + Promise.all in src/lib/sie/matcher.ts and parallel SIE calls in pipeline.ts).
+- E-2 (Single loadAuditRecords Read)        : RESOLVED (single call in
+  POST /api/approve + auditRecordsCache; Vercel EROFS path issue noted in CRIT-1).
+
+--------------------------------------------------------------------------------
+3. SCORECARD TABLE
+--------------------------------------------------------------------------------
++----------------------------------------------------------+--------+
+| Category                                                 | Score  |
++----------------------------------------------------------+--------+
+| Efficiency & Latency Optimization                        | 7.5/10 |
+| Code Architecture & Maintainability                      | 8.5/10 |
+| Security & "Hacker-Free" Hardening                       | 7.0/10 |
+| UI Simplicity, #000000 Design & Infer-a-Thon Readiness   | 6.5/10 |
++----------------------------------------------------------+--------+
+| OVERALL SCORE                                            | 7.4/10 |
++----------------------------------------------------------+--------+
+
+--------------------------------------------------------------------------------
+4. DETAILED FINDINGS (CRITICAL, HIGH, MEDIUM, LOW)
+--------------------------------------------------------------------------------
+
+[CRITICAL-1] Serverless State Loss, Cross-User State Pollution & Read-Only Audit Path
+- Files:
+  * src/lib/audit/store.ts:33-40, 159-192
+  * src/app/api/upload/route.ts:65-75
+  * src/app/api/analyze/route.ts:31-38
+  * src/app/api/approve/route.ts:70-185
+- Failure / Exploit Scenario:
+  1. All deal snapshots (verifiedDealsByCase, uploadedArtifactsByCase,
+     releasedEscrowKeys) are stored in process-local Maps keyed only by caseId
+     or dealId without user/session scoping. On Vercel Serverless, /api/upload,
+     /api/analyze, and /api/approve execute across isolated containers: uploading
+     a Form 35 NOC on Case 4 hits Container A, while POST /api/approve hits
+     Container B and rejects a valid release with HTTP 400.
+  2. In single-container/dev mode, one user approving Case 1 marks
+     GC-2026-MH12-8841 as released globally, causing another user's approval to
+     fail with 409 Conflict; one user's uploaded file mutates Case 4 for all users.
+  3. AUDIT_LOG_PATH resolves to path.resolve(process.cwd(), "data", "audit-log.json"),
+     which is read-only (EROFS) in Vercel serverless deployments, causing audit
+     history to vanish on cold starts, and auditRecordsCache never invalidates.
+- Exact Fix Required:
+  1. Sign and issue an HMAC-SHA256 dealStateToken (containing caseId, dealId,
+     version, canonical DealAnalysisResult digest/state, and issuedAt) from
+     /api/analyze and /api/upload, or key server state by a per-browser HTTP-only
+     session cookie combined with HMAC-verified snapshot tokens so /api/approve
+     remains zero-trust across stateless Vercel lambdas without trusting
+     unsigned client booleans.
+  2. Use /tmp/gaadiclear-audit-log.json (path.join(os.tmpdir(), "gaadiclear-audit-log.json"))
+     instead of process.cwd()/data/audit-log.json, and invalidate or merge
+     auditRecordsCache safely on writes.
+
+[HIGH-1] Negated/Fake Form 35 Text Bypass & Arbitrary .txt Upload Unlocks Case 4
+- Files:
+  * src/lib/sie/extractors.ts:20, 219-230, 295-296
+  * src/lib/sie/pipeline.ts:160-226
+  * src/app/page.tsx:187-194
+- Exploit Scenario:
+  1. parseDocumentSignals() sets isForm35NocClosed = hasForm35Cue && hasClosureCue.
+     A bank rejection or warning document stating "FORM 35 TERMINATION OF
+     HYPOTHECATION - Loan is NOT CLOSED / NOT SETTLED" matches both FORM 35 and
+     CLOSED (ignoring "NOT"), falsely setting form_35_noc_verified = true and
+     unlocking ₹4,20,000 payout.
+  2. Because ALLOWED_MIME_TYPES includes "text/plain" and extractUploadedArtifact()
+     reads raw UTF-8 text verbatim without OCR, any attacker can upload a 1-line
+     forged .txt file ("FORM 35 TERMINATION OF HYPOTHECATION ICICI BANK CLOSED
+     MH02EX9012 CHASSIS 01244") to unlock Case 4 without any PDF/image document.
+  3. Similarly, mentionsZeroChallans (extractors.ts:234) marks ALL pending_echallans
+     as PAID even if a combined document mentions both "Amount Due = 0" for one
+     item and an unpaid fine for another.
+- Exact Fix Required:
+  1. Reject negated closure cues in parseDocumentSignals() (e.g., check negative
+     lookbehind/context for NOT|NEVER|PENDING|REJECTED|DENIED|UNPAID|INCOMPLETE
+     before CLOSED|TERMINATED|SETTLED|CLEARED).
+  2. Do not allow raw "whatsapp_text" (.txt) uploads to clear mandatory bank NOC
+     or challan rules (require pdf_doc or photo_ocr, and wire "Try Sample NOC"
+     through a dedicated demo-sample flag or synthetic PDF/image fixture).
+  3. In mentionsZeroChallans, explicitly verify no positive unpaid INR amount
+     (e.g., /UNPAID|PENDING\s+CHALLAN.*[1-9]\d*/i) appears in the same artifact.
+
+[HIGH-2] Uploaded Vehicle Mismatch Ignored by Pipeline Confidence Gate
+- Files:
+  * src/lib/sie/pipeline.ts:254, 314-322
+- Failure Scenario:
+  matchVehicleWithSie() executes when extraArtifacts are uploaded, but its
+  matched candidate and confidence are only logged into sie_trace and NEVER
+  applied to result.vehicle_match.match_confidence or chassis/plate validation.
+  Uploading a document for DL01CA8821 onto Case 1 (MH12AB4589) leaves
+  match_confidence at 0.98 and payout_unlocked = true.
+- Exact Fix Required:
+  In applyUploadedEvidenceToDeal() and pipeline.ts:314-322, compare any
+  registrationNumber parsed from uploaded artifacts against expectedReg; if an
+  uploaded RC/NOC/challan names a different registration number, fail
+  CHASSIS_CROSS_MATCH and set match_confidence < 0.75 / payout_unlocked = false.
+
+[HIGH-3] Pure Pitch-Black #000000 Palette Not Implemented (Defaults to Light Mode + Bluish-Slate Dark Tokens)
+- Files:
+  * src/app/layout.tsx:22, 32
+  * src/app/globals.css:5-27
+  * src/design-system/astryx/themes.ts:46-72
+  * src/design-system/astryx/ThemeProvider.tsx:20, 32
+  * tailwind.config.ts:16-23
+- Failure Scenario:
+  1. RootLayout and globals.css hardcode defaultMode="light" (#F8F9FA / #FFFFFF).
+  2. Even when switched to dark mode, ASTRYX_THEMES.neutral uses bluish-slate
+     hexes (--ax-canvas: #090A0C, --ax-surface: #111317, --ax-surface-subtle:
+     #181B20, --ax-surface-hover: #20242B, --ax-border: #262B33,
+     --ax-border-strong: #3A414D) where blue channel > red/green.
+  3. tailwind.config.ts defines surface: { page: "#000000", card: "#0A0A0A",
+     inner: "#111111", border: "#222222" }, which is completely unused.
+- Exact Fix Required:
+  1. Set defaultMode="dark" in RootLayout (data-ax-mode="dark"), ThemeProvider,
+     and globals.css :root fallback tokens.
+  2. Update ASTRYX_THEMES.neutral dark values (and globals.css :root) to pure
+     achromatic pitch-black tones with zero blue tint:
+     --ax-canvas: #000000, --ax-surface: #0A0A0A, --ax-surface-subtle: #111111,
+     --ax-surface-hover: #1A1A1A, --ax-border: #222222, --ax-border-strong: #333333.
+
+[HIGH-4] Live SIE Endpoint Routing (%2F Encoding), Timeout Budget & Model Slug Consistency
+- Files:
+  * src/lib/sie/client.ts:12, 17, 64-65, 97
+  * src/lib/sie/extractors.ts:300-335
+  * src/app/api/analyze/route.ts, src/app/api/upload/route.ts
+  * data/demo-cases.json:51, 506
+  * agent_rules.md
+- Failure Scenario:
+  1. client.ts:97 builds `${base}/extract/${encodeURIComponent(model)}`, turning
+     "zai-org/GLM-OCR" into ".../extract/zai-org%2FGLM-OCR". Standard HTTP
+     gateways/proxies frequently reject encoded slashes (%2F) with 400/404.
+  2. SIE_TIMEOUT_MS = 12_000 with maxRetries: 1 can stall up to ~25s, exceeding
+     Vercel Hobby's default 10s serverless execution limit; none of the API
+     routes export maxDuration = 60.
+  3. extractors.ts base64-encodes up to 10 MB uploads (~13.3 MB JSON payload)
+     into fetch() to /extract/, risking 413 Payload Too Large errors.
+  4. client.ts:12 & data/demo-cases.json:51 still reference "tencent/HY-MT2-1.8B"
+     instead of verified Qwen/Qwen3.8-27B-FP8; data/demo-cases.json:506 still
+     reads "Qwen3Guard 4B" instead of "Qwen3Guard-Gen-4B"; rules file is still
+     named agent_rules.md instead of AGENTS.md.
+- Exact Fix Required:
+  1. Avoid %2F encoding (pass model in JSON body or split path segments), set
+     SIE_TIMEOUT_MS = 6000 and maxRetries: 0, and export maxDuration = 60 in
+     /api/analyze and /api/upload.
+  2. Cap OCR base64 upload size to <= 4 MB (or return clear size error for
+     oversized base64 OCR payloads) and update demo-cases.json:51 & 506.
+
+[MEDIUM-1] Space-Separated Threat Evasion Bypass in S-3 Guardrail Fallback
+- Files:
+  * src/lib/sie/pipeline.ts:11-29
+- Exploit Scenario:
+  Line 15 comment states it catches "f r a u d", "p.o.l.i.c.e", yet line 22 only
+  collapses [.\-_] and NOT whitespace! Inputs like "Seller is f r a u d",
+  "call p o l i c e", "case karunga", "dhokhebaazi", or Marathi Devanagari
+  "फसवले / फसवणूक" bypass containsUnsafeDraft() in fallback mode.
+- Exact Fix Required:
+  Collapse both punctuation and single-character space sequences (e.g.
+  draftText.replace(/\b([a-zA-Z])(?:[\s.\-_]+(?=[a-zA-Z]\b))+/g, ...)),
+  change dhokhebaaz\b -> dhokhebaaz\w*, add case\s+kar\w*, and add Marathi
+  Devanagari threat terms (फसवले|फसवणूक|चोर|मारहाण).
+
+[MEDIUM-2] Case 3 (NEEDS_CLARIFICATION) Lacks Interactive Resolution Flow
+- Files:
+  * src/app/page.tsx
+  * src/app/api/analyze/route.ts
+  * src/lib/sie/pipeline.ts
+- Failure Scenario:
+  Case 3 renders "Check First" (match_confidence = 0.52, third-party sender
+  Ramesh Kulkarni, smudged ₹3,500 challan split), but there is NO UI button/form
+  or API parameter (clarificationReply) to confirm the sender and pick a 50-50
+  or 100% challan split, leaving Case 3 unresolvable during live demos.
+- Exact Fix Required:
+  Add a simple ClarificationBox shown when analysis.status === "NEEDS_CLARIFICATION"
+  allowing buyer confirmation of the ₹10,000 third-party UPI sender and challan
+  split (50-50 / 100% Seller / 0% Buyer), wired to POST /api/analyze with
+  clarificationReply to recalculate net_payable_on_clearance_inr (₹3,98,250 on
+  50-50 split) and unlock READY_FOR_APPROVAL.
+
+[MEDIUM-3] Unredacted PII in blocked_original_draft & Spaced Indian Phone Numbers
+- Files:
+  * src/lib/rules/rto-engine.ts:24, 72-90
+- Failure Scenario:
+  1. redactPiiInDeal() scrubs outgoing_message.text and source_reference, but NOT
+     outgoing_message.blocked_original_draft. A rude draft containing an Aadhaar
+     number, PAN, or mobile number leaks raw PII in WhatsAppReplyBox and JSON.
+  2. INDIAN_PHONE_REGEX misses "+91 98765 43210" (spaced 5-5 format).
+- Exact Fix Required:
+  Scrub outgoing_message.blocked_original_draft inside redactPiiInDeal() and
+  extend INDIAN_PHONE_REGEX to `(?<![A-Z0-9])(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?![A-Z0-9])`.
+
+[MEDIUM-4] Non-Localized Mandatory Checks, Errors & Crypto Jargon in Primary UI
+- Files:
+  * src/lib/ui/plain-labels.ts:112-180
+  * src/components/MandatoryChecks.tsx:74-76
+  * src/components/ApprovalGate.tsx:187-205
+  * src/app/page.tsx:94, 102, 160, 173, 178, 218, 228
+- Failure Scenario:
+  Switching the UI language to Hindi (hi) or Marathi (mr) leaves MandatoryChecks
+  explanations, error/upload banners, and ApprovalGate receipt text in English,
+  and exposes raw "HMAC-SHA256" crypto terminology on the primary approval panel.
+- Exact Fix Required:
+  Pass language into buildThreeMandatoryChecks(analysis, language), move all
+  check explanations and page.tsx error banners into translations.ts, and label
+  the inline receipt badge cleanly ("Saved · Proof #...") while keeping algorithm
+  details inside the Receipts History / JSON view.
+
+[LOW-1] Missing npm "test" Script, Unverified Test Runner & File Naming Drift
+- Files:
+  * package.json, agent_rules.md, data/demo-cases.json:51,506
+- Issue:
+  package.json lacks "test" (and tsx devDependency); agent_rules.md was not
+  renamed to AGENTS.md; demo-cases.json:51 uses "tencent/HY-MT2-1.8B" and
+  demo-cases.json:506 says "Qwen3Guard 4B".
+- Fix:
+  Add tsx + "test": "tsx --test src/lib/security-and-rules.test.ts" to
+  package.json, rename agent_rules.md -> AGENTS.md if expected, and clean up
+  demo-cases.json:51 & 506.
+
+--------------------------------------------------------------------------------
+5. COPY-PASTE FIX PROMPT FOR GOOGLE AI STUDIO
+--------------------------------------------------------------------------------
+Paste the prompt below directly into Google AI Studio to bring this repo to 10/10:
+
+```text
+Act as a principal security & full-stack engineer. Fix all audit findings in
+VIHAR2212/gaadiclear-inferathon without changing any existing field names or
+union types in `src/types/deal.ts`:
+
+1. Pure Pitch-Black #000000 Default Palette:
+   - Update `src/app/layout.tsx`, `src/app/globals.css`, and
+     `src/design-system/astryx/ThemeProvider.tsx` so the default mode is `"dark"`
+     (`data-ax-mode="dark"`).
+   - Update `ASTRYX_THEMES.neutral` dark tokens in `src/design-system/astryx/themes.ts`
+     (and `:root` in `globals.css`) to pure pitch-black with zero blue/slate tint:
+     `--ax-canvas: #000000`, `--ax-surface: #0A0A0A`, `--ax-surface-subtle: #111111`,
+     `--ax-surface-hover: #1A1A1A`, `--ax-border: #222222`, `--ax-border-strong: #333333`.
+
+2. Stateless Vercel-Safe Zero-Trust Store & Audit Persistence (`src/lib/audit/store.ts`, `src/app/api/*`):
+   - Replace `path.resolve(process.cwd(), "data", "audit-log.json")` with
+     `os.tmpdir()` / `/tmp/gaadiclear-audit-log.json` so Vercel serverless writes work.
+   - Do not rely on single-container global Maps across `/api/upload`, `/api/analyze`,
+     and `/api/approve`. Issue an HMAC-SHA256 signed state token (or session-scoped
+     cookie + signed canonical snapshot digest) from `/api/analyze` and `/api/upload`
+     and verify it server-side in `/api/approve` with `crypto.timingSafeEqual`.
+   - Export `export const maxDuration = 60;` in `/api/analyze` and `/api/upload`.
+
+3. Fix NOC Bypass, Vehicle Mismatch Check & Threat/PII Gaps:
+   - In `src/lib/sie/extractors.ts` (`parseDocumentSignals`), reject negated Form 35
+     statements (`NOT CLOSED`, `NOT SETTLED`, `PENDING`, `REJECTED`) and prevent raw
+     `.txt` uploads from clearing `RTO_NOC_MANDATORY` (convert "Try Sample NOC" in
+     `page.tsx` into a verified demo PDF/explicit demo sample).
+   - In `src/lib/sie/pipeline.ts`, check uploaded registration numbers against
+     `result.vehicle_match.registration_number` and lock payout (`chassis_cross_doc_match = false`)
+     on vehicle mismatch.
+   - Fix `containsUnsafeDraft()` in `src/lib/sie/pipeline.ts` so spaced evasion
+     (`"f r a u d"`, `"p o l i c e"`), `"case karunga"`, `"dhokhebaazi"`, and
+     Marathi Devanagari (`फसवले`, `फसवणूक`, `चोर`) are blocked.
+   - In `src/lib/rules/rto-engine.ts`, also scrub `outgoing_message.blocked_original_draft`
+     inside `redactPiiInDeal()`, and match spaced 5-5 Indian phone numbers (`+91 98765 43210`).
+   - Fix `client.ts` `/v1/extract/` URL path construction so `/` in model IDs is not
+     encoded as `%2F`, and reduce `SIE_TIMEOUT_MS` to `6000` with `maxRetries: 0`.
+
+4. Interactive Case 3 Resolution & Complete Plain-Language i18n:
+   - Add an interactive Case 3 clarification card when `status === "NEEDS_CLARIFICATION"`
+     to confirm the third-party UPI sender and choose the ₹3,500 challan split
+     (50-50 / 100% Seller / 0% Buyer), extending `/api/analyze` with `clarificationReply`
+     so Case 3 transitions cleanly to `READY_FOR_APPROVAL`.
+   - Localize `buildThreeMandatoryChecks()` in `src/lib/ui/plain-labels.ts`, all
+     error banners in `src/app/page.tsx`, and inline receipt labels in `ApprovalGate.tsx`
+     for EN/HI/MR without crypto jargon on the primary card.
+   - Clean up `data/demo-cases.json` lines 51 & 506, rename `agent_rules.md` to
+     `AGENTS.md`, and run `npx tsc --noEmit`, `npm run build`, and
+     `node --test` / `tsx --test src/lib/security-and-rules.test.ts` to verify all checks pass.
+```
