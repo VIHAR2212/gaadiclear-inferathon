@@ -17,7 +17,7 @@ interface AstryxThemeContextValue {
 
 const AstryxThemeContext = createContext<AstryxThemeContextValue>({
   themeId: "neutral",
-  mode: "light",
+  mode: "dark",
   setThemeId: () => {},
   setMode: () => {},
   toggleMode: () => {},
@@ -29,7 +29,7 @@ const STORAGE_MODE_KEY = "gaadiclear.astryx.mode";
 export function AstryxThemeProvider({
   children,
   defaultTheme = "neutral",
-  defaultMode = "light",
+  defaultMode = "dark",
 }: {
   children: React.ReactNode;
   defaultTheme?: AstryxThemeId;

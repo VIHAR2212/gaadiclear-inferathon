@@ -3,7 +3,32 @@
 @tailwind utilities;
 
 :root {
-  /* Astryx default Light Neutral tokens (SSR-ready, zero FOUC) */
+  /* Astryx default Pure Pitch-Black Dark Neutral tokens (SSR-ready, zero FOUC) */
+  color-scheme: dark;
+  --ax-canvas: #000000;
+  --ax-surface: #0a0a0a;
+  --ax-surface-subtle: #111111;
+  --ax-surface-hover: #1a1a1a;
+  --ax-border: #222222;
+  --ax-border-strong: #333333;
+  --ax-text-primary: #ffffff;
+  --ax-text-secondary: #a3a3a3;
+  --ax-text-muted: #737373;
+  --ax-accent: #ffffff;
+  --ax-accent-hover: #e5e5e5;
+  --ax-accent-fg: #000000;
+  --ax-accent-subtle: #1a1a1a;
+  --ax-positive: #10b981;
+  --ax-positive-subtle: #052e1f;
+  --ax-warning: #f59e0b;
+  --ax-warning-subtle: #291c05;
+  --ax-danger: #f43f5e;
+  --ax-danger-subtle: #2c0b12;
+  --ax-focus-ring: #ffffff;
+}
+
+html[data-ax-mode="light"] {
+  color-scheme: light;
   --ax-canvas: #f8f9fa;
   --ax-surface: #ffffff;
   --ax-surface-subtle: #f1f3f5;

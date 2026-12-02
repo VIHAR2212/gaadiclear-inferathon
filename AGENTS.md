@@ -17,5 +17,5 @@
 4. **Enforce Human-in-the-Loop & Rule Gates:** Never unlock `payout_unlocked: true` when `form_35_noc_verified` is `false` on an active hypothecation, or when `match_confidence < 0.75`. Every outgoing message must pass `Qwen/Qwen3Guard-Gen-4B`.
 
 ## Verification Checklist Before Finishing Any Task
-- Run `npm run build` (or `npx tsc --noEmit`) to confirm zero TypeScript or Next.js build errors.
+- Run `npx tsc --noEmit`, `npm test`, and `npm run build` to confirm zero TypeScript, test, or Next.js build errors.
 - Verify in the browser (`http://localhost:3000`) that all **5 demo cases** (`case-1` through `case-5`) render cleanly and the custom guardrail input box works.

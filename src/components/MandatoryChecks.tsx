@@ -16,7 +16,10 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
   language,
 }: MandatoryChecksProps) {
   const dict = getDictionary(language);
-  const checks = React.useMemo(() => buildThreeMandatoryChecks(analysis), [analysis]);
+  const checks = React.useMemo(
+    () => buildThreeMandatoryChecks(analysis, language),
+    [analysis, language]
+  );
 
   const titleById: Record<string, string> = {
     "check-car": dict.checkTitles.car,

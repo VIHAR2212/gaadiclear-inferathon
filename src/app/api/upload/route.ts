@@ -1,24 +1,64 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  createVerifiedDemoNocArtifact,
+  detectArtifactFormat,
   extractUploadedArtifact,
+  MAX_OCR_BINARY_BYTES,
   sanitizeFilename,
   validateUploadedFile,
 } from "@/lib/sie/extractors";
 import { analyzeDealCase } from "@/lib/sie/pipeline";
 import {
   addUploadedArtifactForCase,
+  issueDealStateToken,
   saveVerifiedDealState,
 } from "@/lib/audit/store";
 import { getPresetOrDefault } from "@/lib/data/presets";
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+export const maxDuration = 60;
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB overall (audio), 4 MB for image/PDF OCR
 
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
     const fileEntry = formData.get("file");
     const caseIdRaw = formData.get("caseId");
+    const demoSampleRaw = formData.get("demoSample");
     const caseId = typeof caseIdRaw === "string" ? caseIdRaw.trim() : "";
+    const demoSample = typeof demoSampleRaw === "string" ? demoSampleRaw.trim() : "";
+
+    const selected = getPresetOrDefault(caseId);
+
+    // HIGH-1: Verified server-side Form 35 PDF fixture for the interactive "Try Sample NOC" button
+    if (demoSample === "form35_noc_pdf") {
+      const hyp = selected.expectedResult.extracted_records.hypothecation;
+      if (!hyp.active_on_rc) {
+        return NextResponse.json(
+          { ok: false, error: "This deal does not have an active bank loan requiring a Form 35 NOC." },
+          { status: 400 }
+        );
+      }
+
+      const demoArtifact = createVerifiedDemoNocArtifact({
+        registrationNumber: selected.expectedResult.vehicle_match.registration_number,
+        chassisLast5: selected.expectedResult.vehicle_match.chassis_last_5,
+        financier: hyp.financier || "ICICI BANK LTD",
+      });
+
+      const allUploadedForCase = addUploadedArtifactForCase(selected.id, demoArtifact);
+      const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
+      const verified = saveVerifiedDealState(selected.id, result);
+      const dealStateToken = issueDealStateToken(selected.id, verified);
+
+      return NextResponse.json({
+        ok: true,
+        sanitizedFilename: "bank_form35_noc_sample.pdf",
+        artifact: demoArtifact,
+        result: verified,
+        dealStateToken,
+      });
+    }
 
     if (!(fileEntry instanceof File)) {
       return NextResponse.json(
@@ -53,6 +93,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // HIGH-4: Cap base64 OCR payloads (images & PDFs) at 4 MB to avoid 413 Payload Too Large
+    const detectedFormat = detectArtifactFormat(mimeType, sanitizedFilename);
+    if (
+      (detectedFormat === "photo_ocr" ||
+        detectedFormat === "upi_screenshot" ||
+        detectedFormat === "pdf_doc") &&
+      fileEntry.size > MAX_OCR_BINARY_BYTES
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Photo and PDF uploads must be 4 MB or smaller for OCR processing.",
+        },
+        { status: 400 }
+      );
+    }
+
     const arrayBuffer = await fileEntry.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
@@ -62,16 +119,17 @@ export async function POST(req: NextRequest) {
       rawFilename: fileEntry.name || "upload",
     });
 
-    const selected = getPresetOrDefault(caseId);
     const allUploadedForCase = addUploadedArtifactForCase(selected.id, extracted.artifact);
     const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
     const verified = saveVerifiedDealState(selected.id, result);
+    const dealStateToken = issueDealStateToken(selected.id, verified);
 
     return NextResponse.json({
       ok: true,
       sanitizedFilename: extracted.sanitizedFilename,
       artifact: extracted.artifact,
       result: verified,
+      dealStateToken,
     });
   } catch (error) {
     console.error("Upload endpoint failed:", error);

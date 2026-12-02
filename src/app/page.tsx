@@ -20,11 +20,13 @@ import { PayoutSummary } from "@/components/PayoutSummary";
 import { MandatoryChecks } from "@/components/MandatoryChecks";
 import { WhatsAppReplyBox } from "@/components/WhatsAppReplyBox";
 import { ApprovalGate, ClientAuditReceipt } from "@/components/ApprovalGate";
+import { ClarificationBox } from "@/components/ClarificationBox";
 import { ModelTracePanel } from "@/components/ModelTracePanel";
 import { OwnCarCalculator } from "@/components/OwnCarCalculator";
 import { RtoChecklist } from "@/components/RtoChecklist";
 import { AuditReceiptsPanel } from "@/components/AuditReceiptsPanel";
 import { RtoLookupSection } from "@/components/RtoLookupSection";
+import { ClarificationReply } from "@/lib/sie/pipeline";
 
 type ActiveTab = "deals" | "calculator" | "checklist" | "receipts";
 
@@ -36,6 +38,7 @@ export default function GaadiClearDashboard() {
   const [selectedPreset, setSelectedPreset] = useState<DemoCasePreset>(ALL_PRESETS[0]);
   const [uploadedArtifacts, setUploadedArtifacts] = useState<IncomingArtifact[]>([]);
   const [analysis, setAnalysis] = useState<DealAnalysisResult>(ALL_PRESETS[0].expectedResult);
+  const [dealStateToken, setDealStateToken] = useState<string | null>(null);
   const [customDraft, setCustomDraft] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
@@ -64,17 +67,24 @@ export default function GaadiClearDashboard() {
   const runPipeline = useCallback(
     async (
       preset: DemoCasePreset,
-      options?: { overrideMsg?: string; preserveUploads?: boolean }
+      options?: {
+        overrideMsg?: string;
+        preserveUploads?: boolean;
+        clarificationReply?: ClarificationReply;
+        silent?: boolean;
+      }
     ) => {
       activeRequestRef.current?.abort();
       const controller = new AbortController();
       activeRequestRef.current = controller;
 
-      setLoading(true);
-      setPipelineError(null);
-      setApprovalError(null);
-      setWhatsappReceipt(null);
-      setPayoutReceipt(null);
+      if (!options?.silent) {
+        setLoading(true);
+        setPipelineError(null);
+        setApprovalError(null);
+        setWhatsappReceipt(null);
+        setPayoutReceipt(null);
+      }
 
       try {
         const res = await fetch("/api/analyze", {
@@ -84,6 +94,7 @@ export default function GaadiClearDashboard() {
             caseId: preset.id,
             customMessage: options?.overrideMsg,
             preserveUploads: Boolean(options?.preserveUploads),
+            clarificationReply: options?.clarificationReply,
           }),
           signal: controller.signal,
         });
@@ -91,23 +102,34 @@ export default function GaadiClearDashboard() {
         if (controller.signal.aborted) return;
 
         if (!res.ok || !data.ok || !data.result) {
-          setPipelineError(data.error || "Could not analyze this deal right now.");
+          if (!options?.silent) {
+            setPipelineError(data.error || dict.errors.analyzeFailed);
+          }
           return;
         }
         setAnalysis(data.result);
+        setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
         }
-        setPipelineError("Network error while checking documents. Please try again.");
+        if (!options?.silent) {
+          setPipelineError(dict.errors.analyzeNetwork);
+        }
       } finally {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !options?.silent) {
           setLoading(false);
         }
       }
     },
-    []
+    [dict.errors.analyzeFailed, dict.errors.analyzeNetwork]
   );
+
+  // Hydrate initial stateless HMAC dealStateToken quietly on first load
+  useEffect(() => {
+    runPipeline(ALL_PRESETS[0], { preserveUploads: false, silent: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSelectCase = useCallback(
     (preset: DemoCasePreset) => {
@@ -133,8 +155,18 @@ export default function GaadiClearDashboard() {
     [customDraft, runPipeline, selectedPreset, uploadedArtifacts.length]
   );
 
-  const handleUploadFile = useCallback(
-    async (file: File) => {
+  const handleClarificationSubmit = useCallback(
+    (reply: ClarificationReply) => {
+      runPipeline(selectedPreset, {
+        preserveUploads: uploadedArtifacts.length > 0,
+        clarificationReply: reply,
+      });
+    },
+    [runPipeline, selectedPreset, uploadedArtifacts.length]
+  );
+
+  const submitUploadForm = useCallback(
+    async (formData: FormData) => {
       activeRequestRef.current?.abort();
       setLoading(false);
       setUploading(true);
@@ -144,10 +176,6 @@ export default function GaadiClearDashboard() {
       setWhatsappReceipt(null);
       setPayoutReceipt(null);
       try {
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("caseId", selectedPreset.id);
-
         const res = await fetch("/api/upload", {
           method: "POST",
           body: formData,
@@ -156,8 +184,7 @@ export default function GaadiClearDashboard() {
         if (!res.ok || !data.ok) {
           setUploadNotice({
             type: "error",
-            message:
-              data.error || "Could not read that file. Try a JPG, PNG, PDF, or audio clip.",
+            message: data.error || dict.errors.uploadInvalid,
           });
           return;
         }
@@ -168,35 +195,45 @@ export default function GaadiClearDashboard() {
         if (data.result) {
           setAnalysis(data.result);
         }
+        setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
         setUploadNotice({
           type: "ok",
-          message: `Added "${data.artifact?.label || "Uploaded File"}" and re-checked all RTO rules.`,
+          message: `${dict.errors.uploadSuccessPrefix} "${data.artifact?.label || "Uploaded File"}" ${dict.errors.uploadSuccessSuffix}`,
         });
       } catch {
         setUploadNotice({
           type: "error",
-          message: "Upload failed due to a network error. Please try again.",
+          message: dict.errors.uploadNetwork,
         });
       } finally {
         setUploading(false);
       }
     },
-    [selectedPreset.id]
+    [
+      dict.errors.uploadInvalid,
+      dict.errors.uploadNetwork,
+      dict.errors.uploadSuccessPrefix,
+      dict.errors.uploadSuccessSuffix,
+    ]
   );
 
+  const handleUploadFile = useCallback(
+    async (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("caseId", selectedPreset.id);
+      await submitUploadForm(formData);
+    },
+    [selectedPreset.id, submitUploadForm]
+  );
+
+  // HIGH-1: Route Case 4's "Try Sample NOC" button through the verified server-side PDF fixture
   const handleTrySampleNoc = useCallback(() => {
-    const reg = analysis.vehicle_match.registration_number;
-    const chassis5 = analysis.vehicle_match.chassis_last_5;
-    const bank = analysis.extracted_records.hypothecation.financier || "ICICI BANK LTD";
-    const nocContent = `FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION\nFinancier: ${bank}\nVehicle Registration: ${reg}\nChassis ending: ${chassis5}\nLoan Status: CLOSED (Full & Final Settlement Verified).`;
-    const sampleFile = new File([nocContent], "bank_form35_noc.txt", { type: "text/plain" });
-    handleUploadFile(sampleFile);
-  }, [
-    analysis.extracted_records.hypothecation.financier,
-    analysis.vehicle_match.chassis_last_5,
-    analysis.vehicle_match.registration_number,
-    handleUploadFile,
-  ]);
+    const formData = new FormData();
+    formData.append("caseId", selectedPreset.id);
+    formData.append("demoSample", "form35_noc_pdf");
+    submitUploadForm(formData);
+  }, [selectedPreset.id, submitUploadForm]);
 
   const submitApproval = useCallback(
     async (action: "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW") => {
@@ -211,11 +248,12 @@ export default function GaadiClearDashboard() {
             caseId: selectedPreset.id,
             action,
             expectedNetPayableInr: analysis.escrow_calculation.net_payable_on_clearance_inr,
+            dealStateToken: dealStateToken || undefined,
           }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          setApprovalError(data.error || "Approval was blocked by server safety rules.");
+          setApprovalError(data.error || dict.errors.approvalBlocked);
           return;
         }
 
@@ -225,7 +263,7 @@ export default function GaadiClearDashboard() {
           setPayoutReceipt(data.receipt as ClientAuditReceipt);
         }
       } catch {
-        setApprovalError("Could not complete approval right now. Please try again.");
+        setApprovalError(dict.errors.approvalNetwork);
       } finally {
         setSubmittingAction(null);
       }
@@ -233,6 +271,9 @@ export default function GaadiClearDashboard() {
     [
       analysis.deal_id,
       analysis.escrow_calculation.net_payable_on_clearance_inr,
+      dealStateToken,
+      dict.errors.approvalBlocked,
+      dict.errors.approvalNetwork,
       selectedPreset.id,
     ]
   );
@@ -475,10 +516,20 @@ export default function GaadiClearDashboard() {
                 ) : (
                   <div className="space-y-5">
                     <PayoutSummary analysis={analysis} language={language} />
+                    {analysis.status === "NEEDS_CLARIFICATION" && (
+                      <ClarificationBox
+                        key={analysis.deal_id}
+                        analysis={analysis}
+                        language={language}
+                        loading={loading}
+                        onConfirm={handleClarificationSubmit}
+                      />
+                    )}
                     <MandatoryChecks analysis={analysis} language={language} />
                     <WhatsAppReplyBox analysis={analysis} language={language} />
                     <ApprovalGate
                       analysis={analysis}
+                      caseId={selectedPreset.id}
                       language={language}
                       submittingAction={submittingAction}
                       whatsappReceipt={whatsappReceipt}

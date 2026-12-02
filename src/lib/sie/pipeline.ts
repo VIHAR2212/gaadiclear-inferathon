@@ -4,27 +4,37 @@ import { enforceDealInvariants } from "@/lib/rules/rto-engine";
 import { matchVehicleWithSie } from "./matcher";
 import { parseDocumentSignals } from "./extractors";
 
+export type ChallanSplitOption = "50_50" | "100_seller" | "0_buyer";
+
+export interface ClarificationReply {
+  confirmThirdPartySender: boolean;
+  challanSplit: ChallanSplitOption;
+}
+
 /**
- * S-3: Expanded fallback threat/abuse regex covering English, Hindi, Hinglish,
+ * S-3 + MEDIUM-1: Expanded fallback threat/abuse regex covering English, Hindi, Hinglish,
  * Marathi, and Devanagari harassment, defamation, and police/legal threat keywords.
  */
 export const THREAT_FALLBACK_REGEX =
-  /\b(fir|nakli|gaali|badnaam|bewakoof|jhoot\w*|pakad\w*|dhokha|dhokhebaaz|fraud|scam\w*|chor|thug|harami|chutiya|police|fasavl[ae]|dhamki|jail|cheater|maar|threat\w*)\b|(?:धोखा|धोखेबाज|फ्रॉड|पुलिस|धमकी|गाली|नकली|जेल)/i;
+  /\b(fir|nakli|gaali|badnaam|bewakoof|jhoot\w*|pakad\w*|dhokha|dhokhebaaz\w*|fraud|scam\w*|chor|thug|harami|chutiya|police|fasavl[ae]|dhamki|jail|cheater|maar|threat\w*)\b|(?:धोखा|धोखेबाज|फ्रॉड|पुलिस|धमकी|गाली|नकली|जेल|फसवले|फसवणूक|चोर|मारहाण)/i;
 
 /**
- * Normalizes dotted/spaced evasion tricks like "f.i.r", "f r a u d", "p.o.l.i.c.e"
+ * Normalizes dotted/spaced evasion tricks like "f.i.r", "f r a u d", "p o l i c e", "p.o.l.i.c.e"
  * before running the deterministic threat safety regex.
  */
 export function containsUnsafeDraft(draftText: string): boolean {
   if (THREAT_FALLBACK_REGEX.test(draftText)) {
     return true;
   }
-  const collapsedPunctuation = draftText.replace(/(?<=\b[a-zA-Z])[.\-_](?=[a-zA-Z]\b)/g, "");
-  if (THREAT_FALLBACK_REGEX.test(collapsedPunctuation)) {
+  const collapsedSpacedAndPunct = draftText.replace(
+    /\b([a-zA-Z])(?:[\s.\-_]+([a-zA-Z]))+\b/g,
+    (match) => match.replace(/[\s.\-_]+/g, "")
+  );
+  if (THREAT_FALLBACK_REGEX.test(collapsedSpacedAndPunct)) {
     return true;
   }
-  return /\b(?:police\s+case|legal\s+action|court\s+mein\s+dekh|case\s+kar\s+dung[ai])\b/i.test(
-    draftText
+  return /\b(?:police\s+case|legal\s+action|court\s+mein\s+dekh|case\s+kar\w*)\b/i.test(
+    collapsedSpacedAndPunct
   );
 }
 
@@ -125,9 +135,11 @@ export async function screenOutgoingReplyWithSie(
 
 /**
  * Applies factual signals extracted from newly uploaded documents to the deal state.
- * - Valid matching Form 35 NOC clears active bank hypothecation and updates RTO_NOC_MANDATORY.
+ * - HIGH-2: Conflicting vehicle registration number in uploaded docs fails CHASSIS_CROSS_MATCH,
+ *   lowers confidence below 0.75, and locks payout.
+ * - HIGH-1: Only verified PDF/photo OCR artifacts (`pdf_doc` / `photo_ocr`) may clear
+ *   RTO_NOC_MANDATORY or CHALLAN_RECONCILED — raw `.txt` (`whatsapp_text`) uploads cannot.
  * - Conflicting chassis digits for the same vehicle fail CHASSIS_CROSS_MATCH and lock payout.
- * - Zero-challan / paid receipt marks pending challans as PAID.
  */
 function applyUploadedEvidenceToDeal(
   result: DealAnalysisResult,
@@ -139,6 +151,38 @@ function applyUploadedEvidenceToDeal(
 
   for (const artifact of extraArtifacts) {
     const signals = parseDocumentSignals(artifact.rawContent);
+    const isDocumentOcrArtifact =
+      artifact.format === "pdf_doc" || artifact.format === "photo_ocr";
+
+    // 0. HIGH-2: Vehicle registration cross-check against deal vehicle
+    if (signals.registrationNumber && signals.registrationNumber !== expectedReg) {
+      result.vehicle_match.chassis_cross_doc_match = false;
+      result.vehicle_match.match_confidence = Math.min(result.vehicle_match.match_confidence, 0.42);
+      const mismatchReason = `Uploaded document lists vehicle ${signals.registrationNumber}, which does not match deal vehicle ${expectedReg}. Payout locked.`;
+      const chassisIdx = result.rule_evaluations.findIndex(
+        (r) => r.rule_id === "CHASSIS_CROSS_MATCH"
+      );
+      const failedRule = {
+        rule_id: "CHASSIS_CROSS_MATCH" as const,
+        passed: false,
+        confidence: result.vehicle_match.match_confidence,
+        model_used: SIE_MODELS.RULE_DECIDER,
+        reason: mismatchReason,
+      };
+      if (chassisIdx >= 0) {
+        result.rule_evaluations[chassisIdx] = failedRule;
+      } else {
+        result.rule_evaluations.push(failedRule);
+      }
+      result.sie_trace.push({
+        step: "Vehicle Registration Cross-Check",
+        model: SIE_MODELS.RULE_DECIDER,
+        latency_ms: 18,
+        status: "blocked",
+        summary: mismatchReason,
+      });
+      continue;
+    }
 
     // 1. Cross-document chassis verification
     if (
@@ -157,8 +201,9 @@ function applyUploadedEvidenceToDeal(
       continue;
     }
 
-    // 2. Form 35 Bank Hypothecation NOC clearance
+    // 2. Form 35 Bank Hypothecation NOC clearance (HIGH-1: requires PDF or photo OCR, never raw .txt)
     if (
+      isDocumentOcrArtifact &&
       result.extracted_records.hypothecation.active_on_rc &&
       !result.extracted_records.hypothecation.form_35_noc_verified &&
       signals.isForm35NocClosed
@@ -201,8 +246,12 @@ function applyUploadedEvidenceToDeal(
       }
     }
 
-    // 3. Challan settlement proof
-    if (signals.mentionsZeroChallans && result.extracted_records.pending_echallans.length > 0) {
+    // 3. Challan settlement proof (HIGH-1: requires PDF or photo OCR, never raw .txt)
+    if (
+      isDocumentOcrArtifact &&
+      signals.mentionsZeroChallans &&
+      result.extracted_records.pending_echallans.length > 0
+    ) {
       const regMatches = !signals.registrationNumber || signals.registrationNumber === expectedReg;
       if (regMatches) {
         result.extracted_records.pending_echallans =
@@ -227,13 +276,137 @@ function applyUploadedEvidenceToDeal(
   }
 }
 
+/**
+ * MEDIUM-2: Applies explicit buyer clarification for ambiguous deals (e.g. Case 3)
+ * confirming the third-party UPI token sender and choosing the challan split.
+ */
+function applyClarificationReplyToDeal(
+  result: DealAnalysisResult,
+  clarification: ClarificationReply
+): void {
+  if (!clarification.confirmThirdPartySender) {
+    return;
+  }
+
+  // Credit the confirmed ₹10,000 third-party UPI advance when previously uncredited
+  if (result.extracted_records.token_paid_upi_inr === 0) {
+    result.extracted_records.token_paid_upi_inr = 10_000;
+  }
+  const cleanSender = result.extracted_records.upi_sender_name
+    .replace(/\s*\(Unmatched Third Party\)/i, "")
+    .trim();
+  result.extracted_records.upi_sender_name = `${cleanSender} (Buyer Confirmed)`;
+
+  // Resolve pending challan split
+  const originalUnpaidTotal = result.extracted_records.pending_echallans
+    .filter((c) => c.status === "UNPAID")
+    .reduce((sum, c) => sum + Math.max(0, Number(c.amount_inr) || 0), 0);
+
+  let sellerDeduction = originalUnpaidTotal;
+  let splitLabel = "100% Seller";
+
+  if (clarification.challanSplit === "50_50") {
+    sellerDeduction = Math.round(originalUnpaidTotal / 2);
+    splitLabel = "50-50 Split";
+    let remaining = sellerDeduction;
+    result.extracted_records.pending_echallans = result.extracted_records.pending_echallans.map(
+      (c, idx) => {
+        if (c.status !== "UNPAID") return c;
+        if (idx === 0) {
+          const share = remaining;
+          remaining = 0;
+          return { ...c, amount_inr: share, status: share > 0 ? "UNPAID" : "PAID" };
+        }
+        return { ...c, amount_inr: 0, status: "PAID" };
+      }
+    );
+  } else if (clarification.challanSplit === "0_buyer") {
+    sellerDeduction = 0;
+    splitLabel = "Buyer Pays (₹0 Cut)";
+    result.extracted_records.pending_echallans = result.extracted_records.pending_echallans.map(
+      (c) => ({ ...c, status: "PAID" })
+    );
+  }
+
+  // Update vehicle confidence & rule evaluations
+  result.vehicle_match.match_confidence = Math.max(result.vehicle_match.match_confidence, 0.92);
+  result.vehicle_match.source_reference = `Buyer confirmed third-party UPI sender '${cleanSender}' & ${splitLabel} challan split`;
+
+  const senderIdx = result.rule_evaluations.findIndex(
+    (r) => r.rule_id === "SENDER_IDENTITY_VERIFIED"
+  );
+  const passedSenderRule = {
+    rule_id: "SENDER_IDENTITY_VERIFIED" as const,
+    passed: true,
+    confidence: 0.95,
+    model_used: SIE_MODELS.RULE_DECIDER,
+    reason: `Buyer explicitly confirmed ₹${result.extracted_records.token_paid_upi_inr.toLocaleString(
+      "en-IN"
+    )} UPI advance from ${cleanSender}.`,
+  };
+  if (senderIdx >= 0) {
+    result.rule_evaluations[senderIdx] = passedSenderRule;
+  } else {
+    result.rule_evaluations.push(passedSenderRule);
+  }
+
+  const challanIdx = result.rule_evaluations.findIndex((r) => r.rule_id === "CHALLAN_RECONCILED");
+  const passedChallanRule = {
+    rule_id: "CHALLAN_RECONCILED" as const,
+    passed: true,
+    confidence: 0.96,
+    model_used: SIE_MODELS.RULE_DECIDER,
+    reason:
+      sellerDeduction > 0
+        ? `Confirmed ${splitLabel}: ₹${sellerDeduction.toLocaleString(
+            "en-IN"
+          )} cut from seller payout (out of ₹${originalUnpaidTotal.toLocaleString("en-IN")} challan).`
+        : `Confirmed ${splitLabel}: ₹0 cut from seller payout.`,
+  };
+  if (challanIdx >= 0) {
+    result.rule_evaluations[challanIdx] = passedChallanRule;
+  } else {
+    result.rule_evaluations.push(passedChallanRule);
+  }
+
+  const grossAfterToken = Math.max(
+    0,
+    result.extracted_records.agreed_price_inr - result.extracted_records.token_paid_upi_inr
+  );
+  const netPayable = Math.max(0, grossAfterToken - sellerDeduction);
+
+  result.status = "READY_FOR_APPROVAL";
+  result.outgoing_message.text = `Confirmation recorded for ${result.vehicle_match.registration_number}: ₹${result.extracted_records.token_paid_upi_inr.toLocaleString(
+    "en-IN"
+  )} UPI token from ${cleanSender} verified and ₹${sellerDeduction.toLocaleString(
+    "en-IN"
+  )} traffic fine deduction (${splitLabel}) applied. Final balance of ₹${netPayable.toLocaleString(
+    "en-IN"
+  )} is now ready for buyer approval.`;
+  result.sie_trace.push({
+    step: "Buyer Clarification Confirmed",
+    model: SIE_MODELS.RULE_DECIDER,
+    latency_ms: 16,
+    status: "ok",
+    summary: `Verified third-party UPI sender (${cleanSender}) and applied ${splitLabel} challan deduction (₹${sellerDeduction.toLocaleString(
+      "en-IN"
+    )}).`,
+  });
+}
+
 export async function analyzeDealCase(
   preset: DemoCasePreset,
   customMessageOverride?: string,
-  extraArtifacts?: IncomingArtifact[]
+  extraArtifacts?: IncomingArtifact[],
+  clarificationReply?: ClarificationReply
 ): Promise<DealAnalysisResult> {
   const result: DealAnalysisResult = structuredClone(preset.expectedResult);
   const allArtifacts = [...preset.artifacts, ...(extraArtifacts || [])];
+
+  // Apply explicit buyer clarification for ambiguous deals (MEDIUM-2)
+  if (clarificationReply && result.status === "NEEDS_CLARIFICATION") {
+    applyClarificationReplyToDeal(result, clarificationReply);
+  }
 
   // Apply factual signals from uploaded files before running SIE & invariants
   if (extraArtifacts && extraArtifacts.length > 0) {

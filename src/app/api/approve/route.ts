@@ -9,6 +9,7 @@ import {
   loadAuditRecords,
   markEscrowReleased,
   saveAuditRecords,
+  verifyDealStateToken,
 } from "@/lib/audit/store";
 import {
   enforceDealInvariants,
@@ -16,6 +17,7 @@ import {
   MIN_MATCH_CONFIDENCE,
 } from "@/lib/rules/rto-engine";
 import { containsUnsafeDraft } from "@/lib/sie/pipeline";
+import { DealAnalysisResult } from "@/types/deal";
 
 const ALLOWED_ACTIONS = new Set<ApprovalAction>(["SEND_WHATSAPP_REPLY", "RELEASE_ESCROW"]);
 
@@ -36,13 +38,17 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    // S-1 Zero-Trust: Read ONLY dealId, optional caseId, action, and optional
-    // expectedNetPayableInr (for stale-amount protection). Explicitly ignore any
-    // caller-supplied rule_evaluations, active_on_rc, form_35_noc_verified,
-    // match_confidence, payout_unlocked, or deal objects.
+    // S-1 & CRITICAL-1 Zero-Trust: Read ONLY dealId, optional caseId, action,
+    // optional expectedNetPayableInr, and optional HMAC-SHA256 signed dealStateToken.
+    // Explicitly ignore any unsigned caller-supplied rule_evaluations, active_on_rc,
+    // form_35_noc_verified, match_confidence, payout_unlocked, or deal objects.
     const dealId = typeof body?.dealId === "string" ? body.dealId.trim() : "";
     const caseId = typeof body?.caseId === "string" ? body.caseId.trim() : undefined;
     const action = body?.action as ApprovalAction;
+    const dealStateToken =
+      typeof body?.dealStateToken === "string" && body.dealStateToken.trim().length > 0
+        ? body.dealStateToken.trim()
+        : undefined;
     const expectedNetPayableInr =
       typeof body?.expectedNetPayableInr === "number" &&
       Number.isFinite(body.expectedNetPayableInr)
@@ -66,17 +72,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Look up canonical server-side deal record strictly (rejects mismatched dealId/caseId pairs)
-    const canonical = getCanonicalDealRecord(dealId, caseId);
-    if (!canonical) {
-      return NextResponse.json(
-        { ok: false, error: `Unknown or mismatched dealId '${dealId}'. Approval denied.` },
-        { status: 404 }
-      );
+    let resolvedCaseId: string;
+    let resolvedDeal: DealAnalysisResult;
+    let releaseKey: string | number;
+
+    if (dealStateToken) {
+      // CRITICAL-1: Stateless cross-container HMAC-SHA256 verification via timingSafeEqual
+      const verifiedToken = verifyDealStateToken(dealStateToken, dealId, caseId);
+      if (!verifiedToken.valid) {
+        return NextResponse.json(
+          { ok: false, error: verifiedToken.error },
+          { status: 400 }
+        );
+      }
+      resolvedCaseId = verifiedToken.payload.caseId;
+      resolvedDeal = verifiedToken.deal;
+      releaseKey = `tok:${verifiedToken.payload.nonce}`;
+    } else {
+      // Fallback lookup from canonical server-side records (rejects mismatched dealId/caseId pairs)
+      const canonical = getCanonicalDealRecord(dealId, caseId);
+      if (!canonical) {
+        return NextResponse.json(
+          { ok: false, error: `Unknown or mismatched dealId '${dealId}'. Approval denied.` },
+          { status: 404 }
+        );
+      }
+      resolvedCaseId = canonical.caseId;
+      resolvedDeal = canonical.deal;
+      releaseKey = `v${canonical.version}`;
     }
 
     // Re-run all mandatory RTO & confidence invariants server-side
-    const enforcedDeal = enforceDealInvariants(canonical.deal);
+    const enforcedDeal = enforceDealInvariants(resolvedDeal);
     const eligibility = evaluateEscrowEligibility(enforcedDeal);
 
     if (action === "SEND_WHATSAPP_REPLY") {
@@ -132,7 +159,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (isEscrowAlreadyReleased(enforcedDeal.deal_id, canonical.version)) {
+      if (isEscrowAlreadyReleased(enforcedDeal.deal_id, releaseKey)) {
         return NextResponse.json(
           {
             ok: false,
@@ -150,7 +177,7 @@ export async function POST(req: NextRequest) {
     const canonicalSnapshot = {
       receipt_id: receiptId,
       deal_id: enforcedDeal.deal_id,
-      case_id: canonical.caseId,
+      case_id: resolvedCaseId,
       action,
       approved_at: approvedAt,
       status: enforcedDeal.status,
@@ -168,7 +195,7 @@ export async function POST(req: NextRequest) {
     const receipt: AuditReceipt = {
       receipt_id: receiptId,
       deal_id: enforcedDeal.deal_id,
-      case_id: canonical.caseId,
+      case_id: resolvedCaseId,
       action,
       approved_at: approvedAt,
       status: enforcedDeal.status,
@@ -179,7 +206,7 @@ export async function POST(req: NextRequest) {
     };
 
     if (action === "RELEASE_ESCROW") {
-      markEscrowReleased(enforcedDeal.deal_id, canonical.version);
+      markEscrowReleased(enforcedDeal.deal_id, releaseKey);
     }
 
     saveAuditRecords([...existingRecords.slice(-99), receipt]);

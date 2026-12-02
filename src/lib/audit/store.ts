@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { DealAnalysisResult, IncomingArtifact } from "@/types/deal";
 import { enforceDealInvariants } from "@/lib/rules/rto-engine";
@@ -20,16 +21,30 @@ export interface AuditReceipt {
   snapshot_hash: string;
 }
 
+export interface DealStateTokenPayload {
+  v: 1;
+  caseId: string;
+  dealId: string;
+  payout_unlocked: boolean;
+  net_payable_inr: number;
+  snapshotDigest: string;
+  issuedAt: number;
+  nonce: string;
+  deal: DealAnalysisResult;
+}
+
 interface StoredDealState {
   caseId: string;
   deal: DealAnalysisResult;
   version: number;
 }
 
-// Ephemeral per-process fallback secret when APPROVAL_SECRET env var is not configured
+const DEAL_STATE_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+// Ephemeral per-process fallback secret when APPROVAL_SECRET / SIE_API_KEY env vars are not configured
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
 
-// Server-side verified state store keyed by caseId and dealId
+// Server-side verified state store keyed by caseId and dealId (local dev / single-container fallback)
 const verifiedDealsByCase = new Map<string, StoredDealState>();
 const verifiedDealsByDealId = new Map<string, StoredDealState>();
 const uploadedArtifactsByCase = new Map<string, IncomingArtifact[]>();
@@ -37,10 +52,24 @@ const releasedEscrowKeys = new Set<string>();
 
 let stateVersionCounter = 1;
 let auditRecordsCache: AuditReceipt[] | null = null;
+let auditRecordsCacheMtimeMs = 0;
+
+/**
+ * CRITICAL-1: Vercel-safe writable audit log path in os.tmpdir()
+ * (avoids EROFS failures on Vercel's read-only process.cwd()/data directory).
+ */
+export const AUDIT_LOG_PATH = path.join(os.tmpdir(), "gaadiclear-audit-log.json");
 
 function getAuditSigningSecret(): string {
-  const configured = process.env.APPROVAL_SECRET?.trim();
-  return configured && configured.length > 0 ? configured : EPHEMERAL_FALLBACK_SECRET;
+  const approvalSecret = process.env.APPROVAL_SECRET?.trim();
+  if (approvalSecret && approvalSecret.length > 0) {
+    return approvalSecret;
+  }
+  const sieKey = process.env.SIE_API_KEY?.trim();
+  if (sieKey && sieKey !== "your_superlinked_sie_api_key_here") {
+    return sieKey;
+  }
+  return EPHEMERAL_FALLBACK_SECRET;
 }
 
 function ensureSeeded() {
@@ -145,49 +174,186 @@ export function getCanonicalDealRecord(
 }
 
 /**
- * Double-spend guard: tracks whether RELEASE_ESCROW has already been executed
- * for a given canonical deal snapshot version.
+ * CRITICAL-1: Computes SHA-256 digest of a canonical DealAnalysisResult snapshot.
  */
-export function isEscrowAlreadyReleased(dealId: string, version: number): boolean {
-  return releasedEscrowKeys.has(`${dealId}::v${version}`);
+export function computeDealSnapshotDigest(deal: DealAnalysisResult): string {
+  return crypto.createHash("sha256").update(JSON.stringify(deal)).digest("hex");
 }
 
-export function markEscrowReleased(dealId: string, version: number): void {
-  releasedEscrowKeys.add(`${dealId}::v${version}`);
+/**
+ * CRITICAL-1: Issues an HMAC-SHA256 signed stateless dealStateToken from /api/analyze
+ * and /api/upload so /api/approve can verify the exact server-computed deal state
+ * across Vercel serverless containers without trusting unsigned client flags.
+ */
+export function issueDealStateToken(caseId: string, deal: DealAnalysisResult): string {
+  const enforced = enforceDealInvariants(deal);
+  const snapshotDigest = computeDealSnapshotDigest(enforced);
+  const payload: DealStateTokenPayload = {
+    v: 1,
+    caseId,
+    dealId: enforced.deal_id,
+    payout_unlocked: enforced.escrow_calculation.payout_unlocked,
+    net_payable_inr: enforced.escrow_calculation.net_payable_on_clearance_inr,
+    snapshotDigest,
+    issuedAt: Date.now(),
+    nonce: crypto.randomBytes(8).toString("hex"),
+    deal: enforced,
+  };
+
+  const encodedPayload = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
+  const signature = crypto
+    .createHmac("sha256", getAuditSigningSecret())
+    .update(encodedPayload)
+    .digest("hex");
+
+  return `${encodedPayload}.${signature}`;
 }
 
-const AUDIT_LOG_PATH = path.resolve(process.cwd(), "data", "audit-log.json");
+export type DealStateTokenVerification =
+  | { valid: true; payload: DealStateTokenPayload; deal: DealAnalysisResult }
+  | { valid: false; error: string };
+
+/**
+ * CRITICAL-1: Verifies an HMAC-SHA256 signed dealStateToken using crypto.timingSafeEqual,
+ * checks snapshot integrity, expiry, dealId/caseId binding, and re-runs enforceDealInvariants.
+ */
+export function verifyDealStateToken(
+  token: string,
+  expectedDealId?: string,
+  expectedCaseId?: string
+): DealStateTokenVerification {
+  if (typeof token !== "string" || token.length < 32 || token.length > 65_536) {
+    return { valid: false, error: "Invalid deal state token." };
+  }
+
+  const parts = token.split(".");
+  if (parts.length !== 2) {
+    return { valid: false, error: "Malformed deal state token." };
+  }
+
+  const [encodedPayload, providedSignature] = parts;
+  if (!encodedPayload || !/^[a-f0-9]{64}$/i.test(providedSignature)) {
+    return { valid: false, error: "Malformed deal state token signature." };
+  }
+
+  const expectedSignature = crypto
+    .createHmac("sha256", getAuditSigningSecret())
+    .update(encodedPayload)
+    .digest("hex");
+
+  const expectedBuf = Buffer.from(expectedSignature, "hex");
+  const providedBuf = Buffer.from(providedSignature, "hex");
+  if (
+    expectedBuf.length !== providedBuf.length ||
+    !crypto.timingSafeEqual(expectedBuf, providedBuf)
+  ) {
+    return { valid: false, error: "Deal state token signature verification failed." };
+  }
+
+  let parsed: DealStateTokenPayload;
+  try {
+    parsed = JSON.parse(
+      Buffer.from(encodedPayload, "base64url").toString("utf-8")
+    ) as DealStateTokenPayload;
+  } catch {
+    return { valid: false, error: "Corrupted deal state token payload." };
+  }
+
+  if (
+    !parsed ||
+    parsed.v !== 1 ||
+    typeof parsed.caseId !== "string" ||
+    typeof parsed.dealId !== "string" ||
+    typeof parsed.issuedAt !== "number" ||
+    typeof parsed.nonce !== "string" ||
+    typeof parsed.snapshotDigest !== "string" ||
+    !parsed.deal
+  ) {
+    return { valid: false, error: "Incomplete deal state token payload." };
+  }
+
+  const now = Date.now();
+  if (now - parsed.issuedAt > DEAL_STATE_TOKEN_TTL_MS || parsed.issuedAt - now > 60_000) {
+    return { valid: false, error: "Deal state token expired. Refresh and re-check the deal." };
+  }
+
+  if (expectedDealId && parsed.dealId !== expectedDealId) {
+    return { valid: false, error: "Deal state token does not match the requested dealId." };
+  }
+
+  if (expectedCaseId && parsed.caseId !== expectedCaseId) {
+    return { valid: false, error: "Deal state token does not match the requested caseId." };
+  }
+
+  const actualDigest = computeDealSnapshotDigest(parsed.deal);
+  const expectedDigestBuf = Buffer.from(parsed.snapshotDigest, "hex");
+  const actualDigestBuf = Buffer.from(actualDigest, "hex");
+  if (
+    expectedDigestBuf.length !== actualDigestBuf.length ||
+    !crypto.timingSafeEqual(expectedDigestBuf, actualDigestBuf)
+  ) {
+    return { valid: false, error: "Deal state snapshot digest mismatch." };
+  }
+
+  // Always re-run mandatory invariants server-side
+  const enforced = enforceDealInvariants(parsed.deal);
+  return { valid: true, payload: parsed, deal: enforced };
+}
+
+/**
+ * Double-spend guard: tracks whether RELEASE_ESCROW has already been executed
+ * for a given canonical deal snapshot version or stateless token nonce.
+ */
+export function isEscrowAlreadyReleased(dealId: string, releaseKey: number | string): boolean {
+  return releasedEscrowKeys.has(`${dealId}::${releaseKey}`);
+}
+
+export function markEscrowReleased(dealId: string, releaseKey: number | string): void {
+  releasedEscrowKeys.add(`${dealId}::${releaseKey}`);
+}
+
+export function invalidateAuditRecordsCache(): void {
+  auditRecordsCache = null;
+  auditRecordsCacheMtimeMs = 0;
+}
 
 export function loadAuditRecords(): AuditReceipt[] {
-  if (auditRecordsCache !== null) {
-    return [...auditRecordsCache];
-  }
   try {
     if (!fs.existsSync(AUDIT_LOG_PATH)) {
       auditRecordsCache = [];
+      auditRecordsCacheMtimeMs = 0;
       return [];
+    }
+    const stat = fs.statSync(AUDIT_LOG_PATH);
+    if (auditRecordsCache !== null && stat.mtimeMs === auditRecordsCacheMtimeMs) {
+      return [...auditRecordsCache];
     }
     const raw = fs.readFileSync(AUDIT_LOG_PATH, "utf-8");
     const parsed = JSON.parse(raw);
     auditRecordsCache = Array.isArray(parsed) ? (parsed as AuditReceipt[]) : [];
+    auditRecordsCacheMtimeMs = stat.mtimeMs;
     return [...auditRecordsCache];
   } catch {
-    auditRecordsCache = [];
-    return [];
+    return auditRecordsCache ? [...auditRecordsCache] : [];
   }
 }
 
 export function saveAuditRecords(records: AuditReceipt[]): void {
   const bounded = records.slice(-100);
-  auditRecordsCache = bounded;
+  // Invalidate cache before writing so readers always observe the latest persisted state
+  invalidateAuditRecordsCache();
   try {
     const dir = path.dirname(AUDIT_LOG_PATH);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
     fs.writeFileSync(AUDIT_LOG_PATH, JSON.stringify(bounded, null, 2), "utf-8");
+    const stat = fs.statSync(AUDIT_LOG_PATH);
+    auditRecordsCache = bounded;
+    auditRecordsCacheMtimeMs = stat.mtimeMs;
   } catch {
-    // Non-fatal in read-only serverless filesystems; receipt is still cached and returned
+    // Non-fatal fallback: keep bounded records in memory if tmpdir write is restricted
+    auditRecordsCache = bounded;
   }
 }
 

@@ -2,11 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { NextRequest } from "next/server";
 import { ALL_PRESETS, getPresetById } from "./data/presets";
 import {
   enforceDealInvariants,
   evaluateEscrowEligibility,
+  redactPiiInDeal,
   redactPiiInText,
 } from "./rules/rto-engine";
 import {
@@ -16,6 +18,7 @@ import {
   sanitizeFilename,
   validateUploadedFile,
 } from "./sie/extractors";
+import { buildSieExtractUrl, SIE_MODELS, SIE_TIMEOUT_MS } from "./sie/client";
 import { matchVehicleWithSie, getTopDeterministicCandidates } from "./sie/matcher";
 import {
   analyzeDealCase,
@@ -24,13 +27,17 @@ import {
   THREAT_FALLBACK_REGEX,
 } from "./sie/pipeline";
 import {
+  AUDIT_LOG_PATH,
   computeAuditHmac,
   getCanonicalDealRecord,
+  issueDealStateToken,
   saveVerifiedDealState,
   verifyAuditHmac,
+  verifyDealStateToken,
 } from "./audit/store";
 import { POST as approvePost } from "../app/api/approve/route";
 import { POST as analyzePost } from "../app/api/analyze/route";
+import { POST as uploadPost } from "../app/api/upload/route";
 import { evaluateCustomCarDeal } from "./calculator/deal-calculator";
 import {
   ASTRYX_THEME_LIST,
@@ -38,6 +45,14 @@ import {
 } from "../design-system/astryx/themes";
 import { lookupRtoRegistration } from "./rto/lookup";
 import { GET as rtoLookupGet } from "../app/api/rto-lookup/route";
+import { buildThreeMandatoryChecks } from "./ui/plain-labels";
+import { POST as escrowOrderPost } from "../app/api/escrow/order/route";
+import { POST as escrowVerifyPost } from "../app/api/escrow/verify/route";
+import {
+  buildWhatsAppDispatchUrl,
+  computeRazorpaySignature,
+  verifyRazorpaySignature,
+} from "./escrow/razorpay";
 
 test("S-1 Critical: POST /api/approve rejects forged RELEASE_ESCROW for Case 4 (active loan, no Form 35 NOC)", async () => {
   const forgedBody = {
@@ -500,3 +515,421 @@ test("Quick RTO Lookup: resolves verified cars, active loans, Bharat series, unk
   const resBad = await rtoLookupGet(reqBad);
   assert.equal(resBad.status, 400);
 });
+
+test("CRITICAL-1: Vercel-safe tmpdir audit log & HMAC-SHA256 stateless dealStateToken verification", async () => {
+  // Audit log path must point inside os.tmpdir(), never process.cwd()/data
+  assert.ok(
+    AUDIT_LOG_PATH.startsWith(os.tmpdir()),
+    `Expected AUDIT_LOG_PATH (${AUDIT_LOG_PATH}) to reside inside os.tmpdir()`
+  );
+
+  // /api/analyze issues a verifiable HMAC-signed dealStateToken
+  const analyzeReq = new NextRequest("http://localhost:3000/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ caseId: "case-1" }),
+  });
+  const analyzeRes = await analyzePost(analyzeReq);
+  const analyzeData = await analyzeRes.json();
+  assert.equal(analyzeRes.status, 200);
+  assert.equal(typeof analyzeData.dealStateToken, "string");
+
+  const validCheck = verifyDealStateToken(analyzeData.dealStateToken, "GC-2026-MH12-8841", "case-1");
+  assert.equal(validCheck.valid, true);
+
+  // Tampering with token payload or signature must be rejected
+  const tamperedToken = `${analyzeData.dealStateToken.slice(0, -2)}00`;
+  const tamperedCheck = verifyDealStateToken(tamperedToken, "GC-2026-MH12-8841", "case-1");
+  assert.equal(tamperedCheck.valid, false);
+
+  const forgedApproveReq = new NextRequest("http://localhost:3000/api/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dealId: "GC-2026-MH12-8841",
+      caseId: "case-1",
+      action: "RELEASE_ESCROW",
+      dealStateToken: tamperedToken,
+    }),
+  });
+  const forgedApproveRes = await approvePost(forgedApproveReq);
+  assert.equal(forgedApproveRes.status, 400);
+
+  // Valid stateless token approves once and blocks replay with 409
+  const okApproveReq = new NextRequest("http://localhost:3000/api/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dealId: "GC-2026-MH12-8841",
+      caseId: "case-1",
+      action: "RELEASE_ESCROW",
+      expectedNetPayableInr: 435000,
+      dealStateToken: analyzeData.dealStateToken,
+    }),
+  });
+  const okApproveRes = await approvePost(okApproveReq);
+  assert.equal(okApproveRes.status, 200);
+
+  const replayReq = new NextRequest("http://localhost:3000/api/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dealId: "GC-2026-MH12-8841",
+      caseId: "case-1",
+      action: "RELEASE_ESCROW",
+      expectedNetPayableInr: 435000,
+      dealStateToken: analyzeData.dealStateToken,
+    }),
+  });
+  const replayRes = await approvePost(replayReq);
+  assert.equal(replayRes.status, 409);
+
+  // Case 4 locked token still rejected by /api/approve
+  const case4Token = issueDealStateToken("case-4", getPresetById("case-4")!.expectedResult);
+  const lockedReq = new NextRequest("http://localhost:3000/api/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dealId: "GC-2026-MH02-9012",
+      caseId: "case-4",
+      action: "RELEASE_ESCROW",
+      dealStateToken: case4Token,
+    }),
+  });
+  const lockedRes = await approvePost(lockedReq);
+  assert.equal(lockedRes.status, 400);
+});
+
+test("HIGH-1: rejects negated Form 35 cues, mixed unpaid challans, and raw .txt NOC bypass; verified Sample NOC unlocks Case 4", async () => {
+  // Negated Form 35 statements must NOT pass
+  for (const negatedText of [
+    "FORM 35 TERMINATION OF HYPOTHECATION - Loan is NOT CLOSED for MH02EX9012",
+    "FORM 35 NOC REJECTED - Loan NOT SETTLED for MH02EX9012",
+    "FORM 35 TERMINATION OF HYPOTHECATION - Settlement PENDING / UNPAID for MH02EX9012",
+    "FORM 35 NO OBJECTION CERTIFICATE DENIED for MH02EX9012",
+  ]) {
+    const parsed = parseDocumentSignals(negatedText);
+    assert.equal(parsed.isForm35NocClosed, false, `Should reject negated NOC: ${negatedText}`);
+  }
+
+  // Zero-challan cue combined with an unpaid fine must NOT pass
+  const mixedChallan = parseDocumentSignals(
+    "Challan #1 Amount Due = 0. Unpaid Challan #2: ₹2,000 Pending."
+  );
+  assert.equal(mixedChallan.mentionsZeroChallans, false);
+
+  // Raw .txt (whatsapp_text) artifact must NOT unlock Case 4's RTO_NOC_MANDATORY
+  const case4 = getPresetById("case-4")!;
+  const forgedTxtResult = await analyzeDealCase(case4, undefined, [
+    {
+      id: "forged-txt",
+      format: "whatsapp_text",
+      language: "en-IN",
+      sender: "seller",
+      label: "Uploaded Deal Message",
+      rawContent:
+        "FORM 35 TERMINATION OF HYPOTHECATION ICICI BANK LTD CLOSED MH02EX9012 CHASSIS 01244",
+      sieModelUsed: SIE_MODELS.STRUCTURED_JSON,
+    },
+  ]);
+  assert.equal(forgedTxtResult.extracted_records.hypothecation.form_35_noc_verified, false);
+  assert.equal(forgedTxtResult.escrow_calculation.payout_unlocked, false);
+
+  // Verified demoSample="form35_noc_pdf" through POST /api/upload unlocks Case 4 and issues stateless token
+  const fd = new FormData();
+  fd.append("caseId", "case-4");
+  fd.append("demoSample", "form35_noc_pdf");
+  const sampleReq = new NextRequest("http://localhost:3000/api/upload", {
+    method: "POST",
+    body: fd,
+  });
+  const sampleRes = await uploadPost(sampleReq);
+  const sampleData = await sampleRes.json();
+  assert.equal(sampleRes.status, 200);
+  assert.equal(sampleData.ok, true);
+  assert.equal(sampleData.artifact.format, "pdf_doc");
+  assert.equal(sampleData.result.extracted_records.hypothecation.form_35_noc_verified, true);
+  assert.equal(sampleData.result.escrow_calculation.payout_unlocked, true);
+  assert.equal(typeof sampleData.dealStateToken, "string");
+
+  // Restore clean Case 4 seeded state
+  saveVerifiedDealState("case-4", case4.expectedResult);
+});
+
+test("HIGH-2: uploaded document for a different vehicle registration locks payout and lowers confidence below 0.75", async () => {
+  const case1 = getPresetById("case-1")!;
+  const mismatch = await analyzeDealCase(case1, undefined, [
+    {
+      id: "wrong-car-1",
+      format: "pdf_doc",
+      language: "en-IN",
+      sender: "seller",
+      label: "Uploaded RTO PDF",
+      rawContent: "RC SUMMARY | REG NO: DL01CA8821 | CHASSIS: MA3EJKD1S00994821",
+      sieModelUsed: SIE_MODELS.PDF_OCR,
+    },
+  ]);
+
+  assert.equal(mismatch.vehicle_match.chassis_cross_doc_match, false);
+  assert.ok(mismatch.vehicle_match.match_confidence < 0.75);
+  assert.equal(mismatch.escrow_calculation.payout_unlocked, false);
+  assert.equal(mismatch.status, "HOLD_RULE_VIOLATION");
+  const chassisRule = mismatch.rule_evaluations.find((r) => r.rule_id === "CHASSIS_CROSS_MATCH");
+  assert.equal(chassisRule?.passed, false);
+});
+
+test("HIGH-3: Neutral dark theme uses pure pitch-black #000000 palette with zero blue/slate tint", () => {
+  const neutralDark = resolveThemeTokens("neutral", "dark");
+  assert.equal(neutralDark["--ax-canvas"], "#000000");
+  assert.equal(neutralDark["--ax-surface"], "#0A0A0A");
+  assert.equal(neutralDark["--ax-surface-subtle"], "#111111");
+  assert.equal(neutralDark["--ax-surface-hover"], "#1A1A1A");
+  assert.equal(neutralDark["--ax-border"], "#222222");
+  assert.equal(neutralDark["--ax-border-strong"], "#333333");
+});
+
+test("HIGH-4 & LOW-1: SIE extract URL never encodes slashes as %2F, timeout is 6000ms, and verified slugs/AGENTS.md exist", () => {
+  const glmUrl = buildSieExtractUrl(SIE_MODELS.PHOTO_OCR, "https://api.superlinked.com/v1");
+  const pdfUrl = buildSieExtractUrl(SIE_MODELS.PDF_OCR, "https://api.superlinked.com/v1");
+  assert.equal(glmUrl, "https://api.superlinked.com/v1/extract/zai-org/GLM-OCR");
+  assert.equal(pdfUrl, "https://api.superlinked.com/v1/extract/lightonai/LightOnOCR-2-1B");
+  assert.ok(!glmUrl.includes("%2F"));
+  assert.ok(!pdfUrl.includes("%2F"));
+  assert.equal(SIE_TIMEOUT_MS, 6000);
+  assert.equal(SIE_MODELS.TRANSLATE, "Qwen/Qwen3.8-27B-FP8");
+  assert.ok(fs.existsSync(path.resolve(process.cwd(), "AGENTS.md")));
+});
+
+test("MEDIUM-1: spaced single-letter evasion, dhokhebaazi, case karunga, and Marathi Devanagari threats are blocked", () => {
+  for (const unsafeText of [
+    "Seller is f r a u d",
+    "I will call p o l i c e today",
+    "Main case karunga tere upar",
+    "Yeh pura dhokhebaazi kar raha hai",
+    "त्याने मला फसवले आहे",
+    "हा मोठा फसवणूक करणारा चोर आहे",
+    "मी मारहाण करेन",
+  ]) {
+    assert.equal(
+      containsUnsafeDraft(unsafeText),
+      true,
+      `Expected unsafe draft to be blocked: ${unsafeText}`
+    );
+  }
+});
+
+test("MEDIUM-2: Case 3 interactive clarification resolves 50-50 split to ₹3,98,250 and unlocks stateless approval", async () => {
+  const req = new NextRequest("http://localhost:3000/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      caseId: "case-3",
+      clarificationReply: {
+        confirmThirdPartySender: true,
+        challanSplit: "50_50",
+      },
+    }),
+  });
+  const res = await analyzePost(req);
+  const data = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(data.ok, true);
+  assert.equal(data.result.status, "READY_FOR_APPROVAL");
+  assert.equal(data.result.escrow_calculation.gross_balance_inr, 400000);
+  assert.equal(data.result.escrow_calculation.deductions_inr, 1750);
+  assert.equal(data.result.escrow_calculation.net_payable_on_clearance_inr, 398250);
+  assert.equal(data.result.escrow_calculation.payout_unlocked, true);
+
+  // Stateless approval succeeds using issued dealStateToken
+  const approveReq = new NextRequest("http://localhost:3000/api/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dealId: data.result.deal_id,
+      caseId: "case-3",
+      action: "RELEASE_ESCROW",
+      expectedNetPayableInr: 398250,
+      dealStateToken: data.dealStateToken,
+    }),
+  });
+  const approveRes = await approvePost(approveReq);
+  assert.equal(approveRes.status, 200);
+
+  // Restore clean seeded Case 3 state
+  saveVerifiedDealState("case-3", getPresetById("case-3")!.expectedResult);
+});
+
+test("MEDIUM-3: redactPiiInDeal scrubs blocked_original_draft and spaced +91 98765 43210 phone numbers", () => {
+  const phoneTest = redactPiiInText("Call me on +91 98765 43210 about UTR 633489102944");
+  assert.ok(!phoneTest.redactedText.includes("98765 43210"));
+  assert.ok(phoneTest.redactedText.includes("+91-98XXXXXX10"));
+  assert.ok(phoneTest.redactedText.includes("633489102944"));
+
+  const case5 = structuredClone(getPresetById("case-5")!.expectedResult);
+  case5.outgoing_message.blocked_original_draft =
+    "Seller is fraud! My Aadhaar 4829 1029 4910 PAN ABCDE1234F phone +91 98765 43210!";
+  const redacted = redactPiiInDeal(case5);
+  assert.ok(!redacted.outgoing_message.blocked_original_draft?.includes("4829 1029 4910"));
+  assert.ok(!redacted.outgoing_message.blocked_original_draft?.includes("ABCDE1234F"));
+  assert.ok(!redacted.outgoing_message.blocked_original_draft?.includes("98765 43210"));
+});
+
+test("MEDIUM-4: buildThreeMandatoryChecks localizes check explanations in EN, HI, and MR", () => {
+  const case4 = getPresetById("case-4")!.expectedResult;
+  const hiChecks = buildThreeMandatoryChecks(case4, "hi");
+  const mrChecks = buildThreeMandatoryChecks(case4, "mr");
+
+  assert.match(hiChecks[1].explanation, /लोन/);
+  assert.match(mrChecks[1].explanation, /कर्ज/);
+});
+
+test("Razorpay Test Escrow: POST /api/escrow/order validates INR bounds and falls back cleanly to mockMode when keys are absent", async () => {
+  const prevKeyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  delete process.env.RAZORPAY_KEY_SECRET;
+
+  try {
+    for (const invalidAmount of [0, 50, 99.99, 50_000_001, -500, "435000"]) {
+      const badReq = new NextRequest("http://localhost:3000/api/escrow/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dealId: "GC-2026-MH12-8841",
+          caseId: "case-1",
+          amountInr: invalidAmount,
+        }),
+      });
+      const badRes = await escrowOrderPost(badReq);
+      assert.equal(badRes.status, 400, `Expected 400 for amountInr=${String(invalidAmount)}`);
+    }
+
+    const okReq = new NextRequest("http://localhost:3000/api/escrow/order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dealId: "GC-2026-MH12-8841",
+        caseId: "case-1",
+        amountInr: 435000,
+      }),
+    });
+    const okRes = await escrowOrderPost(okReq);
+    const okData = await okRes.json();
+
+    assert.equal(okRes.status, 200);
+    assert.equal(okData.mockMode, true);
+    assert.match(okData.orderId, /^order_demo_\d+$/);
+    assert.equal(okData.amountPaise, 43500000);
+    assert.equal(okData.currency, "INR");
+    assert.equal("keySecret" in okData, false);
+  } finally {
+    if (prevKeyId !== undefined) process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = prevKeyId;
+    else delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    if (prevKeySecret !== undefined) process.env.RAZORPAY_KEY_SECRET = prevKeySecret;
+    else delete process.env.RAZORPAY_KEY_SECRET;
+  }
+});
+
+test("Razorpay Test Escrow: POST /api/escrow/verify enforces timing-safe HMAC-SHA256 and blocks mockMode spoofing when live keys are set", async () => {
+  const prevKeyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  delete process.env.RAZORPAY_KEY_SECRET;
+
+  try {
+    // 1. Mock mode works when server keys are unset and orderId starts with order_demo_
+    const mockOkReq = new NextRequest("http://localhost:3000/api/escrow/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dealId: "GC-2026-MH12-8841",
+        razorpay_order_id: "order_demo_1735689600000",
+        razorpay_payment_id: "pay_demo_1735689600001",
+        mockMode: true,
+      }),
+    });
+    const mockOkRes = await escrowVerifyPost(mockOkReq);
+    const mockOkData = await mockOkRes.json();
+    assert.equal(mockOkRes.status, 200);
+    assert.equal(mockOkData.verified, true);
+    assert.equal(mockOkData.escrowStatus, "FUNDED_IN_ESCROW");
+    assert.equal(mockOkData.orderId, "order_demo_1735689600000");
+
+    // 2. Live mode HMAC-SHA256 verification
+    const testSecret = "rzp_test_secret_unit_check_only";
+    process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_unit123";
+    process.env.RAZORPAY_KEY_SECRET = testSecret;
+
+    const orderId = "order_LiveTest999";
+    const paymentId = "pay_LiveTest888";
+    const validSig = computeRazorpaySignature(orderId, paymentId, testSecret);
+    assert.equal(verifyRazorpaySignature(orderId, paymentId, validSig, testSecret), true);
+    assert.equal(
+      verifyRazorpaySignature(orderId, paymentId, "0".repeat(64), testSecret),
+      false
+    );
+
+    const liveOkReq = new NextRequest("http://localhost:3000/api/escrow/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dealId: "GC-2026-MH12-8841",
+        razorpay_order_id: orderId,
+        razorpay_payment_id: paymentId,
+        razorpay_signature: validSig,
+        mockMode: false,
+      }),
+    });
+    const liveOkRes = await escrowVerifyPost(liveOkReq);
+    const liveOkData = await liveOkRes.json();
+    assert.equal(liveOkRes.status, 200);
+    assert.equal(liveOkData.verified, true);
+    assert.equal(liveOkData.escrowStatus, "FUNDED_IN_ESCROW");
+    assert.equal(liveOkData.paymentId, paymentId);
+
+    // 3. Tampered signature must fail with 400
+    const badSigReq = new NextRequest("http://localhost:3000/api/escrow/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dealId: "GC-2026-MH12-8841",
+        razorpay_order_id: orderId,
+        razorpay_payment_id: paymentId,
+        razorpay_signature: "f".repeat(64),
+        mockMode: false,
+      }),
+    });
+    const badSigRes = await escrowVerifyPost(badSigReq);
+    assert.equal(badSigRes.status, 400);
+
+    // 4. Anti-spoof: sending mockMode: true when live Razorpay keys are configured must be rejected with 400
+    const spoofMockReq = new NextRequest("http://localhost:3000/api/escrow/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dealId: "GC-2026-MH12-8841",
+        razorpay_order_id: "order_demo_1735689600000",
+        razorpay_payment_id: "pay_demo_spoof",
+        mockMode: true,
+      }),
+    });
+    const spoofMockRes = await escrowVerifyPost(spoofMockReq);
+    assert.equal(spoofMockRes.status, 400);
+  } finally {
+    if (prevKeyId !== undefined) process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = prevKeyId;
+    else delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    if (prevKeySecret !== undefined) process.env.RAZORPAY_KEY_SECRET = prevKeySecret;
+    else delete process.env.RAZORPAY_KEY_SECRET;
+  }
+});
+
+test("WhatsApp Dispatch: buildWhatsAppDispatchUrl encodes EN/HI/MR message text safely for wa.me", () => {
+  const url = buildWhatsAppDispatchUrl("Namaste! ₹4,35,000 ready for MH12AB4589 & Form 35.");
+  assert.ok(url.startsWith("https://wa.me/?text="));
+  assert.equal(
+    decodeURIComponent(url.replace("https://wa.me/?text=", "")),
+    "Namaste! ₹4,35,000 ready for MH12AB4589 & Form 35."
+  );
+});
+

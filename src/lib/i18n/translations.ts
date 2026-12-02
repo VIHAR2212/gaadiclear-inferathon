@@ -132,6 +132,43 @@ export interface UiDictionary {
     stateLabel: string;
     seriesLabel: string;
   };
+  clarification: {
+    heading: string;
+    subtitle: string;
+    confirmSenderLabel: string;
+    challanSplitLabel: string;
+    split5050: string;
+    split100Seller: string;
+    split0Buyer: string;
+    cutSuffix: string;
+    confirmBtn: string;
+    confirmingBtn: string;
+  };
+  errors: {
+    analyzeFailed: string;
+    analyzeNetwork: string;
+    uploadInvalid: string;
+    uploadSuccessPrefix: string;
+    uploadSuccessSuffix: string;
+    uploadNetwork: string;
+    approvalBlocked: string;
+    approvalNetwork: string;
+    lockedFallback: string;
+  };
+  approvalReceipts: {
+    whatsappSaved: string;
+    payoutSaved: string;
+    savedProofPrefix: string;
+  };
+  sendOnWhatsapp: string;
+  escrowFunding: {
+    buttonLabel: string;
+    loadingLabel: string;
+    hintText: string;
+    fundedBadgePrefix: string;
+    orderFailed: string;
+    verifyFailed: string;
+  };
 }
 
 export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
@@ -298,6 +335,43 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       stateLabel: "State",
       seriesLabel: "Plate Type",
     },
+    clarification: {
+      heading: "Confirm Unclear Details",
+      subtitle: "Confirm the third-party UPI advance and choose how to split the traffic fine.",
+      confirmSenderLabel: "Yes, I confirm the ₹10,000 UPI advance from {sender} is on my behalf.",
+      challanSplitLabel: "How should the {amount} traffic fine be split?",
+      split5050: "50-50 Split",
+      split100Seller: "100% Seller",
+      split0Buyer: "0% Buyer Pays",
+      cutSuffix: "cut",
+      confirmBtn: "Confirm & Recalculate",
+      confirmingBtn: "Updating...",
+    },
+    errors: {
+      analyzeFailed: "Could not check this deal right now.",
+      analyzeNetwork: "Network error while checking documents. Please try again.",
+      uploadInvalid: "Could not read that file. Try a JPG, PNG, PDF, or audio clip.",
+      uploadSuccessPrefix: "Added",
+      uploadSuccessSuffix: "and re-checked all RTO rules.",
+      uploadNetwork: "Upload failed due to a network error. Please try again.",
+      approvalBlocked: "Approval was blocked by server safety rules.",
+      approvalNetwork: "Could not complete approval right now. Please try again.",
+      lockedFallback: "Locked: Complete all 3 checks before paying the seller.",
+    },
+    approvalReceipts: {
+      whatsappSaved: "WhatsApp reply saved",
+      payoutSaved: "Payment approved",
+      savedProofPrefix: "Saved · Proof #",
+    },
+    sendOnWhatsapp: "Send on WhatsApp",
+    escrowFunding: {
+      buttonLabel: "Lock Buyer Funds in Escrow (Test UPI)",
+      loadingLabel: "Locking Funds...",
+      hintText: "Optional test UPI step (use success@razorpay)",
+      fundedBadgePrefix: "Buyer Funds Locked in Escrow · Payment ID #",
+      orderFailed: "Could not start Test UPI escrow funding right now.",
+      verifyFailed: "Could not verify escrow funding payment.",
+    },
   },
 
   hi: {
@@ -463,6 +537,43 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       stateLabel: "राज्य",
       seriesLabel: "नंबर प्रकार",
     },
+    clarification: {
+      heading: "अस्पष्ट विवरण की पुष्टि करें",
+      subtitle: "तीसरे व्यक्ति से आए UPI एडवांस और ट्रैफिक चालान के हिस्से की पुष्टि करें।",
+      confirmSenderLabel: "हाँ, मैं पुष्टि करता हूँ कि {sender} से आया ₹10,000 का UPI मेरा टोकन है।",
+      challanSplitLabel: "{amount} का ट्रैफिक चालान कैसे बाँटें?",
+      split5050: "50-50 आधा-आधा",
+      split100Seller: "100% विक्रेता",
+      split0Buyer: "0% खरीदार भरेगा",
+      cutSuffix: "कटौती",
+      confirmBtn: "पुष्टि करें और हिसाब अपडेट करें",
+      confirmingBtn: "अपडेट हो रहा है...",
+    },
+    errors: {
+      analyzeFailed: "अभी इस डील की जांच नहीं हो सकी।",
+      analyzeNetwork: "कागज़ जांचते समय नेटवर्क समस्या आई। कृपया फिर से कोशिश करें।",
+      uploadInvalid: "यह फ़ाइल नहीं पढ़ी जा सकी। JPG, PNG, PDF या ऑडियो फ़ाइल चुनें।",
+      uploadSuccessPrefix: "जोड़ा गया:",
+      uploadSuccessSuffix: "और सभी RTO नियम फिर से जांचे गए।",
+      uploadNetwork: "नेटवर्क समस्या से अपलोड नहीं हो सका। कृपया फिर से कोशिश करें।",
+      approvalBlocked: "सुरक्षा नियमों के कारण मंजूरी रोकी गई है।",
+      approvalNetwork: "अभी मंजूरी पूरी नहीं हो सकी। कृपया फिर से कोशिश करें।",
+      lockedFallback: "लॉक: पैसे देने से पहले सभी 3 जांच पूरी होना ज़रूरी है।",
+    },
+    approvalReceipts: {
+      whatsappSaved: "व्हाट्सऐप जवाब सेव हुआ",
+      payoutSaved: "पेमेंट मंजूर हुआ",
+      savedProofPrefix: "सेव हुआ · प्रूफ #",
+    },
+    sendOnWhatsapp: "WhatsApp पर भेजें",
+    escrowFunding: {
+      buttonLabel: "एस्क्रो में पैसे लॉक करें (टेस्ट UPI)",
+      loadingLabel: "पैसे लॉक हो रहे हैं...",
+      hintText: "वैकल्पिक टेस्ट UPI चरण (success@razorpay)",
+      fundedBadgePrefix: "एस्क्रो में पैसे लॉक हो गए · पेमेंट ID #",
+      orderFailed: "अभी टेस्ट UPI एस्क्रो शुरू नहीं हो सका।",
+      verifyFailed: "एस्क्रो पेमेंट की पुष्टि नहीं हो सकी।",
+    },
   },
 
   mr: {
@@ -627,6 +738,43 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       rtoOfficeLabel: "RTO ऑफिस",
       stateLabel: "राज्य",
       seriesLabel: "प्लेट प्रकार",
+    },
+    clarification: {
+      heading: "अस्पष्ट तपशील निश्चित करा",
+      subtitle: "अनोळखी खात्यातून आलेले UPI टोकन आणि ट्रॅफिक चलनाची वाटणी निश्चित करा.",
+      confirmSenderLabel: "होय, {sender} कडून आलेले ₹10,000 चे UPI टोकन माझ्या बाजूनेच आहे.",
+      challanSplitLabel: "{amount} चे ट्रॅफिक चलन कसे वाटायचे?",
+      split5050: "50-50 निम्मे-निम्मे",
+      split100Seller: "100% विक्रेता",
+      split0Buyer: "0% खरेदीदार भरेल",
+      cutSuffix: "वजा",
+      confirmBtn: "निश्चित करा व हिशोब अद्ययावत करा",
+      confirmingBtn: "अद्ययावत करत आहे...",
+    },
+    errors: {
+      analyzeFailed: "सध्या या डीलची तपासणी करता आली नाही.",
+      analyzeNetwork: "कागदपत्रे तपासताना नेटवर्क त्रुटी आली. कृपया पुन्हा प्रयत्न करा.",
+      uploadInvalid: "ही फाइल वाचता आली नाही. JPG, PNG, PDF किंवा ऑडिओ फाइल निवडा.",
+      uploadSuccessPrefix: "जोडले:",
+      uploadSuccessSuffix: "आणि सर्व RTO नियम पुन्हा तपासले.",
+      uploadNetwork: "नेटवर्क त्रुटीमुळे अपलोड अयशस्वी झाले. कृपया पुन्हा प्रयत्न करा.",
+      approvalBlocked: "सुरक्षा नियमांमुळे मंजुरी थांबवली आहे.",
+      approvalNetwork: "सध्या मंजुरी पूर्ण करता आली नाही. कृपया पुन्हा प्रयत्न करा.",
+      lockedFallback: "लॉक: पैसे देण्याआधी सर्व 3 तपासण्या पूर्ण होणे आवश्यक आहे.",
+    },
+    approvalReceipts: {
+      whatsappSaved: "व्हॉट्सॲप उत्तर सेव्ह झाले",
+      payoutSaved: "पेमेंट मंजूर झाले",
+      savedProofPrefix: "सेव्ह झाले · पुरावा #",
+    },
+    sendOnWhatsapp: "WhatsApp वर पाठवा",
+    escrowFunding: {
+      buttonLabel: "एस्क्रोमध्ये पैसे लॉक करा (टेस्ट UPI)",
+      loadingLabel: "पैसे लॉक होत आहेत...",
+      hintText: "ऐच्छिक टेस्ट UPI टप्पा (success@razorpay)",
+      fundedBadgePrefix: "एस्क्रोमध्ये पैसे लॉक झाले · पेमेंट ID #",
+      orderFailed: "सध्या टेस्ट UPI एस्क्रो सुरू करता आले नाही.",
+      verifyFailed: "एस्क्रो पेमेंट पडताळता आले नाही.",
     },
   },
 };

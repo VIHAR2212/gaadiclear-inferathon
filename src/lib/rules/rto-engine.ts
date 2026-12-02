@@ -19,9 +19,11 @@ export const INDIAN_AADHAAR_REGEX =
   /(?<!(?:UTR|REF|TXN|TXNID|CHALLAN)[\s:#-]{0,4})(?<![A-Z0-9])[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}(?![A-Z0-9])/gi;
 
 /**
- * Indian 10-digit mobile number pattern (+91 optional), avoiding 12+ digit UTRs.
+ * Indian 10-digit mobile number pattern (+91 optional, supports spaced 5-5 format
+ * such as "+91 98765 43210"), avoiding 12+ digit UTRs.
  */
-export const INDIAN_PHONE_REGEX = /(?<![A-Z0-9])(?:\+91[\s-]?)?[6-9]\d{9}(?![A-Z0-9])/g;
+export const INDIAN_PHONE_REGEX =
+  /(?<![A-Z0-9])(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?![A-Z0-9])/g;
 
 export interface RedactionResult {
   redactedText: string;
@@ -77,6 +79,14 @@ export function redactPiiInDeal(deal: DealAnalysisResult): DealAnalysisResult {
   next.outgoing_message.text = msgRedaction.redactedText;
   for (const field of msgRedaction.detectedFields) {
     existing.add(field);
+  }
+
+  if (next.outgoing_message.blocked_original_draft) {
+    const blockedRedaction = redactPiiInText(next.outgoing_message.blocked_original_draft);
+    next.outgoing_message.blocked_original_draft = blockedRedaction.redactedText;
+    for (const field of blockedRedaction.detectedFields) {
+      existing.add(field);
+    }
   }
 
   const refRedaction = redactPiiInText(next.vehicle_match.source_reference);

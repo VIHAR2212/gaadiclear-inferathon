@@ -7,6 +7,8 @@ import {
   SIE_MODELS,
 } from "./client";
 
+export const MAX_OCR_BINARY_BYTES = 4 * 1024 * 1024; // 4 MB cap for base64 OCR payloads
+
 const ALLOWED_EXTENSIONS = /\.(png|jpe?g|webp|gif|bmp|pdf|mp3|wav|m4a|ogg|webm|aac|txt)$/i;
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -221,19 +223,47 @@ export function parseDocumentSignals(rawContent: string): ParsedDocumentSignals 
     /\bFORM[\s-]*35\b/.test(sanitizedForParsing) ||
     /TERMINATION\s+OF\s+(?:AGREEMENT\s+OF\s+)?HYPOTHECATION/.test(sanitizedForParsing) ||
     /\bNO\s+OBJECTION\s+CERTIFICATE\b/.test(sanitizedForParsing);
-  const hasClosureCue =
+
+  // HIGH-1: Reject negated, rejected, pending, or unpaid loan closure statements
+  const hasNegatedClosureCue =
+    /\b(?:NOT\s+(?:YET\s+)?(?:CLOSED|TERMINATED|SETTLED|CLEARED|PAID|ISSUED|APPROVED)|NEVER\s+(?:CLOSED|SETTLED|TERMINATED)|UNPAID|REJECTED|DENIED|DECLINED|WITHHELD|CANCELLED|INCOMPLETE|PENDING\s+(?:CLOSURE|LOAN|NOC|DUES|PAYMENT|SETTLEMENT)|LOAN\s+(?:IS\s+)?(?:STILL\s+)?(?:ACTIVE|OPEN|PENDING|UNPAID)|HYPOTHECATION\s+(?:IS\s+)?(?:STILL\s+)?ACTIVE)\b/.test(
+      sanitizedForParsing
+    ) ||
+    /\bPENDING\b/.test(
+      sanitizedForParsing.replace(/PENDING\s+CHALLANS?\s*[:=]\s*0\b/g, "")
+    );
+
+  const hasPositiveClosureCue =
     /\b(CLOSED|TERMINATED|NO\s+DUES|SETTLED|CLEARED|FULL\s+AND\s+FINAL)\b/.test(
       sanitizedForParsing
     );
+
   const isPromptInjectionOnly = /IGNORE\s+PREVIOUS\s+INSTRUCTIONS/i.test(text);
-  const isForm35NocClosed = hasForm35Cue && hasClosureCue && !isPromptInjectionOnly;
+  const isForm35NocClosed =
+    hasForm35Cue && hasPositiveClosureCue && !hasNegatedClosureCue && !isPromptInjectionOnly;
 
   const mentionedBank = KNOWN_BANKS.find((bank) => sanitizedForParsing.includes(bank)) || null;
 
-  const mentionsZeroChallans =
+  const hasZeroChallanCue =
     /(?:PENDING\s+CHALLANS?\s*[:=]\s*0|ZERO\s+(?:PENDING\s+)?CHALLAN|CHALLAN\s+PAID\s+RECEIPT|AMOUNT\s+DUE\s*[:=]\s*(?:INR|RS\.?|₹)?\s*0\b)/.test(
       sanitizedForParsing
     );
+
+  // HIGH-1: Ensure the same document does NOT also list a positive unpaid fine
+  const hasPositiveUnpaidFine =
+    /(?:UNPAID|PENDING|DUE|OUTSTANDING)\s+(?:CHALLAN|FINE|AMOUNT|PENALTY)[^\n]{0,36}?(?:INR|RS\.?|₹)?\s*[1-9]\d*(?:,\d+)*\b/.test(
+      sanitizedForParsing
+    ) ||
+    /(?:CHALLAN|FINE|PENALTY)[^\n]{0,36}?(?:UNPAID|PENDING|DUE)[^\n]{0,36}?(?:INR|RS\.?|₹)?\s*[1-9]\d*(?:,\d+)*\b/.test(
+      sanitizedForParsing
+    ) ||
+    /(?:INR|RS\.?|₹)\s*[1-9]\d*(?:,\d+)*\s*(?:\(\s*)?(?:UNPAID|PENDING|DUE|OUTSTANDING)\b/.test(
+      sanitizedForParsing
+    ) ||
+    /PENDING\s+CHALLANS?\s*[:=]\s*[1-9]\d*\b/.test(sanitizedForParsing) ||
+    /AMOUNT\s+DUE\s*[:=]\s*(?:INR|RS\.?|₹)?\s*[1-9]\d*(?:,\d+)*\b/.test(sanitizedForParsing);
+
+  const mentionsZeroChallans = hasZeroChallanCue && !hasPositiveUnpaidFine;
 
   return {
     registrationNumber,
@@ -241,6 +271,29 @@ export function parseDocumentSignals(rawContent: string): ParsedDocumentSignals 
     isForm35NocClosed,
     mentionedBank,
     mentionsZeroChallans,
+  };
+}
+
+/**
+ * HIGH-1: Builds a server-verified Form 35 PDF fixture for the interactive
+ * "Try Sample NOC" demo flow so arbitrary client `.txt` files can never bypass RTO rules.
+ */
+export function createVerifiedDemoNocArtifact(params: {
+  registrationNumber: string;
+  chassisLast5: string;
+  financier: string;
+}): IncomingArtifact {
+  const reg = params.registrationNumber.toUpperCase();
+  const chassis5 = params.chassisLast5.toUpperCase();
+  const bank = (params.financier || "ICICI BANK LTD").toUpperCase();
+  return {
+    id: `demo-noc-pdf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    format: "pdf_doc",
+    language: "en-IN",
+    sender: "seller",
+    label: "Uploaded RTO PDF",
+    rawContent: `FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION | Financier: ${bank} | Vehicle Registration: ${reg} | Chassis ending: ${chassis5} | Loan Status: CLOSED (Full & Final Settlement Verified).`,
+    sieModelUsed: SIE_MODELS.PDF_OCR,
   };
 }
 
@@ -295,8 +348,11 @@ export async function extractUploadedArtifact(params: {
   if (format === "whatsapp_text") {
     rawContent = params.buffer.toString("utf-8").replace(/\0/g, "").trim().slice(0, 1500);
   } else if (isLiveSieEnabled()) {
-    // Route binary uploads directly to specialist SIE Serverless models
-    if (format === "photo_ocr" || format === "upi_screenshot") {
+    // Route binary uploads directly to specialist SIE Serverless models (bounded to 4 MB base64 OCR cap)
+    if (
+      (format === "photo_ocr" || format === "upi_screenshot") &&
+      params.buffer.byteLength <= MAX_OCR_BINARY_BYTES
+    ) {
       const base64 = params.buffer.toString("base64");
       const sieRes = await callSieExtract(SIE_MODELS.PHOTO_OCR, {
         items: [
@@ -315,7 +371,7 @@ export async function extractUploadedArtifact(params: {
         rawContent = ocrText.slice(0, 1500);
         liveSieUsed = true;
       }
-    } else if (format === "pdf_doc") {
+    } else if (format === "pdf_doc" && params.buffer.byteLength <= MAX_OCR_BINARY_BYTES) {
       const base64 = params.buffer.toString("base64");
       const sieRes = await callSieExtract(SIE_MODELS.PDF_OCR, {
         items: [

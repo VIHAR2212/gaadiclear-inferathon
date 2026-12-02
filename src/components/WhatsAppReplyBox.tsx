@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, Copy, Volume2, VolumeX } from "lucide-react";
+import { Check, Copy, ExternalLink, Volume2, VolumeX } from "lucide-react";
 import { DealAnalysisResult } from "@/types/deal";
 import { getPlainLanguageLabel } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { AstryxButton } from "@/design-system/astryx/primitives";
+import { buildWhatsAppDispatchUrl } from "@/lib/escrow/razorpay";
 
 interface WhatsAppReplyBoxProps {
   analysis: DealAnalysisResult;
@@ -19,6 +20,8 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
   const dict = getDictionary(language);
   const { outgoing_message } = analysis;
   const languageLabel = getPlainLanguageLabel(outgoing_message.language);
+  const canDispatchOnWhatsApp = outgoing_message.guardrail_passed === true;
+  const whatsappUrl = buildWhatsAppDispatchUrl(outgoing_message.text);
 
   const [copied, setCopied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -94,7 +97,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <AstryxButton
             variant="ghost"
             onClick={handleToggleSpeak}
@@ -132,6 +135,28 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
               </>
             )}
           </AstryxButton>
+
+          {canDispatchOnWhatsApp ? (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--ax-positive)] text-white hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
+            >
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{dict.sendOnWhatsapp}</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--ax-surface-subtle)] text-[var(--ax-text-muted)] border border-[var(--ax-border)] opacity-55 cursor-not-allowed"
+            >
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{dict.sendOnWhatsapp}</span>
+            </button>
+          )}
         </div>
       </div>
 

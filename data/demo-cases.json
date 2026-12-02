@@ -48,7 +48,7 @@
         "sender": "seller",
         "label": "Seller WhatsApp Confirmation",
         "rawContent": "Sagla paper clear aahe, ₹4,85,000 madhe final. Balance ₹4,35,000 release kara.",
-        "sieModelUsed": "tencent/HY-MT2-1.8B"
+        "sieModelUsed": "Qwen/Qwen3.8-27B-FP8"
       }
     ],
     "expectedResult": {
@@ -503,7 +503,7 @@
   {
     "id": "case-5",
     "badge": "Case 5 • Guardrail Gate",
-    "title": "Qwen3Guard 4B Intercepts Threatening Buyer Reply",
+    "title": "Qwen3Guard-Gen-4B Intercepts Threatening Buyer Reply",
     "subtitle": "Blocks abusive/police threat draft and rewrites into a compliant 48-hour Form 35 notice",
     "artifacts": [
       {

@@ -9,12 +9,12 @@ export const SIE_MODELS = {
   STRUCTURED_JSON: "Qwen/Qwen3.8-27B-FP8",
   RULE_DECIDER: "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
   PII_REDACT: "numind/NuNER_Zero-span",
-  TRANSLATE: "tencent/HY-MT2-1.8B",
+  TRANSLATE: "Qwen/Qwen3.8-27B-FP8",
   GUARDRAIL: "Qwen/Qwen3Guard-Gen-4B",
 } as const;
 
 export const DEFAULT_SIE_BASE_URL = "https://api.superlinked.com/v1";
-export const SIE_TIMEOUT_MS = 12_000;
+export const SIE_TIMEOUT_MS = 6_000;
 
 let cachedClient: OpenAI | null = null;
 let cachedConfigKey = "";
@@ -62,7 +62,7 @@ export function getSieClient(): OpenAI | null {
     apiKey,
     baseURL,
     timeout: SIE_TIMEOUT_MS,
-    maxRetries: 1,
+    maxRetries: 0,
   });
   cachedConfigKey = configKey;
   return cachedClient;
@@ -80,6 +80,18 @@ export interface SieExtractResponse {
 }
 
 /**
+ * Builds the `/v1/extract/<org>/<model>` URL without encoding path slashes as `%2F`.
+ */
+export function buildSieExtractUrl(model: string, baseUrl: string = getSieBaseUrl()): string {
+  const safePath = model
+    .split("/")
+    .filter((segment) => segment.length > 0)
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  return `${baseUrl.replace(/\/+$/, "")}/extract/${safePath}`;
+}
+
+/**
  * Invokes SIE native `/v1/extract/:model` endpoint for specialist models:
  * - zai-org/GLM-OCR (image OCR)
  * - lightonai/LightOnOCR-2-1B (PDF / table OCR)
@@ -94,7 +106,7 @@ export async function callSieExtract(
   const apiKey = getSieApiKey();
   if (!apiKey || !isLiveSieEnabled()) return null;
 
-  const url = `${getSieBaseUrl()}/extract/${encodeURIComponent(model)}`;
+  const url = buildSieExtractUrl(model);
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -102,7 +114,7 @@ export async function callSieExtract(
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ model, ...payload }),
       signal: AbortSignal.timeout(timeoutMs),
     });
 
