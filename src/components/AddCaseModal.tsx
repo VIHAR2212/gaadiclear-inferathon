@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Loader2, Search, X } from "lucide-react";
-import { NewCustomCaseInput } from "@/lib/cases/custom-cases";
+import { CreatorRole, NewCustomCaseInput } from "@/lib/cases/custom-cases";
 import { parseFlexibleIndianPlate } from "@/lib/rto/kundli";
 import { formatIndianPlate } from "@/lib/ui/plain-labels";
 
@@ -19,6 +19,7 @@ export function AddCaseModal({
   onClose,
   onSubmit,
 }: AddCaseModalProps) {
+  const [creatorRole, setCreatorRole] = useState<CreatorRole>("broker");
   const [vehicleNumber, setVehicleNumber] = useState("");
   const [carName, setCarName] = useState("");
   const [sellerName, setSellerName] = useState("");
@@ -129,8 +130,10 @@ export function AddCaseModal({
       agreedPriceInr: Math.round(price),
       tokenPaidInr: Math.round(token),
       sellerNote: sellerNote.trim(),
+      creatorRole,
     });
 
+    setCreatorRole("broker");
     setVehicleNumber("");
     setCarName("");
     setSellerName("");
@@ -178,6 +181,39 @@ export function AddCaseModal({
         </div>
 
         <form onSubmit={handleFormSubmit} className="space-y-3.5">
+          {/* Creator Role Picker */}
+          <div>
+            <span className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5">
+              Creating Deal As
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={creatorRole === "broker"}
+                onClick={() => setCreatorRole("broker")}
+                className={`h-9 px-3 rounded-lg border text-[12.5px] font-medium transition-colors ${
+                  creatorRole === "broker"
+                    ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
+                    : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                Broker / Agent
+              </button>
+              <button
+                type="button"
+                aria-pressed={creatorRole === "buyer"}
+                onClick={() => setCreatorRole("buyer")}
+                className={`h-9 px-3 rounded-lg border text-[12.5px] font-medium transition-colors ${
+                  creatorRole === "buyer"
+                    ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
+                    : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                Buyer
+              </button>
+            </div>
+          </div>
+
           {/* Vehicle Number + Fetch Info */}
           <div>
             <label

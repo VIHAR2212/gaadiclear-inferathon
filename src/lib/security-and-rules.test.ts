@@ -52,8 +52,18 @@ import { POST as uploadPost } from "../app/api/upload/route";
 import {
   DELETE as casesDelete,
   GET as casesGet,
+  PATCH as casesPatch,
   POST as casesPost,
 } from "../app/api/cases/route";
+import { POST as casesJoinPost } from "../app/api/cases/join/route";
+import { GET as sieHealthGet } from "../app/api/sie-health/route";
+import {
+  canUserAccessDeal,
+  canUserEditDealTerms,
+  generateShareCode,
+  isValidShareCode,
+  resolveUserDealRole,
+} from "./cases/custom-cases";
 import {
   getSupabaseAdminClient,
   isSupabaseConfigured,
@@ -1317,7 +1327,7 @@ test("Supabase Integration: server-only config guard, /api/cases CRUD with Case 
     const roundTripped = mapDbRowToCustomCase(dbRow);
     assert.deepEqual(roundTripped, createdBody.case);
 
-    const listRes = await casesGet();
+    const listRes = await casesGet(new NextRequest("http://localhost:3000/api/cases"));
     assert.equal(listRes.status, 200);
     const listBody = await listRes.json();
     assert.equal(listBody.ok, true);
@@ -1345,6 +1355,241 @@ test("Supabase Integration: server-only config guard, /api/cases CRUD with Case 
     else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
   }
 });
+
+test("Share Codes & Account Isolation: private deals stay hidden from strangers, joinable via 10-char code with strict RBAC", async () => {
+  const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  try {
+    // 1. Share code generator produces valid 10-char uppercase alphanumeric codes starting with GC
+    const sampleCode = generateShareCode();
+    assert.equal(sampleCode.length, 10);
+    assert.equal(isValidShareCode(sampleCode), true);
+    assert.equal(isValidShareCode("short"), false);
+    assert.equal(isValidShareCode("BAD-CODE!!"), false);
+
+    // 2. Creator (Broker) creates a private deal
+    const creatorId = "user-broker-alpha";
+    const sellerId = "user-seller-beta";
+    const strangerId = "user-stranger-gamma";
+
+    const createReq = new NextRequest("http://localhost:3000/api/cases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        vehicleNumber: "MH03B2651",
+        carName: "Tata Punch Creative 2023",
+        sellerName: "Sneha Patil",
+        buyerName: "Aarav Mehta",
+        agreedPriceInr: 650000,
+        tokenPaidInr: 50000,
+        sellerNote: "Original RC ready",
+        creatorRole: "broker",
+        userId: creatorId,
+        userEmail: "broker@gaadiclear.in",
+      }),
+    });
+    const createRes = await casesPost(createReq);
+    assert.equal(createRes.status, 201);
+    const createdBody = await createRes.json();
+    const createdDeal = createdBody.case;
+    assert.equal(createdDeal.userId, creatorId);
+    assert.equal(createdDeal.creatorRole, "broker");
+    assert.equal(createdDeal.buyerCanEdit, true);
+    assert.equal(createdDeal.sellerCanEdit, false);
+    assert.equal(isValidShareCode(createdDeal.shareCode), true);
+
+    // Role helper checks
+    assert.equal(resolveUserDealRole(createdDeal, creatorId), "creator");
+    assert.equal(resolveUserDealRole(createdDeal, strangerId), "viewer");
+    assert.equal(canUserAccessDeal(createdDeal, creatorId), true);
+    assert.equal(canUserAccessDeal(createdDeal, strangerId), false);
+    assert.equal(canUserEditDealTerms(createdDeal, creatorId), true);
+    assert.equal(canUserEditDealTerms(createdDeal, strangerId), false);
+
+    // 3. Strict Account Isolation: Stranger & Seller cannot see Creator's deal before joining
+    const strangerListRes = await casesGet(
+      new NextRequest(`http://localhost:3000/api/cases?userId=${strangerId}`)
+    );
+    const strangerList = await strangerListRes.json();
+    assert.equal(
+      strangerList.cases.some((c: { id: string }) => c.id === createdDeal.id),
+      false
+    );
+
+    // 4. Seller joins via 10-char code
+    const joinReq = new NextRequest("http://localhost:3000/api/cases/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        shareCode: createdDeal.shareCode,
+        role: "seller",
+        userId: sellerId,
+      }),
+    });
+    const joinRes = await casesJoinPost(joinReq);
+    assert.equal(joinRes.status, 200);
+    const joinedBody = await joinRes.json();
+    assert.equal(joinedBody.ok, true);
+    assert.equal(joinedBody.case.sellerUserId, sellerId);
+
+    // Stranger cannot hijack already-claimed Seller slot (409 Conflict)
+    const hijackRes = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode: createdDeal.shareCode,
+          role: "seller",
+          userId: strangerId,
+        }),
+      })
+    );
+    assert.equal(hijackRes.status, 409);
+
+    // Seller now sees the shared deal, while Stranger still does not
+    const sellerListRes = await casesGet(
+      new NextRequest(`http://localhost:3000/api/cases?userId=${sellerId}`)
+    );
+    const sellerList = await sellerListRes.json();
+    assert.equal(
+      sellerList.cases.some((c: { id: string }) => c.id === createdDeal.id),
+      true
+    );
+
+    // 5. RBAC Enforcement: Seller blocked (403) from editing deal terms when sellerCanEdit is OFF
+    const sellerBlockedPatch = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: createdDeal.id,
+          userId: sellerId,
+          agreedPriceInr: 700000,
+        }),
+      })
+    );
+    assert.equal(sellerBlockedPatch.status, 403);
+
+    // Seller blocked (403) from toggling permissions
+    const sellerToggleBlocked = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: createdDeal.id,
+          userId: sellerId,
+          sellerCanEdit: true,
+        }),
+      })
+    );
+    assert.equal(sellerToggleBlocked.status, 403);
+
+    // Creator enables sellerCanEdit -> 200 OK
+    const creatorToggleRes = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: createdDeal.id,
+          userId: creatorId,
+          sellerCanEdit: true,
+        }),
+      })
+    );
+    assert.equal(creatorToggleRes.status, 200);
+    const toggledBody = await creatorToggleRes.json();
+    assert.equal(toggledBody.case.sellerCanEdit, true);
+
+    // Now Seller can edit deal terms -> 200 OK
+    const sellerAllowedPatch = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: createdDeal.id,
+          userId: sellerId,
+          agreedPriceInr: 660000,
+          tokenPaidInr: 50000,
+        }),
+      })
+    );
+    assert.equal(sellerAllowedPatch.status, 200);
+    const updatedBody = await sellerAllowedPatch.json();
+    assert.equal(updatedBody.case.agreedPriceInr, 660000);
+
+    // Seller cannot delete Creator's deal (403), Creator can delete (200)
+    const sellerDelRes = await casesDelete(
+      new NextRequest(
+        `http://localhost:3000/api/cases?id=${encodeURIComponent(createdDeal.id)}&userId=${sellerId}`,
+        { method: "DELETE" }
+      )
+    );
+    assert.equal(sellerDelRes.status, 403);
+
+    const creatorDelRes = await casesDelete(
+      new NextRequest(
+        `http://localhost:3000/api/cases?id=${encodeURIComponent(createdDeal.id)}&userId=${creatorId}`,
+        { method: "DELETE" }
+      )
+    );
+    assert.equal(creatorDelRes.status, 200);
+  } finally {
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+  }
+});
+
+test("SIE 8-Model Health Diagnostics: GET /api/sie-health reports all 8 verified SIE slugs and handles quick & fallback modes cleanly", async () => {
+  const prevSieKey = process.env.SIE_API_KEY;
+  const prevMock = process.env.USE_MOCK_SIE;
+  delete process.env.SIE_API_KEY;
+  delete process.env.USE_MOCK_SIE;
+
+  try {
+    // 1. Quick mode returns status immediately with empty probe array
+    const quickRes = await sieHealthGet(
+      new NextRequest("http://localhost:3000/api/sie-health?quick=1")
+    );
+    assert.equal(quickRes.status, 200);
+    const quickBody = await quickRes.json();
+    assert.equal(quickBody.ok, true);
+    assert.equal(quickBody.mode, "FALLBACK_MOCK");
+    assert.equal(quickBody.summary.total, 8);
+    assert.deepEqual(quickBody.models, []);
+
+    // 2. Full probe mode lists all 8 verified SIE Serverless model slugs
+    const fullRes = await sieHealthGet(new NextRequest("http://localhost:3000/api/sie-health"));
+    assert.equal(fullRes.status, 200);
+    const fullBody = await fullRes.json();
+    assert.equal(fullBody.ok, true);
+    assert.equal(fullBody.mode, "FALLBACK_MOCK");
+    assert.equal(fullBody.models.length, 8);
+
+    const expectedSlugs = [
+      SIE_MODELS.PHOTO_OCR,
+      SIE_MODELS.PDF_OCR,
+      SIE_MODELS.AUDIO_STT,
+      SIE_MODELS.RERANKER,
+      SIE_MODELS.STRUCTURED_JSON,
+      SIE_MODELS.RULE_DECIDER,
+      SIE_MODELS.PII_REDACT,
+      SIE_MODELS.GUARDRAIL,
+    ];
+    const actualSlugs = fullBody.models.map((m: { model: string }) => m.model);
+    assert.deepEqual(actualSlugs, expectedSlugs);
+  } finally {
+    if (prevSieKey === undefined) delete process.env.SIE_API_KEY;
+    else process.env.SIE_API_KEY = prevSieKey;
+    if (prevMock === undefined) delete process.env.USE_MOCK_SIE;
+    else process.env.USE_MOCK_SIE = prevMock;
+  }
+});
+
 
 
 

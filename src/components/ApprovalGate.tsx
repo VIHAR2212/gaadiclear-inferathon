@@ -60,6 +60,7 @@ interface ApprovalGateProps {
   caseId: string;
   language: UiLanguage;
   isStepRoot?: boolean;
+  sellerReadOnly?: boolean;
   submittingAction: "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW" | null;
   whatsappReceipt: ClientAuditReceipt | null;
   payoutReceipt: ClientAuditReceipt | null;
@@ -73,6 +74,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   analysis,
   caseId,
   language,
+  sellerReadOnly = false,
   submittingAction,
   whatsappReceipt,
   payoutReceipt,
@@ -298,7 +300,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               </p>
               <AstryxButton
                 variant="secondary"
-                disabled={fundingLoading || submittingAction !== null}
+                disabled={sellerReadOnly || fundingLoading || submittingAction !== null}
                 onClick={handleLockEscrowFunds}
                 className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
               >
@@ -312,6 +314,16 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             </div>
           )}
         </div>
+
+        {sellerReadOnly && (
+          <div
+            role="status"
+            data-testid="seller-escrow-lock"
+            className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--warn-bg)] text-[12px] font-medium text-[var(--warn-ink)]"
+          >
+            Seller View &amp; Upload Mode · Only the Buyer or Deal Creator can lock or release escrow payout.
+          </div>
+        )}
 
         {/* Action buttons: both primary CTAs use --cta-bg / secondary hairline (NEVER green buttons) */}
         <div className="p-4 flex flex-col sm:flex-row gap-2.5">
@@ -340,7 +352,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
 
           <AstryxButton
             variant="primary"
-            disabled={!canPay || Boolean(payoutReceipt) || submittingAction !== null}
+            disabled={sellerReadOnly || !canPay || Boolean(payoutReceipt) || submittingAction !== null}
             onClick={onApprovePayout}
             className="flex-1 h-12"
           >

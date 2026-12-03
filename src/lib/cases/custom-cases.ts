@@ -57,6 +57,10 @@ export const DEMO_CASE_PARTIES: Record<string, CasePartySummary> = {
   },
 };
 
+export type CreatorRole = "broker" | "buyer";
+export type JoinRole = "buyer" | "seller";
+export type DealParticipantRole = "creator" | "buyer" | "seller" | "viewer";
+
 export interface CustomCaseRecord {
   id: string;
   caseNumber: number;
@@ -69,6 +73,14 @@ export interface CustomCaseRecord {
   tokenPaidInr: number;
   sellerNote: string;
   createdAt: string;
+  userId: string;
+  userEmail: string;
+  creatorRole: CreatorRole;
+  shareCode: string;
+  buyerUserId: string | null;
+  sellerUserId: string | null;
+  buyerCanEdit: boolean;
+  sellerCanEdit: boolean;
 }
 
 export interface NewCustomCaseInput {
@@ -79,11 +91,18 @@ export interface NewCustomCaseInput {
   agreedPriceInr: number;
   tokenPaidInr: number;
   sellerNote?: string;
+  creatorRole?: CreatorRole;
+  userId?: string;
+  userEmail?: string;
+  buyerCanEdit?: boolean;
+  sellerCanEdit?: boolean;
 }
 
 export const CUSTOM_CASES_STORAGE_KEY = "gaadiclear.customCases.v1";
 
 const CUSTOM_CASE_ID_PATTERN = /^custom-[a-z0-9_-]{1,32}$/i;
+const SHARE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const SHARE_CODE_PATTERN = /^[A-Z0-9]{10}$/;
 
 function sanitizeShortText(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
@@ -100,9 +119,94 @@ function deterministicDigits(seed: string, length: number): string {
   return unsigned.slice(0, length);
 }
 
+function deterministicShareCode(seed: string): string {
+  let state = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    state ^= seed.charCodeAt(i);
+    state = Math.imul(state, 16777619);
+  }
+  let code = "GC";
+  for (let i = 0; i < 8; i++) {
+    state = Math.imul(state ^ (i + 17), 16777619);
+    const idx = (state >>> 0) % SHARE_CODE_ALPHABET.length;
+    code += SHARE_CODE_ALPHABET[idx];
+  }
+  return code;
+}
+
+/**
+ * Generates a unique 10-character uppercase alphanumeric share code (e.g., GC8492X7A9).
+ * Uses Web Crypto / Node Crypto when available.
+ */
+export function generateShareCode(): string {
+  const bytes = new Uint8Array(8);
+  if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.getRandomValues === "function") {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let suffix = "";
+  for (let i = 0; i < 8; i++) {
+    suffix += SHARE_CODE_ALPHABET[bytes[i] % SHARE_CODE_ALPHABET.length];
+  }
+  return `GC${suffix}`;
+}
+
+export function normalizeShareCode(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 10);
+}
+
+export function isValidShareCode(raw: string): boolean {
+  return SHARE_CODE_PATTERN.test(normalizeShareCode(raw));
+}
+
 export function isCustomCaseId(caseId?: string | null): boolean {
   if (!caseId) return false;
   return CUSTOM_CASE_ID_PATTERN.test(caseId.trim());
+}
+
+export function resolveUserDealRole(
+  record: Pick<CustomCaseRecord, "userId" | "buyerUserId" | "sellerUserId">,
+  userId?: string | null
+): DealParticipantRole {
+  const uid = userId?.trim();
+  if (!uid) {
+    return record.userId ? "viewer" : "creator";
+  }
+  if (record.userId && record.userId === uid) return "creator";
+  if (record.buyerUserId && record.buyerUserId === uid) return "buyer";
+  if (record.sellerUserId && record.sellerUserId === uid) return "seller";
+  if (!record.userId) return "creator";
+  return "viewer";
+}
+
+export function canUserAccessDeal(
+  record: Pick<CustomCaseRecord, "userId" | "buyerUserId" | "sellerUserId">,
+  userId?: string | null
+): boolean {
+  const uid = userId?.trim();
+  if (!uid) return !record.userId;
+  return (
+    record.userId === uid ||
+    record.buyerUserId === uid ||
+    record.sellerUserId === uid
+  );
+}
+
+export function canUserEditDealTerms(
+  record: Pick<
+    CustomCaseRecord,
+    "userId" | "buyerUserId" | "sellerUserId" | "buyerCanEdit" | "sellerCanEdit"
+  >,
+  userId?: string | null
+): boolean {
+  const role = resolveUserDealRole(record, userId);
+  if (role === "creator") return true;
+  if (role === "buyer") return record.buyerCanEdit;
+  if (role === "seller") return record.sellerCanEdit;
+  return false;
 }
 
 /**
@@ -157,6 +261,32 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
       ? obj.createdAt.trim().slice(0, 40)
       : new Date().toISOString();
 
+  const userId = sanitizeShortText(obj.userId ?? obj.user_id, 120);
+  const userEmail = sanitizeShortText(obj.userEmail ?? obj.user_email, 160).toLowerCase();
+  const rawRole = String(obj.creatorRole ?? obj.creator_role ?? "broker").toLowerCase();
+  const creatorRole: CreatorRole = rawRole === "buyer" ? "buyer" : "broker";
+
+  const rawShareCode =
+    typeof obj.shareCode === "string"
+      ? obj.shareCode
+      : typeof obj.share_code === "string"
+      ? obj.share_code
+      : "";
+  const normalizedCode = normalizeShareCode(rawShareCode);
+  const shareCode = SHARE_CODE_PATTERN.test(normalizedCode)
+    ? normalizedCode
+    : deterministicShareCode(`${id}#${vehicleNumber}#${createdAt}`);
+
+  const rawBuyerUserId = sanitizeShortText(obj.buyerUserId ?? obj.buyer_user_id, 120);
+  const rawSellerUserId = sanitizeShortText(obj.sellerUserId ?? obj.seller_user_id, 120);
+  const buyerUserId = rawBuyerUserId || (creatorRole === "buyer" && userId ? userId : null);
+  const sellerUserId = rawSellerUserId || null;
+
+  const rawBuyerCanEdit = obj.buyerCanEdit ?? obj.buyer_can_edit;
+  const rawSellerCanEdit = obj.sellerCanEdit ?? obj.seller_can_edit;
+  const buyerCanEdit = typeof rawBuyerCanEdit === "boolean" ? rawBuyerCanEdit : true;
+  const sellerCanEdit = typeof rawSellerCanEdit === "boolean" ? rawSellerCanEdit : false;
+
   return {
     id,
     caseNumber,
@@ -169,6 +299,14 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     tokenPaidInr: Math.round(tokenPaidInr),
     sellerNote,
     createdAt,
+    userId,
+    userEmail,
+    creatorRole,
+    shareCode,
+    buyerUserId,
+    sellerUserId,
+    buyerCanEdit,
+    sellerCanEdit,
   };
 }
 
@@ -187,6 +325,15 @@ export function createCustomCaseRecord(
   existing: readonly CustomCaseRecord[]
 ): CustomCaseRecord | null {
   const nextNumber = getNextCustomCaseNumber(existing);
+  const creatorRole: CreatorRole = input.creatorRole === "buyer" ? "buyer" : "broker";
+  const userId = (input.userId || "").trim();
+  const userEmail = (input.userEmail || "").trim().toLowerCase();
+  const existingCodes = new Set(existing.map((c) => c.shareCode));
+  let shareCode = generateShareCode();
+  for (let i = 0; i < 6 && existingCodes.has(shareCode); i++) {
+    shareCode = generateShareCode();
+  }
+
   const candidate: CustomCaseRecord = {
     id: `custom-${nextNumber}`,
     caseNumber: nextNumber,
@@ -199,6 +346,14 @@ export function createCustomCaseRecord(
     tokenPaidInr: input.tokenPaidInr,
     sellerNote: input.sellerNote?.trim() || "",
     createdAt: new Date().toISOString(),
+    userId,
+    userEmail,
+    creatorRole,
+    shareCode,
+    buyerUserId: creatorRole === "buyer" && userId ? userId : null,
+    sellerUserId: null,
+    buyerCanEdit: input.buyerCanEdit ?? true,
+    sellerCanEdit: input.sellerCanEdit ?? false,
   };
   return parseCustomCaseRecord(candidate);
 }

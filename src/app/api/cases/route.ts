@@ -1,42 +1,66 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  canUserAccessDeal,
+  canUserEditDealTerms,
   createCustomCaseRecord,
+  CreatorRole,
   CustomCaseRecord,
   getNextCustomCaseNumber,
   isCustomCaseId,
   parseCustomCaseRecord,
 } from "@/lib/cases/custom-cases";
 import {
+  getFallbackCasesStore,
   getSupabaseAdminClient,
   isSupabaseConfigured,
   mapCustomCaseToDbRow,
   mapDbRowToCustomCase,
+  sanitizeUserId,
+  setFallbackCasesStore,
+  verifySupabaseBearerUser,
 } from "@/lib/db/supabase";
 
 const BUILTIN_CASE_ID_PATTERN = /^case-[1-5]$/i;
 
-const globalForCasesFallback = globalThis as typeof globalThis & {
-  __gaadiClearFallbackCases?: CustomCaseRecord[];
-};
-
-function getFallbackCases(): CustomCaseRecord[] {
-  if (!globalForCasesFallback.__gaadiClearFallbackCases) {
-    globalForCasesFallback.__gaadiClearFallbackCases = [];
+async function resolveActor(
+  req: NextRequest,
+  fallbackUserId?: unknown,
+  fallbackEmail?: unknown
+): Promise<{ userId: string; userEmail: string }> {
+  const verified = await verifySupabaseBearerUser(req);
+  if (verified) {
+    return { userId: verified.id, userEmail: verified.email };
   }
-  return globalForCasesFallback.__gaadiClearFallbackCases;
+  const userId = sanitizeUserId(fallbackUserId);
+  const userEmail =
+    typeof fallbackEmail === "string" ? fallbackEmail.trim().toLowerCase().slice(0, 160) : "";
+  return { userId, userEmail };
 }
 
-function setFallbackCases(next: CustomCaseRecord[]): void {
-  globalForCasesFallback.__gaadiClearFallbackCases = next;
-}
+export async function GET(req: NextRequest) {
+  const queryUserId = req.nextUrl.searchParams.get("userId") ?? "";
+  const actor = await resolveActor(req, queryUserId);
+  const actorId = actor.userId;
 
-export async function GET() {
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
+    // Isolate cases strictly per userId (cases with empty userId remain accessible only in unauthenticated fallback)
+    const visible = getFallbackCasesStore().filter((item) =>
+      canUserAccessDeal(item, actorId || null)
+    );
     return NextResponse.json({
       ok: true,
       supabaseConnected: false,
-      cases: getFallbackCases(),
+      cases: visible,
+    });
+  }
+
+  // Strict privacy: never return any private user cases without a valid userId
+  if (!actorId) {
+    return NextResponse.json({
+      ok: true,
+      supabaseConnected: true,
+      cases: [],
     });
   }
 
@@ -44,14 +68,20 @@ export async function GET() {
     const { data, error } = await supabase
       .from("deal_cases")
       .select("*")
+      .or(
+        `user_id.eq.${actorId},buyer_user_id.eq.${actorId},seller_user_id.eq.${actorId}`
+      )
       .order("created_at", { ascending: true });
 
     if (error) {
       console.error("Supabase GET /api/cases failed:", error.message);
+      const visible = getFallbackCasesStore().filter((item) =>
+        canUserAccessDeal(item, actorId)
+      );
       return NextResponse.json({
         ok: true,
         supabaseConnected: false,
-        cases: getFallbackCases(),
+        cases: visible,
       });
     }
 
@@ -59,7 +89,7 @@ export async function GET() {
     const seen = new Set<string>();
     for (const row of data || []) {
       const parsed = mapDbRowToCustomCase(row);
-      if (parsed && !seen.has(parsed.id)) {
+      if (parsed && !seen.has(parsed.id) && canUserAccessDeal(parsed, actorId)) {
         seen.add(parsed.id);
         cases.push(parsed);
       }
@@ -72,10 +102,13 @@ export async function GET() {
     });
   } catch (err) {
     console.error("Unexpected error in GET /api/cases:", err);
+    const visible = getFallbackCasesStore().filter((item) =>
+      canUserAccessDeal(item, actorId)
+    );
     return NextResponse.json({
       ok: true,
       supabaseConnected: false,
-      cases: getFallbackCases(),
+      cases: visible,
     });
   }
 }
@@ -100,20 +133,27 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const actor = await resolveActor(
+    req,
+    body?.userId ?? body?.user_id,
+    body?.userEmail ?? body?.user_email
+  );
+
   const supabase = getSupabaseAdminClient();
-  let existingCases: CustomCaseRecord[] = getFallbackCases();
+  let existingCases: CustomCaseRecord[] = getFallbackCasesStore();
 
   if (supabase) {
     try {
       const { data } = await supabase
         .from("deal_cases")
-        .select("id, case_number")
+        .select("id, case_number, share_code")
         .order("created_at", { ascending: true });
       if (Array.isArray(data)) {
         existingCases = data
           .map((row) => ({
             id: String(row.id || ""),
             caseNumber: Number(row.case_number || 0),
+            shareCode: String(row.share_code || ""),
           }))
           .filter((item) => isCustomCaseId(item.id) && Number.isInteger(item.caseNumber))
           .map(
@@ -121,6 +161,7 @@ export async function POST(req: NextRequest) {
               ({
                 id: item.id,
                 caseNumber: item.caseNumber,
+                shareCode: item.shareCode,
               }) as CustomCaseRecord
           );
       }
@@ -129,10 +170,19 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Validate either a pre-formed CustomCaseRecord or raw NewCustomCaseInput
+  const creatorRole: CreatorRole =
+    String(body?.creatorRole ?? body?.creator_role ?? "broker").toLowerCase() === "buyer"
+      ? "buyer"
+      : "broker";
+
   let candidate: CustomCaseRecord | null = null;
   if (rawId) {
-    candidate = parseCustomCaseRecord(body);
+    candidate = parseCustomCaseRecord({
+      ...body,
+      userId: actor.userId || body.userId || body.user_id || "",
+      userEmail: actor.userEmail || body.userEmail || body.user_email || "",
+      creatorRole,
+    });
   }
 
   if (!candidate) {
@@ -145,6 +195,13 @@ export async function POST(req: NextRequest) {
         agreedPriceInr: Number(body?.agreedPriceInr),
         tokenPaidInr: Number(body?.tokenPaidInr ?? 0),
         sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : "",
+        creatorRole,
+        userId: actor.userId,
+        userEmail: actor.userEmail,
+        buyerCanEdit:
+          typeof body?.buyerCanEdit === "boolean" ? body.buyerCanEdit : true,
+        sellerCanEdit:
+          typeof body?.sellerCanEdit === "boolean" ? body.sellerCanEdit : false,
       },
       existingCases
     );
@@ -161,7 +218,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Prevent ID collisions if multiple tabs/devices create a case simultaneously
+  // Prevent ID collisions if multiple devices create a case simultaneously
   const existingIds = new Set(existingCases.map((c) => c.id));
   if (existingIds.has(candidate.id)) {
     const nextNum = getNextCustomCaseNumber(existingCases);
@@ -174,10 +231,10 @@ export async function POST(req: NextRequest) {
 
   if (!supabase) {
     const nextFallback = [
-      ...getFallbackCases().filter((c) => c.id !== candidate!.id),
+      ...getFallbackCasesStore().filter((c) => c.id !== candidate!.id),
       candidate,
     ];
-    setFallbackCases(nextFallback);
+    setFallbackCasesStore(nextFallback);
     return NextResponse.json(
       {
         ok: true,
@@ -200,10 +257,10 @@ export async function POST(req: NextRequest) {
     if (error) {
       console.error("Supabase POST /api/cases failed:", error.message);
       const nextFallback = [
-        ...getFallbackCases().filter((c) => c.id !== candidate!.id),
+        ...getFallbackCasesStore().filter((c) => c.id !== candidate!.id),
         candidate,
       ];
-      setFallbackCases(nextFallback);
+      setFallbackCasesStore(nextFallback);
       return NextResponse.json(
         {
           ok: true,
@@ -228,10 +285,10 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error("Unexpected error in POST /api/cases:", err);
     const nextFallback = [
-      ...getFallbackCases().filter((c) => c.id !== candidate!.id),
+      ...getFallbackCasesStore().filter((c) => c.id !== candidate!.id),
       candidate,
     ];
-    setFallbackCases(nextFallback);
+    setFallbackCasesStore(nextFallback);
     return NextResponse.json(
       {
         ok: true,
@@ -244,8 +301,210 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export async function PATCH(req: NextRequest) {
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Invalid JSON request body." },
+      { status: 400 }
+    );
+  }
+
+  const caseId = typeof body?.id === "string" ? body.id.trim() : "";
+  if (!caseId) {
+    return NextResponse.json(
+      { ok: false, error: "A valid custom case id is required." },
+      { status: 400 }
+    );
+  }
+  if (BUILTIN_CASE_ID_PATTERN.test(caseId)) {
+    return NextResponse.json(
+      { ok: false, error: "Built-in demo cases 1 to 5 cannot be modified." },
+      { status: 403 }
+    );
+  }
+  if (!isCustomCaseId(caseId)) {
+    return NextResponse.json(
+      { ok: false, error: "Invalid custom case id." },
+      { status: 400 }
+    );
+  }
+
+  const actor = await resolveActor(req, body?.userId ?? body?.user_id);
+  const supabase = getSupabaseAdminClient();
+
+  let existing: CustomCaseRecord | null = null;
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("deal_cases")
+        .select("*")
+        .eq("id", caseId)
+        .maybeSingle();
+      if (!error && data) {
+        existing = mapDbRowToCustomCase(data);
+      }
+    } catch {
+      // Fallback lookup below
+    }
+  }
+  if (!existing) {
+    existing = getFallbackCasesStore().find((c) => c.id === caseId) ?? null;
+  }
+
+  if (!existing) {
+    return NextResponse.json(
+      { ok: false, error: "Deal case not found." },
+      { status: 404 }
+    );
+  }
+
+  const isCreator = !existing.userId || existing.userId === actor.userId;
+  const wantsPermissionToggle =
+    typeof body?.buyerCanEdit === "boolean" ||
+    typeof body?.sellerCanEdit === "boolean" ||
+    typeof body?.buyer_can_edit === "boolean" ||
+    typeof body?.seller_can_edit === "boolean";
+
+  if (wantsPermissionToggle && !isCreator) {
+    return NextResponse.json(
+      { ok: false, error: "Only the deal creator can change edit permissions." },
+      { status: 403 }
+    );
+  }
+
+  const wantsTermsEdit =
+    body?.agreedPriceInr !== undefined ||
+    body?.tokenPaidInr !== undefined ||
+    body?.sellerNote !== undefined ||
+    body?.carName !== undefined ||
+    body?.sellerName !== undefined ||
+    body?.buyerName !== undefined;
+
+  if (wantsTermsEdit && !canUserEditDealTerms(existing, actor.userId || null)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "View & Upload Mode: creator approval is required before you can edit deal terms.",
+      },
+      { status: 403 }
+    );
+  }
+
+  const nextBuyerCanEdit =
+    typeof body?.buyerCanEdit === "boolean"
+      ? body.buyerCanEdit
+      : typeof body?.buyer_can_edit === "boolean"
+      ? body.buyer_can_edit
+      : existing.buyerCanEdit;
+
+  const nextSellerCanEdit =
+    typeof body?.sellerCanEdit === "boolean"
+      ? body.sellerCanEdit
+      : typeof body?.seller_can_edit === "boolean"
+      ? body.seller_can_edit
+      : existing.sellerCanEdit;
+
+  const updated = parseCustomCaseRecord({
+    ...existing,
+    buyerCanEdit: nextBuyerCanEdit,
+    sellerCanEdit: nextSellerCanEdit,
+    agreedPriceInr:
+      body?.agreedPriceInr !== undefined
+        ? Number(body.agreedPriceInr)
+        : existing.agreedPriceInr,
+    tokenPaidInr:
+      body?.tokenPaidInr !== undefined
+        ? Number(body.tokenPaidInr)
+        : existing.tokenPaidInr,
+    sellerNote:
+      typeof body?.sellerNote === "string" ? body.sellerNote : existing.sellerNote,
+    carName: typeof body?.carName === "string" ? body.carName : existing.carName,
+    sellerName:
+      typeof body?.sellerName === "string" ? body.sellerName : existing.sellerName,
+    buyerName:
+      typeof body?.buyerName === "string" ? body.buyerName : existing.buyerName,
+  });
+
+  if (!updated) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Invalid deal update values. Ensure token paid does not exceed agreed price.",
+      },
+      { status: 400 }
+    );
+  }
+
+  // Update fallback store
+  setFallbackCasesStore([
+    ...getFallbackCasesStore().filter((c) => c.id !== updated.id),
+    updated,
+  ]);
+
+  if (!supabase) {
+    return NextResponse.json({
+      ok: true,
+      persisted: "local",
+      supabaseConnected: false,
+      case: updated,
+    });
+  }
+
+  try {
+    const dbRow = mapCustomCaseToDbRow(updated);
+    const { data, error } = await supabase
+      .from("deal_cases")
+      .update({
+        buyer_can_edit: dbRow.buyer_can_edit,
+        seller_can_edit: dbRow.seller_can_edit,
+        agreed_price_inr: dbRow.agreed_price_inr,
+        token_paid_inr: dbRow.token_paid_inr,
+        seller_note: dbRow.seller_note,
+        car_name: dbRow.car_name,
+        seller_name: dbRow.seller_name,
+        buyer_name: dbRow.buyer_name,
+      })
+      .eq("id", updated.id)
+      .select("*")
+      .single();
+
+    if (error) {
+      console.error("Supabase PATCH /api/cases failed:", error.message);
+      return NextResponse.json({
+        ok: true,
+        persisted: "local",
+        supabaseConnected: false,
+        case: updated,
+      });
+    }
+
+    const saved = mapDbRowToCustomCase(data) ?? updated;
+    return NextResponse.json({
+      ok: true,
+      persisted: "supabase",
+      supabaseConnected: true,
+      case: saved,
+    });
+  } catch (err) {
+    console.error("Unexpected error in PATCH /api/cases:", err);
+    return NextResponse.json({
+      ok: true,
+      persisted: "local",
+      supabaseConnected: false,
+      case: updated,
+    });
+  }
+}
+
 export async function DELETE(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("id")?.trim() || "";
+  const queryUserId = req.nextUrl.searchParams.get("userId") || "";
+  const actor = await resolveActor(req, queryUserId);
+
   if (!id) {
     return NextResponse.json(
       { ok: false, error: "A custom case id query parameter is required." },
@@ -267,38 +526,59 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  // Always clean in-memory fallback
-  setFallbackCases(getFallbackCases().filter((item) => item.id !== id));
-
   const supabase = getSupabaseAdminClient();
-  if (!supabase) {
-    return NextResponse.json({
-      ok: true,
-      deletedId: id,
-      supabaseConnected: false,
-    });
-  }
 
-  try {
-    const { error } = await supabase.from("deal_cases").delete().eq("id", id);
-    if (error) {
-      console.error("Supabase DELETE /api/cases failed:", error.message);
+  if (supabase) {
+    try {
+      const { data: existingRow } = await supabase
+        .from("deal_cases")
+        .select("id, user_id")
+        .eq("id", id)
+        .maybeSingle();
+
+      if (existingRow?.user_id && existingRow.user_id !== actor.userId) {
+        return NextResponse.json(
+          { ok: false, error: "Only the deal creator can delete this case." },
+          { status: 403 }
+        );
+      }
+
+      const { error } = await supabase.from("deal_cases").delete().eq("id", id);
+      if (error) {
+        console.error("Supabase DELETE /api/cases failed:", error.message);
+        return NextResponse.json(
+          { ok: false, error: "Failed to delete case from database." },
+          { status: 500 }
+        );
+      }
+
+      setFallbackCasesStore(getFallbackCasesStore().filter((item) => item.id !== id));
+      return NextResponse.json({
+        ok: true,
+        deletedId: id,
+        supabaseConnected: true,
+      });
+    } catch (err) {
+      console.error("Unexpected error in DELETE /api/cases:", err);
       return NextResponse.json(
         { ok: false, error: "Failed to delete case from database." },
         { status: 500 }
       );
     }
+  }
 
-    return NextResponse.json({
-      ok: true,
-      deletedId: id,
-      supabaseConnected: true,
-    });
-  } catch (err) {
-    console.error("Unexpected error in DELETE /api/cases:", err);
+  const existingLocal = getFallbackCasesStore().find((item) => item.id === id);
+  if (existingLocal?.userId && existingLocal.userId !== actor.userId) {
     return NextResponse.json(
-      { ok: false, error: "Failed to delete case from database." },
-      { status: 500 }
+      { ok: false, error: "Only the deal creator can delete this case." },
+      { status: 403 }
     );
   }
+
+  setFallbackCasesStore(getFallbackCasesStore().filter((item) => item.id !== id));
+  return NextResponse.json({
+    ok: true,
+    deletedId: id,
+    supabaseConnected: false,
+  });
 }

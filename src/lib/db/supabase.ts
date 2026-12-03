@@ -13,6 +13,14 @@ export interface DealCaseDbRow {
   token_paid_inr: number;
   seller_note: string;
   created_at: string;
+  user_id: string | null;
+  user_email: string | null;
+  creator_role: string;
+  share_code: string;
+  buyer_user_id: string | null;
+  seller_user_id: string | null;
+  buyer_can_edit: boolean;
+  seller_can_edit: boolean;
 }
 
 export interface ApprovalReceiptDbRow {
@@ -36,7 +44,19 @@ interface CachedSupabaseClient {
 
 const globalForSupabase = globalThis as typeof globalThis & {
   __gaadiClearSupabase?: CachedSupabaseClient | null;
+  __gaadiClearFallbackCases?: CustomCaseRecord[];
 };
+
+export function getFallbackCasesStore(): CustomCaseRecord[] {
+  if (!globalForSupabase.__gaadiClearFallbackCases) {
+    globalForSupabase.__gaadiClearFallbackCases = [];
+  }
+  return globalForSupabase.__gaadiClearFallbackCases;
+}
+
+export function setFallbackCasesStore(next: CustomCaseRecord[]): void {
+  globalForSupabase.__gaadiClearFallbackCases = next;
+}
 
 function readSupabaseServerCredentials(): { url: string; serviceRoleKey: string } | null {
   // Never run or expose service-role configuration in the browser
@@ -51,7 +71,6 @@ function readSupabaseServerCredentials(): { url: string; serviceRoleKey: string 
     return null;
   }
 
-  // Reject unconfigured placeholder values
   if (
     rawUrl.includes("your-project") ||
     rawKey.includes("your_supabase_service_role_key")
@@ -109,6 +128,49 @@ export function getSupabaseAdminClient(): SupabaseClient | null {
   return client;
 }
 
+const SAFE_USER_ID_PATTERN = /^[A-Za-z0-9_-]{3,120}$/;
+
+export function sanitizeUserId(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  return SAFE_USER_ID_PATTERN.test(trimmed) ? trimmed : "";
+}
+
+/**
+ * Verifies an optional `Authorization: Bearer <token>` header against Supabase Auth.
+ * When present and valid, returns the verified Supabase user so spoofed client userIds cannot override it.
+ */
+export async function verifySupabaseBearerUser(
+  req: Request
+): Promise<{ id: string; email: string } | null> {
+  const authHeader = req.headers.get("authorization") || "";
+  if (!authHeader.toLowerCase().startsWith("bearer ")) {
+    return null;
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token || token.length > 8192) {
+    return null;
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return null;
+  }
+
+  try {
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data?.user?.id) {
+      return null;
+    }
+    return {
+      id: data.user.id,
+      email: data.user.email || "",
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
   return {
     id: record.id,
@@ -122,6 +184,14 @@ export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
     token_paid_inr: record.tokenPaidInr,
     seller_note: record.sellerNote,
     created_at: record.createdAt,
+    user_id: record.userId || null,
+    user_email: record.userEmail || null,
+    creator_role: record.creatorRole,
+    share_code: record.shareCode,
+    buyer_user_id: record.buyerUserId || null,
+    seller_user_id: record.sellerUserId || null,
+    buyer_can_edit: record.buyerCanEdit,
+    seller_can_edit: record.sellerCanEdit,
   };
 }
 
@@ -145,5 +215,23 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
     tokenPaidInr: Number(row.token_paid_inr ?? row.tokenPaidInr ?? 0),
     sellerNote: row.seller_note ?? row.sellerNote ?? "",
     createdAt: row.created_at ?? row.createdAt,
+    userId: row.user_id ?? row.userId ?? "",
+    userEmail: row.user_email ?? row.userEmail ?? "",
+    creatorRole: row.creator_role ?? row.creatorRole ?? "broker",
+    shareCode: row.share_code ?? row.shareCode ?? "",
+    buyerUserId: row.buyer_user_id ?? row.buyerUserId ?? null,
+    sellerUserId: row.seller_user_id ?? row.sellerUserId ?? null,
+    buyerCanEdit:
+      typeof row.buyer_can_edit === "boolean"
+        ? row.buyer_can_edit
+        : typeof row.buyerCanEdit === "boolean"
+        ? row.buyerCanEdit
+        : true,
+    sellerCanEdit:
+      typeof row.seller_can_edit === "boolean"
+        ? row.seller_can_edit
+        : typeof row.sellerCanEdit === "boolean"
+        ? row.sellerCanEdit
+        : false,
   });
 }

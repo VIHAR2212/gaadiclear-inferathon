@@ -1,22 +1,25 @@
 "use client";
 
 import React from "react";
-import { ArrowRight, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, KeyRound, Plus, Trash2 } from "lucide-react";
 import { DemoCasePreset } from "@/types/deal";
 import { UiLanguage } from "@/lib/i18n/translations";
 import {
   CustomCaseRecord,
   getCasePartySummary,
   isCustomCaseId,
+  resolveUserDealRole,
 } from "@/lib/cases/custom-cases";
 import { formatIndianPlate } from "@/lib/ui/plain-labels";
 
 interface CasesOverviewGridProps {
   presets: readonly DemoCasePreset[];
   customCaseMap: ReadonlyMap<string, CustomCaseRecord>;
+  currentUserId: string | null;
   language: UiLanguage;
   onSelectCase: (preset: DemoCasePreset) => void;
   onOpenAddModal: () => void;
+  onOpenJoinModal: () => void;
   onDeleteCustomCase: (caseId: string) => void;
 }
 
@@ -85,13 +88,15 @@ function getOverviewMeta(
 export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
   presets,
   customCaseMap,
+  currentUserId,
   onSelectCase,
   onOpenAddModal,
+  onOpenJoinModal,
   onDeleteCustomCase,
 }: CasesOverviewGridProps) {
   return (
     <section aria-label="Active Deal Cases" className="space-y-3.5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] truncate">
             Active Deal Cases
@@ -101,20 +106,35 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenAddModal}
-          className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#C84B11] hover:bg-[#D95516] text-white text-[13px] font-medium whitespace-nowrap shrink-0 active:scale-[0.985] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
-        >
-          <Plus className="w-4 h-4 stroke-[2.25] shrink-0" aria-hidden="true" />
-          <span>New Request</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenJoinModal}
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--ink-primary)] hover:border-orange-500/40 text-[12.5px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+            <span>Join via 10-Char Code</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAddModal}
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#C84B11] hover:bg-[#D95516] text-white text-[13px] font-medium whitespace-nowrap shrink-0 active:scale-[0.985] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
+          >
+            <Plus className="w-4 h-4 stroke-[2.25] shrink-0" aria-hidden="true" />
+            <span>New Request</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {presets.map((preset, idx) => {
           const isCustom = isCustomCaseId(preset.id);
           const customRecord = customCaseMap.get(preset.id);
+          const canDelete =
+            isCustom &&
+            (!customRecord ||
+              resolveUserDealRole(customRecord, currentUserId) === "creator");
           const caseNumberLabel = customRecord
             ? `Case ${customRecord.caseNumber}`
             : `Case ${idx + 1}`;
@@ -137,7 +157,7 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
                   {/* Line 1: Case Number, Title & compact status pill */}
                   <div
                     className={`flex items-start justify-between gap-2 ${
-                      isCustom ? "pr-8" : ""
+                      canDelete ? "pr-8" : ""
                     }`}
                   >
                     <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)] leading-snug">
@@ -190,7 +210,7 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
                 </div>
               </button>
 
-              {isCustom && (
+              {canDelete && (
                 <button
                   type="button"
                   aria-label={`Delete ${caseNumberLabel}`}
