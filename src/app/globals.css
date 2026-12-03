@@ -149,6 +149,21 @@ html[data-ax-mode="dark"] {
   animation: gc-subtitle-fade 0.65s cubic-bezier(0.16, 1, 0.3, 1) 1.05s forwards;
 }
 
+@keyframes gc-toast-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast-enter {
+  animation: gc-toast-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

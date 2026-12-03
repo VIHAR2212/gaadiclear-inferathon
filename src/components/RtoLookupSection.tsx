@@ -15,7 +15,8 @@ import {
 } from "@/lib/rto/lookup";
 import { formatInr } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
-import { AstryxBanner, AstryxButton, AstryxSurface } from "@/design-system/astryx/primitives";
+import { AstryxButton, AstryxSurface } from "@/design-system/astryx/primitives";
+import { useToast } from "@/components/ToastProvider";
 
 interface RtoLookupSectionProps {
   language: UiLanguage;
@@ -24,35 +25,34 @@ interface RtoLookupSectionProps {
 export function RtoLookupSection({ language }: RtoLookupSectionProps) {
   const dict = getDictionary(language);
   const t = dict.rtoLookup;
+  const toast = useToast();
 
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [record, setRecord] = useState<RtoVehicleRecord | null>(null);
 
   const performLookup = async (rawReg: string) => {
     const trimmed = rawReg.trim();
     if (!trimmed) {
-      setError(t.emptyError);
       setRecord(null);
+      toast.error(dict.toasts.rtoLookupFailedTitle, t.emptyError);
       return;
     }
 
     setLoading(true);
-    setError(null);
 
     try {
       const res = await fetch(`/api/rto-lookup?reg=${encodeURIComponent(trimmed)}`);
       const data = await res.json();
       if (!res.ok || !data.ok || !data.record) {
         setRecord(null);
-        setError(data.error || t.emptyError);
+        toast.error(dict.toasts.rtoLookupFailedTitle, data.error || t.emptyError);
         return;
       }
       setRecord(data.record as RtoVehicleRecord);
     } catch {
       setRecord(null);
-      setError("Lookup failed. Please try again.");
+      toast.error(dict.toasts.rtoLookupFailedTitle, "Lookup failed. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -70,7 +70,6 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
 
   const handleClear = () => {
     setQuery("");
-    setError(null);
     setRecord(null);
   };
 
@@ -146,7 +145,7 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
             <Search className="w-4 h-4" aria-hidden="true" />
             <span>{loading ? t.searching : t.searchBtn}</span>
           </AstryxButton>
-          {(record || error) && (
+          {record && (
             <AstryxButton
               type="button"
               variant="ghost"
@@ -159,12 +158,6 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
           )}
         </form>
       </div>
-
-      {error && (
-        <div className="mt-3">
-          <AstryxBanner tone="danger" description={error} role="alert" />
-        </div>
-      )}
 
       {record && statusMeta && (
         <div className="mt-5 pt-5 border-t border-[var(--ax-border)]">

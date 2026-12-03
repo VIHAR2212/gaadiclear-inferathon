@@ -16,14 +16,13 @@ import {
   getPlainSenderLabel,
 } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
-import { AstryxBanner, AstryxButton, AstryxSurface } from "@/design-system/astryx/primitives";
+import { AstryxButton, AstryxSurface } from "@/design-system/astryx/primitives";
 
 interface ArtifactStreamProps {
   artifacts: IncomingArtifact[];
   customDraft: string;
   loading: boolean;
   uploading: boolean;
-  uploadNotice: { type: "ok" | "error"; message: string } | null;
   language: UiLanguage;
   showSampleNocButton?: boolean;
   onDraftChange: (value: string) => void;
@@ -61,7 +60,6 @@ export const ArtifactStream = React.memo(function ArtifactStream({
   customDraft,
   loading,
   uploading,
-  uploadNotice,
   language,
   showSampleNocButton = false,
   onDraftChange,
@@ -172,14 +170,6 @@ export const ArtifactStream = React.memo(function ArtifactStream({
             onChange={handleFileChange}
             className="hidden"
           />
-
-          {uploadNotice && (
-            <AstryxBanner
-              tone={uploadNotice.type === "ok" ? "positive" : "danger"}
-              description={uploadNotice.message}
-              role={uploadNotice.type === "ok" ? "status" : "alert"}
-            />
-          )}
         </div>
 
         {/* Test live outgoing message guardrail */}

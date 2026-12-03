@@ -10,6 +10,7 @@
     "test": "tsx --test src/lib/security-and-rules.test.ts"
   },
   "dependencies": {
+    "jspdf": "^4.2.1",
     "lucide-react": "^0.460.0",
     "next": "14.2.18",
     "openai": "^4.73.0",

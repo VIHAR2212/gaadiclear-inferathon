@@ -169,6 +169,22 @@ export interface UiDictionary {
     orderFailed: string;
     verifyFailed: string;
   };
+  toasts: {
+    whatsappApprovedTitle: string;
+    payoutReleasedTitle: string;
+    actionFailedTitle: string;
+    dealCheckFailedTitle: string;
+    uploadSuccessTitle: string;
+    uploadFailedTitle: string;
+    escrowFundedTitle: string;
+    escrowFundingFailedTitle: string;
+    pdfDownloadedTitle: string;
+    pdfFailedTitle: string;
+    copiedTitle: string;
+    copiedDescription: string;
+    rtoLookupFailedTitle: string;
+    clarificationSavedTitle: string;
+  };
 }
 
 export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
@@ -210,7 +226,7 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
     copiedReply: "Copied",
     listenReply: "Listen",
     stopListening: "Stop",
-    downloadSummary: "Save",
+    downloadSummary: "Download Audit Summary",
     finalApprovalTitle: "Approval",
     payoutUnlocked: "Ready",
     payoutLocked: "Locked",
@@ -372,6 +388,22 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       orderFailed: "Could not start Test UPI escrow funding right now.",
       verifyFailed: "Could not verify escrow funding payment.",
     },
+    toasts: {
+      whatsappApprovedTitle: "WhatsApp reply approved",
+      payoutReleasedTitle: "Escrow payout released",
+      actionFailedTitle: "Action blocked",
+      dealCheckFailedTitle: "Deal check failed",
+      uploadSuccessTitle: "Document verified",
+      uploadFailedTitle: "Upload failed",
+      escrowFundedTitle: "Buyer funds locked in escrow",
+      escrowFundingFailedTitle: "Escrow funding failed",
+      pdfDownloadedTitle: "Audit Summary PDF downloaded",
+      pdfFailedTitle: "Could not generate PDF",
+      copiedTitle: "Message copied",
+      copiedDescription: "Ready to paste in WhatsApp.",
+      rtoLookupFailedTitle: "RTO lookup failed",
+      clarificationSavedTitle: "Clarification applied",
+    },
   },
 
   hi: {
@@ -412,7 +444,7 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
     copiedReply: "कॉपी हुआ",
     listenReply: "सुनें",
     stopListening: "रोकें",
-    downloadSummary: "सेव",
+    downloadSummary: "ऑडिट PDF डाउनलोड करें",
     finalApprovalTitle: "मंजूरी",
     payoutUnlocked: "तैयार",
     payoutLocked: "लॉक",
@@ -574,6 +606,22 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       orderFailed: "अभी टेस्ट UPI एस्क्रो शुरू नहीं हो सका।",
       verifyFailed: "एस्क्रो पेमेंट की पुष्टि नहीं हो सकी।",
     },
+    toasts: {
+      whatsappApprovedTitle: "व्हाट्सऐप जवाब मंजूर हुआ",
+      payoutReleasedTitle: "एस्क्रो पेमेंट रिलीज़ हुआ",
+      actionFailedTitle: "कार्रवाई रोकी गई",
+      dealCheckFailedTitle: "डील जांच विफल हुई",
+      uploadSuccessTitle: "दस्तावेज़ सत्यापित हुआ",
+      uploadFailedTitle: "अपलोड विफल हुआ",
+      escrowFundedTitle: "एस्क्रो में पैसे लॉक हो गए",
+      escrowFundingFailedTitle: "एस्क्रो फंडिंग विफल",
+      pdfDownloadedTitle: "ऑडिट सारांश PDF डाउनलोड हुई",
+      pdfFailedTitle: "PDF बन नहीं सकी",
+      copiedTitle: "संदेश कॉपी हो गया",
+      copiedDescription: "WhatsApp में पेस्ट करने के लिए तैयार।",
+      rtoLookupFailedTitle: "RTO जांच विफल",
+      clarificationSavedTitle: "पुष्टि लागू की गई",
+    },
   },
 
   mr: {
@@ -614,7 +662,7 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
     copiedReply: "कॉपी झाले",
     listenReply: "ऐका",
     stopListening: "थांबवा",
-    downloadSummary: "सेव्ह",
+    downloadSummary: "ऑडिट PDF डाउनलोड करा",
     finalApprovalTitle: "मंजुरी",
     payoutUnlocked: "तयार",
     payoutLocked: "लॉक",
@@ -775,6 +823,22 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       fundedBadgePrefix: "एस्क्रोमध्ये पैसे लॉक झाले · पेमेंट ID #",
       orderFailed: "सध्या टेस्ट UPI एस्क्रो सुरू करता आले नाही.",
       verifyFailed: "एस्क्रो पेमेंट पडताळता आले नाही.",
+    },
+    toasts: {
+      whatsappApprovedTitle: "व्हॉट्सॲप उत्तर मंजूर झाले",
+      payoutReleasedTitle: "एस्क्रो पेमेंट जारी झाले",
+      actionFailedTitle: "कृती थांबवली आहे",
+      dealCheckFailedTitle: "डील तपासणी अयशस्वी",
+      uploadSuccessTitle: "दस्तऐवज पडताळला गेला",
+      uploadFailedTitle: "अपलोड अयशस्वी झाले",
+      escrowFundedTitle: "एस्क्रोमध्ये पैसे लॉक झाले",
+      escrowFundingFailedTitle: "एस्क्रो फंडिंग अयशस्वी",
+      pdfDownloadedTitle: "ऑडिट सारांश PDF डाउनलोड झाली",
+      pdfFailedTitle: "PDF तयार करता आली नाही",
+      copiedTitle: "संदेश कॉपी झाला",
+      copiedDescription: "WhatsApp वर पेस्ट करण्यासाठी तयार.",
+      rtoLookupFailedTitle: "RTO तपासणी अयशस्वी",
+      clarificationSavedTitle: "स्पष्टीकरण लागू केले",
     },
   },
 };

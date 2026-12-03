@@ -7,6 +7,7 @@ import { getPlainLanguageLabel } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { AstryxButton } from "@/design-system/astryx/primitives";
 import { buildWhatsAppDispatchUrl } from "@/lib/escrow/razorpay";
+import { useToast } from "@/components/ToastProvider";
 
 interface WhatsAppReplyBoxProps {
   analysis: DealAnalysisResult;
@@ -18,6 +19,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
   language,
 }: WhatsAppReplyBoxProps) {
   const dict = getDictionary(language);
+  const toast = useToast();
   const { outgoing_message } = analysis;
   const languageLabel = getPlainLanguageLabel(outgoing_message.language);
   const canDispatchOnWhatsApp = outgoing_message.guardrail_passed === true;
@@ -42,6 +44,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
     try {
       await navigator.clipboard.writeText(outgoing_message.text);
       setCopied(true);
+      toast.info(dict.toasts.copiedTitle, dict.toasts.copiedDescription);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       // Ignore clipboard failure in restricted iframes

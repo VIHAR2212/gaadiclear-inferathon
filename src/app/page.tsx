@@ -5,6 +5,7 @@ import {
   Calculator,
   ClipboardCheck,
   FileCheck2,
+  FileDown,
   History,
   Moon,
   RotateCcw,
@@ -16,7 +17,6 @@ import { ALL_PRESETS } from "@/lib/data/presets";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { useAstryxTheme } from "@/design-system/astryx/ThemeProvider";
 import {
-  AstryxBanner,
   AstryxButton,
   AstryxSegmentedControl,
   AstryxStepper,
@@ -28,7 +28,11 @@ import { ArtifactStream } from "@/components/ArtifactStream";
 import { PayoutSummary } from "@/components/PayoutSummary";
 import { MandatoryChecks } from "@/components/MandatoryChecks";
 import { WhatsAppReplyBox } from "@/components/WhatsAppReplyBox";
-import { ApprovalGate, ClientAuditReceipt } from "@/components/ApprovalGate";
+import {
+  ApprovalGate,
+  ClientAuditReceipt,
+  EscrowFundingState,
+} from "@/components/ApprovalGate";
 import { ClarificationBox } from "@/components/ClarificationBox";
 import { ModelTracePanel } from "@/components/ModelTracePanel";
 import { OwnCarCalculator } from "@/components/OwnCarCalculator";
@@ -36,12 +40,16 @@ import { RtoChecklist } from "@/components/RtoChecklist";
 import { AuditReceiptsPanel } from "@/components/AuditReceiptsPanel";
 import { RtoLookupSection } from "@/components/RtoLookupSection";
 import { WelcomeSplash } from "@/components/WelcomeSplash";
+import { useToast } from "@/components/ToastProvider";
 import { ClarificationReply } from "@/lib/sie/pipeline";
+import { formatInr } from "@/lib/ui/plain-labels";
+import { downloadAuditSummaryPdf } from "@/lib/pdf/audit-summary-pdf";
 
 type ActiveTab = "deals" | "calculator" | "checklist" | "receipts";
 
 export default function GaadiClearDashboard() {
   const { mode, toggleMode } = useAstryxTheme();
+  const toast = useToast();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("deals");
   const [language, setLanguage] = useState<UiLanguage>("en");
@@ -52,17 +60,12 @@ export default function GaadiClearDashboard() {
   const [customDraft, setCustomDraft] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
-  const [pipelineError, setPipelineError] = useState<string | null>(null);
-  const [uploadNotice, setUploadNotice] = useState<{
-    type: "ok" | "error";
-    message: string;
-  } | null>(null);
   const [submittingAction, setSubmittingAction] = useState<
     "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW" | null
   >(null);
   const [whatsappReceipt, setWhatsappReceipt] = useState<ClientAuditReceipt | null>(null);
   const [payoutReceipt, setPayoutReceipt] = useState<ClientAuditReceipt | null>(null);
-  const [approvalError, setApprovalError] = useState<string | null>(null);
+  const [escrowFunding, setEscrowFunding] = useState<EscrowFundingState | null>(null);
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
   const [introReplayCount, setIntroReplayCount] = useState<number>(0);
   const [mobileDealPane, setMobileDealPane] = useState<"analysis" | "papers">("analysis");
@@ -92,8 +95,6 @@ export default function GaadiClearDashboard() {
 
       if (!options?.silent) {
         setLoading(true);
-        setPipelineError(null);
-        setApprovalError(null);
         setWhatsappReceipt(null);
         setPayoutReceipt(null);
       }
@@ -115,18 +116,29 @@ export default function GaadiClearDashboard() {
 
         if (!res.ok || !data.ok || !data.result) {
           if (!options?.silent) {
-            setPipelineError(data.error || dict.errors.analyzeFailed);
+            toast.error(
+              dict.toasts.dealCheckFailedTitle,
+              data.error || dict.errors.analyzeFailed
+            );
           }
           return;
         }
         setAnalysis(data.result);
         setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
+        if (options?.clarificationReply) {
+          toast.success(
+            dict.toasts.clarificationSavedTitle,
+            `${dict.finalPayableLabel}: ${formatInr(
+              data.result.escrow_calculation.net_payable_on_clearance_inr
+            )}`
+          );
+        }
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
         }
         if (!options?.silent) {
-          setPipelineError(dict.errors.analyzeNetwork);
+          toast.error(dict.toasts.dealCheckFailedTitle, dict.errors.analyzeNetwork);
         }
       } finally {
         if (!controller.signal.aborted && !options?.silent) {
@@ -134,7 +146,14 @@ export default function GaadiClearDashboard() {
         }
       }
     },
-    [dict.errors.analyzeFailed, dict.errors.analyzeNetwork]
+    [
+      dict.errors.analyzeFailed,
+      dict.errors.analyzeNetwork,
+      dict.finalPayableLabel,
+      dict.toasts.clarificationSavedTitle,
+      dict.toasts.dealCheckFailedTitle,
+      toast,
+    ]
   );
 
   // Hydrate initial stateless HMAC dealStateToken quietly on first load
@@ -147,7 +166,7 @@ export default function GaadiClearDashboard() {
     (preset: DemoCasePreset) => {
       setSelectedPreset(preset);
       setUploadedArtifacts([]);
-      setUploadNotice(null);
+      setEscrowFunding(null);
       setCustomDraft("");
       setMobileDealPane("analysis");
       setAnalysis(preset.expectedResult);
@@ -183,9 +202,6 @@ export default function GaadiClearDashboard() {
       activeRequestRef.current?.abort();
       setLoading(false);
       setUploading(true);
-      setUploadNotice(null);
-      setApprovalError(null);
-      setPipelineError(null);
       setWhatsappReceipt(null);
       setPayoutReceipt(null);
       try {
@@ -195,10 +211,7 @@ export default function GaadiClearDashboard() {
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          setUploadNotice({
-            type: "error",
-            message: data.error || dict.errors.uploadInvalid,
-          });
+          toast.error(dict.toasts.uploadFailedTitle, data.error || dict.errors.uploadInvalid);
           return;
         }
 
@@ -209,15 +222,12 @@ export default function GaadiClearDashboard() {
           setAnalysis(data.result);
         }
         setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
-        setUploadNotice({
-          type: "ok",
-          message: `${dict.errors.uploadSuccessPrefix} "${data.artifact?.label || "Uploaded File"}" ${dict.errors.uploadSuccessSuffix}`,
-        });
+        toast.success(
+          dict.toasts.uploadSuccessTitle,
+          `${dict.errors.uploadSuccessPrefix} "${data.artifact?.label || "Uploaded File"}" ${dict.errors.uploadSuccessSuffix}`
+        );
       } catch {
-        setUploadNotice({
-          type: "error",
-          message: dict.errors.uploadNetwork,
-        });
+        toast.error(dict.toasts.uploadFailedTitle, dict.errors.uploadNetwork);
       } finally {
         setUploading(false);
       }
@@ -227,6 +237,9 @@ export default function GaadiClearDashboard() {
       dict.errors.uploadNetwork,
       dict.errors.uploadSuccessPrefix,
       dict.errors.uploadSuccessSuffix,
+      dict.toasts.uploadFailedTitle,
+      dict.toasts.uploadSuccessTitle,
+      toast,
     ]
   );
 
@@ -251,7 +264,6 @@ export default function GaadiClearDashboard() {
   const submitApproval = useCallback(
     async (action: "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW") => {
       setSubmittingAction(action);
-      setApprovalError(null);
       try {
         const res = await fetch("/api/approve", {
           method: "POST",
@@ -266,17 +278,26 @@ export default function GaadiClearDashboard() {
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          setApprovalError(data.error || dict.errors.approvalBlocked);
+          toast.error(dict.toasts.actionFailedTitle, data.error || dict.errors.approvalBlocked);
           return;
         }
 
+        const receipt = data.receipt as ClientAuditReceipt;
         if (action === "SEND_WHATSAPP_REPLY") {
-          setWhatsappReceipt(data.receipt as ClientAuditReceipt);
+          setWhatsappReceipt(receipt);
+          toast.success(
+            dict.toasts.whatsappApprovedTitle,
+            `${receipt.receipt_id} · ${dict.approvalReceipts.savedProofPrefix}${receipt.snapshot_hash.slice(0, 10)}`
+          );
         } else {
-          setPayoutReceipt(data.receipt as ClientAuditReceipt);
+          setPayoutReceipt(receipt);
+          toast.success(
+            dict.toasts.payoutReleasedTitle,
+            `${formatInr(receipt.net_payable_inr)} · ${receipt.receipt_id}`
+          );
         }
       } catch {
-        setApprovalError(dict.errors.approvalNetwork);
+        toast.error(dict.toasts.actionFailedTitle, dict.errors.approvalNetwork);
       } finally {
         setSubmittingAction(null);
       }
@@ -285,9 +306,14 @@ export default function GaadiClearDashboard() {
       analysis.deal_id,
       analysis.escrow_calculation.net_payable_on_clearance_inr,
       dealStateToken,
+      dict.approvalReceipts.savedProofPrefix,
       dict.errors.approvalBlocked,
       dict.errors.approvalNetwork,
+      dict.toasts.actionFailedTitle,
+      dict.toasts.payoutReleasedTitle,
+      dict.toasts.whatsappApprovedTitle,
       selectedPreset.id,
+      toast,
     ]
   );
 
@@ -295,6 +321,30 @@ export default function GaadiClearDashboard() {
     () => [...selectedPreset.artifacts, ...uploadedArtifacts],
     [selectedPreset.artifacts, uploadedArtifacts]
   );
+
+  const handleDownloadAuditPdf = useCallback(() => {
+    try {
+      const { filename } = downloadAuditSummaryPdf({
+        analysis,
+        artifacts: combinedArtifacts,
+        escrowFunding,
+        whatsappReceipt,
+        payoutReceipt,
+      });
+      toast.success(dict.toasts.pdfDownloadedTitle, filename);
+    } catch {
+      toast.error(dict.toasts.pdfFailedTitle, "Please try downloading again.");
+    }
+  }, [
+    analysis,
+    combinedArtifacts,
+    dict.toasts.pdfDownloadedTitle,
+    dict.toasts.pdfFailedTitle,
+    escrowFunding,
+    payoutReceipt,
+    toast,
+    whatsappReceipt,
+  ]);
 
   const hasPendingLoanNoc =
     analysis.extracted_records.hypothecation.active_on_rc &&
@@ -468,12 +518,6 @@ export default function GaadiClearDashboard() {
                 onSelect={handleSelectCase}
               />
 
-              {pipelineError && (
-                <div className="mb-4 sm:mb-6">
-                  <AstryxBanner tone="danger" description={pipelineError} role="alert" />
-                </div>
-              )}
-
               {/* Mobile View Switcher (< lg): puts Deal Analysis immediately above the fold without scrolling past raw papers */}
               <div className="lg:hidden mb-3.5">
                 <AstryxSegmentedControl
@@ -498,7 +542,6 @@ export default function GaadiClearDashboard() {
                   customDraft={customDraft}
                   loading={loading}
                   uploading={uploading}
-                  uploadNotice={uploadNotice}
                   language={language}
                   showSampleNocButton={hasPendingLoanNoc}
                   onDraftChange={setCustomDraft}
@@ -516,19 +559,19 @@ export default function GaadiClearDashboard() {
                   }`}
                 >
                   {/* Compact vertical-friendly stepper header on mobile, horizontal bar on desktop */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-5 mb-3 sm:mb-5 border-b border-[var(--ax-border)]">
-                    <div className="flex sm:hidden items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[var(--ax-text-muted)] tabular-nums">
+                  <div className="flex flex-col gap-3 pb-3 sm:pb-4 mb-3.5 sm:mb-5 border-b border-[var(--ax-border)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--ax-text-muted)] tabular-nums shrink-0">
                         {progressSteps.filter((s) => s.state === "complete").length}/
-                        {progressSteps.length} steps done
+                        {progressSteps.length} steps
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 sm:gap-2">
                         {hasPendingLoanNoc && (
                           <AstryxButton
                             variant="secondary"
                             disabled={uploading}
                             onClick={handleTrySampleNoc}
-                            className="min-h-[34px] px-2.5 py-1 text-xs"
+                            className="sm:hidden min-h-[36px] px-2.5 py-1 text-xs"
                           >
                             <FileCheck2
                               className="w-3.5 h-3.5 text-[var(--ax-positive)]"
@@ -539,26 +582,24 @@ export default function GaadiClearDashboard() {
                         )}
                         <AstryxButton
                           variant="secondary"
+                          onClick={handleDownloadAuditPdf}
+                          className="min-h-[36px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 text-xs"
+                        >
+                          <FileDown className="w-3.5 h-3.5 text-[var(--ax-accent)] shrink-0" aria-hidden="true" />
+                          <span>{dict.downloadSummary}</span>
+                        </AstryxButton>
+                        <AstryxButton
+                          variant="ghost"
                           onClick={() => setShowRawJson((prev) => !prev)}
-                          className="min-h-[34px] px-2.5 py-1 text-xs"
+                          className="min-h-[36px] sm:min-h-[34px] px-2 py-1 text-xs"
                         >
                           {showRawJson ? dict.showSimpleView : dict.showRawJson}
                         </AstryxButton>
                       </div>
                     </div>
 
-                    <div className="w-full sm:flex-1 sm:min-w-[240px]">
+                    <div className="w-full">
                       <AstryxStepper steps={progressSteps} />
-                    </div>
-
-                    <div className="hidden sm:flex items-center justify-end gap-2 shrink-0">
-                      <AstryxButton
-                        variant="secondary"
-                        onClick={() => setShowRawJson((prev) => !prev)}
-                        className="min-h-[34px] px-3 py-1 text-xs"
-                      >
-                        {showRawJson ? dict.showSimpleView : dict.showRawJson}
-                      </AstryxButton>
                     </div>
                   </div>
 
@@ -597,7 +638,8 @@ export default function GaadiClearDashboard() {
                         submittingAction={submittingAction}
                         whatsappReceipt={whatsappReceipt}
                         payoutReceipt={payoutReceipt}
-                        errorMessage={approvalError}
+                        escrowFunding={escrowFunding}
+                        onEscrowFunded={setEscrowFunding}
                         onApproveWhatsApp={() => submitApproval("SEND_WHATSAPP_REPLY")}
                         onApprovePayout={() => submitApproval("RELEASE_ESCROW")}
                       />

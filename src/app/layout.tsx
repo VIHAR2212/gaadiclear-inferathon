@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import "./globals.css";
 import { AstryxThemeProvider } from "@/design-system/astryx/ThemeProvider";
+import { ToastProvider } from "@/components/ToastProvider";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -50,7 +51,7 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased min-h-screen bg-[var(--ax-canvas)] text-[var(--ax-text-primary)] selection:bg-[var(--ax-accent)] selection:text-[var(--ax-accent-fg)]">
         <AstryxThemeProvider defaultTheme="ledger" defaultMode="light">
-          {children}
+          <ToastProvider>{children}</ToastProvider>
         </AstryxThemeProvider>
         <Script
           src="https://checkout.razorpay.com/v1/checkout.js"

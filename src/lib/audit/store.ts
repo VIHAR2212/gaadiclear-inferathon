@@ -41,14 +41,33 @@ interface StoredDealState {
 
 const DEAL_STATE_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 
-// Ephemeral per-process fallback secret when APPROVAL_SECRET / SIE_API_KEY env vars are not configured
-const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
+interface GaadiClearRuntimeStore {
+  ephemeralFallbackSecret: string;
+  verifiedDealsByCase: Map<string, StoredDealState>;
+  verifiedDealsByDealId: Map<string, StoredDealState>;
+  uploadedArtifactsByCase: Map<string, IncomingArtifact[]>;
+  releasedEscrowKeys: Set<string>;
+}
 
-// Server-side verified state store keyed by caseId and dealId (local dev / single-container fallback)
-const verifiedDealsByCase = new Map<string, StoredDealState>();
-const verifiedDealsByDealId = new Map<string, StoredDealState>();
-const uploadedArtifactsByCase = new Map<string, IncomingArtifact[]>();
-const releasedEscrowKeys = new Set<string>();
+const globalForAudit = globalThis as typeof globalThis & {
+  __gaadiClearAuditStore?: GaadiClearRuntimeStore;
+};
+
+const runtimeStore: GaadiClearRuntimeStore =
+  globalForAudit.__gaadiClearAuditStore ??
+  (globalForAudit.__gaadiClearAuditStore = {
+    ephemeralFallbackSecret: crypto.randomBytes(32).toString("hex"),
+    verifiedDealsByCase: new Map<string, StoredDealState>(),
+    verifiedDealsByDealId: new Map<string, StoredDealState>(),
+    uploadedArtifactsByCase: new Map<string, IncomingArtifact[]>(),
+    releasedEscrowKeys: new Set<string>(),
+  });
+
+// Server-side verified state store keyed by caseId and dealId (shared across Next.js route bundles)
+const verifiedDealsByCase = runtimeStore.verifiedDealsByCase;
+const verifiedDealsByDealId = runtimeStore.verifiedDealsByDealId;
+const uploadedArtifactsByCase = runtimeStore.uploadedArtifactsByCase;
+const releasedEscrowKeys = runtimeStore.releasedEscrowKeys;
 
 let stateVersionCounter = 1;
 let auditRecordsCache: AuditReceipt[] | null = null;
@@ -69,7 +88,7 @@ function getAuditSigningSecret(): string {
   if (sieKey && sieKey !== "your_superlinked_sie_api_key_here") {
     return sieKey;
   }
-  return EPHEMERAL_FALLBACK_SECRET;
+  return runtimeStore.ephemeralFallbackSecret;
 }
 
 function ensureSeeded() {

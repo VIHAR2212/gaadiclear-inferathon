@@ -6,6 +6,17 @@ import os from "node:os";
 import { NextRequest } from "next/server";
 import { ALL_PRESETS, getPresetById } from "./data/presets";
 import {
+  defaultToastDurationMs,
+  enqueueToast,
+  MAX_VISIBLE_TOASTS,
+  removeToast,
+} from "./ui/toast-store";
+import {
+  buildAuditSummaryReportData,
+  generateAuditSummaryPdfBytes,
+  sanitizePdfText,
+} from "./pdf/audit-summary-pdf";
+import {
   enforceDealInvariants,
   evaluateEscrowEligibility,
   redactPiiInDeal,
@@ -934,4 +945,84 @@ test("WhatsApp Dispatch: buildWhatsAppDispatchUrl encodes EN/HI/MR message text 
     "Namaste! ₹4,35,000 ready for MH12AB4589 & Form 35."
   );
 });
+
+test("Global Toast Queue: enqueueToast deduplicates, caps visible stack, and applies tone durations", () => {
+  assert.equal(defaultToastDurationMs("success"), 4200);
+  assert.equal(defaultToastDurationMs("error"), 6000);
+
+  let queue = enqueueToast([], { tone: "success", title: "WhatsApp reply approved", description: "RCPT-1" }, "t1", 100);
+  assert.equal(queue.length, 1);
+
+  // Deduplicating identical consecutive toast replaces id without duplicating item
+  queue = enqueueToast(queue, { tone: "success", title: "WhatsApp reply approved", description: "RCPT-1" }, "t2", 200);
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].id, "t2");
+
+  // Pushing more than MAX_VISIBLE_TOASTS keeps only the newest MAX_VISIBLE_TOASTS
+  for (let i = 3; i <= 8; i += 1) {
+    queue = enqueueToast(queue, { tone: "info", title: `Notice ${i}` }, `t${i}`, i * 100);
+  }
+  assert.equal(queue.length, MAX_VISIBLE_TOASTS);
+  assert.equal(queue[queue.length - 1].title, "Notice 8");
+
+  // Dismiss removes target toast cleanly
+  const afterDismiss = removeToast(queue, "t8");
+  assert.equal(afterDismiss.length, MAX_VISIBLE_TOASTS - 1);
+  assert.equal(afterDismiss.some((t) => t.id === "t8"), false);
+});
+
+test("Audit Summary PDF: generates valid PDF binary with verified vehicle, escrow, and lock metadata", () => {
+  assert.equal(sanitizePdfText("Pay ₹4,35,000 — safe · verified"), "Pay INR 4,35,000 - safe | verified");
+
+  const case1 = getPresetById("case-1")!;
+  const case1Pdf = generateAuditSummaryPdfBytes({
+    analysis: case1.expectedResult,
+    artifacts: case1.artifacts,
+    escrowFunding: {
+      paymentId: "pay_test_9911",
+      orderId: "order_test_9911",
+      verifiedAt: "2026-12-02T20:50:00.000Z",
+      mockMode: true,
+    },
+    whatsappReceipt: {
+      receipt_id: "RCPT-WA-001",
+      action: "SEND_WHATSAPP_REPLY",
+      approved_at: "2026-12-02T20:51:00.000Z",
+      hash_algorithm: "HMAC-SHA256",
+      snapshot_hash: "a".repeat(64),
+      net_payable_inr: 435000,
+    },
+    payoutReceipt: {
+      receipt_id: "RCPT-PAY-002",
+      action: "RELEASE_ESCROW",
+      approved_at: "2026-12-02T20:52:00.000Z",
+      hash_algorithm: "HMAC-SHA256",
+      snapshot_hash: "b".repeat(64),
+      net_payable_inr: 435000,
+    },
+    generatedAt: new Date("2026-12-02T20:55:00.000Z"),
+  });
+
+  assert.equal(case1Pdf.filename, "GC-2026-MH12-8841-audit-summary.pdf");
+  assert.ok(case1Pdf.bytes.byteLength > 2500, "Generated PDF should have complete vector content");
+  const rawPdfString = Buffer.from(case1Pdf.bytes).toString("latin1");
+  assert.ok(rawPdfString.startsWith("%PDF-"), "Binary must start with standard %PDF- header");
+  assert.ok(rawPdfString.includes("%%EOF"), "Binary must end with standard %%EOF marker");
+  assert.ok(rawPdfString.includes("MH12AB4589"), "PDF must include verified registration number");
+  assert.ok(rawPdfString.includes("Hyundai i20 Asta 2021"), "PDF must include vehicle model");
+  assert.ok(rawPdfString.includes("SAFE TO PAY - UNLOCKED"), "PDF must include clearance status");
+  assert.ok(rawPdfString.includes("RCPT-PAY-002"), "PDF must include payout receipt when approved");
+
+  // Verify locked Case 4 holds payout and surfaces hold reason in PDF report data
+  const case4 = getPresetById("case-4")!;
+  const case4Data = buildAuditSummaryReportData({
+    analysis: case4.expectedResult,
+    artifacts: case4.artifacts,
+  });
+  assert.equal(case4Data.payoutUnlocked, false);
+  assert.equal(case4Data.payoutStatusLabel, "PAYMENT LOCKED - HOLD");
+  assert.ok(case4Data.lockReason && case4Data.lockReason.length > 0);
+  assert.equal(case4Data.documents.length, case4.artifacts.length);
+});
+
 

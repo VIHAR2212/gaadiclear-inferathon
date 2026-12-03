@@ -2,11 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { DealAnalysisResult } from "@/types/deal";
-import { CheckCircle2, Download, Lock, MessageSquare, ShieldCheck, Unlock } from "lucide-react";
+import { CheckCircle2, Lock, MessageSquare, ShieldCheck, Unlock } from "lucide-react";
 import { evaluateEscrowEligibility } from "@/lib/rules/rto-engine";
 import { formatInr } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { AstryxBanner, AstryxButton } from "@/design-system/astryx/primitives";
+import { useToast } from "@/components/ToastProvider";
 
 export interface ClientAuditReceipt {
   receipt_id: string;
@@ -17,7 +18,7 @@ export interface ClientAuditReceipt {
   net_payable_inr: number;
 }
 
-interface EscrowFundingState {
+export interface EscrowFundingState {
   paymentId: string;
   orderId: string;
   verifiedAt: string;
@@ -67,7 +68,8 @@ interface ApprovalGateProps {
   submittingAction: "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW" | null;
   whatsappReceipt: ClientAuditReceipt | null;
   payoutReceipt: ClientAuditReceipt | null;
-  errorMessage: string | null;
+  escrowFunding: EscrowFundingState | null;
+  onEscrowFunded: (funding: EscrowFundingState | null) => void;
   onApproveWhatsApp: () => void;
   onApprovePayout: () => void;
 }
@@ -79,24 +81,21 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   submittingAction,
   whatsappReceipt,
   payoutReceipt,
-  errorMessage,
+  escrowFunding,
+  onEscrowFunded,
   onApproveWhatsApp,
   onApprovePayout,
 }: ApprovalGateProps) {
   const dict = getDictionary(language);
+  const toast = useToast();
   const eligibility = React.useMemo(() => evaluateEscrowEligibility(analysis), [analysis]);
   const canPay = analysis.escrow_calculation.payout_unlocked && eligibility.eligible;
   const formattedNet = formatInr(analysis.escrow_calculation.net_payable_on_clearance_inr);
   const lockReason = !canPay ? eligibility.lockReason || dict.errors.lockedFallback : null;
 
   const [fundingLoading, setFundingLoading] = useState(false);
-  const [fundingError, setFundingError] = useState<string | null>(null);
-  const [escrowFunding, setEscrowFunding] = useState<EscrowFundingState | null>(null);
 
-  // Reset per-deal Razorpay escrow funding badge when switching deals
   useEffect(() => {
-    setEscrowFunding(null);
-    setFundingError(null);
     setFundingLoading(false);
   }, [analysis.deal_id]);
 
@@ -122,18 +121,26 @@ export const ApprovalGate = React.memo(function ApprovalGate({
       });
       const verifyData = await verifyRes.json();
       if (!verifyRes.ok || !verifyData.verified) {
-        setFundingError(verifyData.error || dict.escrowFunding.verifyFailed);
+        toast.error(
+          dict.toasts.escrowFundingFailedTitle,
+          verifyData.error || dict.escrowFunding.verifyFailed
+        );
         return;
       }
 
-      setEscrowFunding({
+      const verifiedState: EscrowFundingState = {
         paymentId: String(verifyData.paymentId),
         orderId: String(verifyData.orderId),
         verifiedAt: String(verifyData.verifiedAt),
         mockMode: Boolean(verifyData.mockMode),
-      });
+      };
+      onEscrowFunded(verifiedState);
+      toast.success(
+        dict.toasts.escrowFundedTitle,
+        `${formatInr(escrowAmountInr)} · Payment ID #${verifiedState.paymentId}`
+      );
     } catch {
-      setFundingError(dict.escrowFunding.verifyFailed);
+      toast.error(dict.toasts.escrowFundingFailedTitle, dict.escrowFunding.verifyFailed);
     } finally {
       setFundingLoading(false);
     }
@@ -141,7 +148,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
 
   const handleLockEscrowFunds = async () => {
     setFundingLoading(true);
-    setFundingError(null);
 
     try {
       const orderRes = await fetch("/api/escrow/order", {
@@ -155,7 +161,10 @@ export const ApprovalGate = React.memo(function ApprovalGate({
       });
       const orderData = await orderRes.json();
       if (!orderRes.ok || !orderData.orderId) {
-        setFundingError(orderData.error || dict.escrowFunding.orderFailed);
+        toast.error(
+          dict.toasts.escrowFundingFailedTitle,
+          orderData.error || dict.escrowFunding.orderFailed
+        );
         setFundingLoading(false);
         return;
       }
@@ -244,60 +253,12 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         return;
       }
 
-      setFundingError(dict.escrowFunding.orderFailed);
+      toast.error(dict.toasts.escrowFundingFailedTitle, dict.escrowFunding.orderFailed);
       setFundingLoading(false);
     } catch {
-      setFundingError(dict.escrowFunding.orderFailed);
+      toast.error(dict.toasts.escrowFundingFailedTitle, dict.escrowFunding.orderFailed);
       setFundingLoading(false);
     }
-  };
-
-  const handleDownloadSummary = () => {
-    const lines = [
-      "GaadiClear — Used-Car Escrow & RTO Safety Summary",
-      `Deal ID: ${analysis.deal_id}`,
-      `Car: ${analysis.vehicle_match.model_name} (${analysis.vehicle_match.registration_number})`,
-      `Chassis Last 5: ...${analysis.vehicle_match.chassis_last_5} (${Math.round(
-        analysis.vehicle_match.match_confidence * 100
-      )}% match)`,
-      `Status: ${analysis.status}`,
-      "",
-      `Agreed Car Price: ${formatInr(analysis.extracted_records.agreed_price_inr)}`,
-      `Token Paid via UPI: ${formatInr(analysis.extracted_records.token_paid_upi_inr)}`,
-      `Traffic Fines Deducted: ${formatInr(analysis.escrow_calculation.deductions_inr)}`,
-      `Final Payable to Seller: ${formattedNet} (${canPay ? "UNLOCKED" : "LOCKED"})`,
-      "",
-      "WhatsApp Message:",
-      analysis.outgoing_message.text,
-    ];
-    if (escrowFunding) {
-      lines.push(
-        "",
-        `Escrow Funding Status: FUNDED_IN_ESCROW (Payment ID: ${escrowFunding.paymentId} | Order ID: ${escrowFunding.orderId})`
-      );
-    }
-    if (whatsappReceipt) {
-      lines.push(
-        "",
-        `WhatsApp Audit Receipt: ${whatsappReceipt.receipt_id} (${whatsappReceipt.hash_algorithm}: ${whatsappReceipt.snapshot_hash})`
-      );
-    }
-    if (payoutReceipt) {
-      lines.push(
-        "",
-        `Escrow Payout Receipt: ${payoutReceipt.receipt_id} (${payoutReceipt.hash_algorithm}: ${payoutReceipt.snapshot_hash})`
-      );
-    }
-
-    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${analysis.deal_id}-safety-summary.txt`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -323,15 +284,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             {canPay ? dict.payoutUnlocked : dict.payoutLocked}
           </span>
         </div>
-
-        <AstryxButton
-          variant="ghost"
-          onClick={handleDownloadSummary}
-          className="min-h-[40px] sm:min-h-[34px] px-2.5 py-1 text-xs"
-        >
-          <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          {dict.downloadSummary}
-        </AstryxButton>
       </div>
 
       {/* Optional Razorpay Test UPI Escrow Funding Step */}
@@ -374,8 +326,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             </AstryxButton>
           </div>
         )}
-
-        {fundingError && <AstryxBanner tone="danger" description={fundingError} role="alert" />}
       </div>
 
       <div className="flex flex-col sm:flex-row gap-2.5">
@@ -433,8 +383,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
       </div>
 
       {lockReason && <AstryxBanner tone="danger" description={lockReason} role="status" />}
-
-      {errorMessage && <AstryxBanner tone="danger" description={errorMessage} role="alert" />}
 
       {(whatsappReceipt || payoutReceipt) && (
         <div className="pt-3 border-t border-[var(--ax-border)] space-y-1.5 text-xs">
