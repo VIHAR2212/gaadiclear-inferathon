@@ -661,7 +661,7 @@ export default function GaadiClearDashboard() {
                         onApproveWhatsApp={() => submitApproval("SEND_WHATSAPP_REPLY")}
                         onApprovePayout={() => submitApproval("RELEASE_ESCROW")}
                       />
-                      <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] px-4 pb-4">
+                      <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] px-4">
                         <ModelTracePanel trace={analysis.sie_trace} language={language} />
                       </div>
                     </>
@@ -709,7 +709,7 @@ export default function GaadiClearDashboard() {
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-dock)] border-t border-[var(--border)] pb-safe"
       >
-        <div className="grid grid-cols-4 h-[60px] max-w-lg mx-auto px-1">
+        <div className="grid grid-cols-4 h-[60px] max-w-lg mx-auto">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             const Icon = item.Icon;
@@ -731,7 +731,7 @@ export default function GaadiClearDashboard() {
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-0 inset-x-4 h-[2px] rounded-b-full bg-[var(--accent)]"
+                    className="absolute top-[-1px] inset-x-0 h-[2px] bg-[var(--accent)]"
                   />
                 )}
                 <Icon className="w-5 h-5 shrink-0" strokeWidth={active ? 2 : 1.75} aria-hidden="true" />

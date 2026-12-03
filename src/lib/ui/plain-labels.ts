@@ -6,7 +6,6 @@ import {
   SieTraceStep,
 } from "@/types/deal";
 import { MIN_MATCH_CONFIDENCE } from "@/lib/rules/rto-engine";
-import { lookupRtoRegistration } from "@/lib/rto/lookup";
 
 export interface PlainScenarioMeta {
   caseNumber: string;
@@ -93,6 +92,54 @@ export function formatRedactedPiiFooter(fields: readonly string[]): string {
   }
 
   return [...addresses, ...phones, ...ids].join(" · ");
+}
+
+/**
+ * Keeps vehicle titles on one crisp line in the Dark Asphalt anchor card:
+ * e.g., "Honda City V MT (Silver, 2021)" -> "Honda City V MT · 2021",
+ *       "Hyundai i20 Asta 2021" -> "Hyundai i20 Asta · 2021".
+ */
+export function formatCompactVehicleTitle(modelName: string): string {
+  const trimmed = modelName.trim();
+  if (!trimmed) return "";
+
+  const stripTrailingColor = (base: string) =>
+    base.replace(/\s+\b(Silver|White|Black|Grey|Gray|Red|Blue|Brown|Metallic)\b\s*$/i, "").trim();
+
+  const parenYear = trimmed.match(/\(([^)]*?(?:19|20)\d{2})\)\s*$/);
+  if (parenYear) {
+    const year = parenYear[1].match(/(?:19|20)\d{2}/)?.[0];
+    const base = stripTrailingColor(trimmed.slice(0, parenYear.index).trim());
+    if (base && year) return `${base} · ${year}`;
+  }
+
+  const trailingYear = trimmed.match(/^(.+?)\s+((?:19|20)\d{2})$/);
+  if (trailingYear) {
+    return `${stripTrailingColor(trailingYear[1].trim())} · ${trailingYear[2]}`;
+  }
+
+  return trimmed;
+}
+
+/**
+ * Strips redundant "(PDF)" / "PDF" / "Photo" suffixes from Sent Papers titles because
+ * each card already displays a color-coded IMG / PDF / MIC / TXT icon badge.
+ */
+export function formatCleanArtifactTitle(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return "";
+  if (/^Uploaded\s+RTO\s+PDF$/i.test(trimmed)) {
+    return "Uploaded RTO Document";
+  }
+
+  const cleaned = trimmed
+    .replace(/\s*\(\s*PDF\s*\)\s*$/i, "")
+    .replace(/\s*\(\s*Photo\s*\)\s*$/i, "")
+    .replace(/\s+PDF$/i, "")
+    .replace(/\s+Photo$/i, "")
+    .trim();
+
+  return cleaned || trimmed;
 }
 
 export function getPlainLanguageLabel(lang: string): string {
@@ -532,9 +579,6 @@ export function buildThreeMandatoryChecks(
   const { vehicle_match, extracted_records, rule_evaluations } = analysis;
   const { hypothecation, pending_echallans } = extracted_records;
 
-  const rtoLookup = lookupRtoRegistration(vehicle_match.registration_number);
-  const rtoOffice = rtoLookup.ok && rtoLookup.record ? rtoLookup.record.rtoOffice : "RTO";
-
   // 1. Chassis & RC
   const chassisRule = rule_evaluations.find((r) => r.rule_id === "CHASSIS_CROSS_MATCH");
   const senderRule = rule_evaluations.find((r) => r.rule_id === "SENDER_IDENTITY_VERIFIED");
@@ -583,10 +627,10 @@ export function buildThreeMandatoryChecks(
   if (carCheckPassed) {
     carExplanation =
       language === "hi"
-        ? `${confidencePct}% मिलान · ${rtoOffice}`
+        ? `${confidencePct}% मिलान · RC व कागज़ सही`
         : language === "mr"
-        ? `${confidencePct}% जुळणी · ${rtoOffice}`
-        : `${confidencePct}% match · ${rtoOffice}`;
+        ? `${confidencePct}% जुळणी · RC व कागद बरोबर`
+        : `${confidencePct}% match · RC & docs verified`;
   } else if (chassisMismatch) {
     carExplanation =
       language === "hi"

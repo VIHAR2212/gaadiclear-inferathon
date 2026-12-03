@@ -134,50 +134,56 @@ export function RtoFinderDockControls({
         </button>
       </form>
 
-      {/* Single Horizontal Chip Row combining demo plates and case names */}
-      <div
-        role="tablist"
-        aria-label="Demo vehicle cases"
-        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-      >
-        {presets.map((preset, idx) => {
-          const isSelected = preset.id === selectedPresetId;
-          const localized = dict.scenarios[preset.id];
-          const fallback = getPlainScenarioMeta(preset.id, preset.title, idx);
-          const shortTitle = localized?.title || fallback.plainTitle;
-          const plate = preset.expectedResult.vehicle_match.registration_number;
+      {/* Single Horizontal Chip Row with 24px right-edge fade mask for intentional scroll cue */}
+      <div className="relative">
+        <div
+          role="tablist"
+          aria-label="Demo vehicle cases"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-6"
+        >
+          {presets.map((preset, idx) => {
+            const isSelected = preset.id === selectedPresetId;
+            const localized = dict.scenarios[preset.id];
+            const fallback = getPlainScenarioMeta(preset.id, preset.title, idx);
+            const shortTitle = localized?.title || fallback.plainTitle;
+            const plate = preset.expectedResult.vehicle_match.registration_number;
 
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              disabled={loadingPreset && isSelected}
-              onClick={() => {
-                onKundliChange(null);
-                onSelectPreset(preset);
-              }}
-              className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors inline-flex items-center gap-1.5 ${
-                isSelected
-                  ? "bg-[var(--accent-soft)] text-[var(--ink-primary)] border-[1.5px] border-[var(--accent)]"
-                  : "bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border)] gc-hover-ink"
-              }`}
-            >
-              {isSelected && (
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0"
-                />
-              )}
-              <span className="font-mono text-[11.5px] tracking-tight">{plate}</span>
-              <span aria-hidden="true" className="text-[var(--ink-muted)]">
-                ·
-              </span>
-              <span>{shortTitle}</span>
-            </button>
-          );
-        })}
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                disabled={loadingPreset && isSelected}
+                onClick={() => {
+                  onKundliChange(null);
+                  onSelectPreset(preset);
+                }}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors inline-flex items-center gap-1.5 ${
+                  isSelected
+                    ? "bg-[var(--accent-soft)] text-[var(--ink-primary)] border-[1.5px] border-[var(--accent)]"
+                    : "bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border)] gc-hover-ink"
+                }`}
+              >
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0"
+                  />
+                )}
+                <span className="font-mono text-[11.5px] tracking-tight">{plate}</span>
+                <span aria-hidden="true" className="text-[var(--ink-muted)]">
+                  ·
+                </span>
+                <span>{shortTitle}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 w-6 gc-dock-fade-right"
+        />
       </div>
     </div>
   );

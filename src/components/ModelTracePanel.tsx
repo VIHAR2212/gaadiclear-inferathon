@@ -23,40 +23,41 @@ export const ModelTracePanel = React.memo(function ModelTracePanel({
       title={dict.aiModelsTitle}
       summaryText={`${trace.length} steps · ${totalMs} ms`}
       defaultOpen={false}
+      borderless
     >
-      <div className="divide-y divide-[var(--ax-border)] rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] px-4">
+      <div className="divide-y divide-[var(--border)] rounded-lg bg-[var(--bg-strip)] border border-[var(--border)] px-3.5">
         {trace.map((step, idx) => {
           const plainLabel = getPlainTraceLabel(step);
           const statusColor =
             step.status === "ok"
-              ? "text-[var(--ax-positive)]"
+              ? "text-[var(--ok-ink)]"
               : step.status === "warning"
-              ? "text-[var(--ax-warning)]"
-              : "text-[var(--ax-danger)]";
+              ? "text-[var(--warn-ink)]"
+              : "text-[var(--danger-ink)]";
           const statusText =
             step.status === "ok" ? "Done" : step.status === "warning" ? "Needs Check" : "Blocked";
 
           return (
             <div
               key={`${step.step}-${idx}`}
-              className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-[var(--ax-text-primary)]">{plainLabel}</span>
-                  <span className="text-[var(--ax-text-muted)]" aria-hidden="true">
+                  <span className="font-semibold text-[var(--ink-primary)]">{plainLabel}</span>
+                  <span className="text-[var(--ink-muted)]" aria-hidden="true">
                     ·
                   </span>
                   <span className={`font-semibold ${statusColor}`}>{statusText}</span>
                 </div>
-                <p className="text-xs text-[var(--ax-text-secondary)] mt-0.5 leading-relaxed">
+                <p className="text-xs text-[var(--ink-secondary)] mt-0.5 leading-relaxed">
                   {step.summary}
                 </p>
               </div>
 
-              <div className="font-mono text-[11px] text-[var(--ax-text-secondary)] tabular-nums shrink-0 sm:text-right">
+              <div className="font-mono text-[11px] text-[var(--ink-secondary)] tabular-nums shrink-0 sm:text-right">
                 <div>{step.model}</div>
-                <div className="text-[var(--ax-text-muted)]">{step.latency_ms} ms</div>
+                <div className="text-[var(--ink-muted)]">{step.latency_ms} ms</div>
               </div>
             </div>
           );

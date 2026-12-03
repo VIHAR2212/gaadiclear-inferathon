@@ -64,6 +64,8 @@ import {
 import { GET as rtoLookupGet } from "../app/api/rto-lookup/route";
 import {
   buildThreeMandatoryChecks,
+  formatCleanArtifactTitle,
+  formatCompactVehicleTitle,
   formatIndianPlate,
   formatRedactedPiiFooter,
   parseArtifactFacts,
@@ -1214,6 +1216,17 @@ test("Evidence Card Parser: parseArtifactFacts extracts structured facts & badge
   assert.equal(blockedDraft.badgeType, "TXT");
   assert.equal(blockedDraft.statusTone, "danger");
   assert.equal(blockedDraft.statusLabel, "Blocked");
+
+  // Single-line compact vehicle titles & clean artifact titles without redundant (PDF)/Photo suffixes
+  assert.equal(formatCompactVehicleTitle("Honda City V MT (2021)"), "Honda City V MT · 2021");
+  assert.equal(formatCompactVehicleTitle("Honda City V MT Silver (2021)"), "Honda City V MT · 2021");
+  assert.equal(formatCompactVehicleTitle("Honda City V MT (Silver, 2021)"), "Honda City V MT · 2021");
+  assert.equal(formatCompactVehicleTitle("Hyundai i20 Asta 2021"), "Hyundai i20 Asta · 2021");
+
+  assert.equal(formatCleanArtifactTitle("HDFC Bank Form 35 NOC (PDF)"), "HDFC Bank Form 35 NOC");
+  assert.equal(formatCleanArtifactTitle("RC Smart Card Photo"), "RC Smart Card");
+  assert.equal(formatCleanArtifactTitle("Parivahan e-Challan Report (PDF)"), "Parivahan e-Challan Report");
+  assert.equal(formatCleanArtifactTitle("Parivahan e-Challan PDF"), "Parivahan e-Challan");
 });
 
 

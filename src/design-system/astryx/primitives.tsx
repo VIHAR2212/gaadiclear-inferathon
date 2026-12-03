@@ -265,17 +265,19 @@ export function AstryxDisclosure({
   title,
   summaryText,
   defaultOpen = false,
+  borderless = false,
   children,
 }: {
   title: string;
   summaryText?: string;
   defaultOpen?: boolean;
+  borderless?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <div className="pt-4 border-t border-[var(--border)]">
+    <div className={borderless ? "py-3" : "pt-4 border-t border-[var(--border)]"}>
       <button
         type="button"
         aria-expanded={open}

@@ -16,15 +16,15 @@ interface AstryxThemeContextValue {
 }
 
 const AstryxThemeContext = createContext<AstryxThemeContextValue>({
-  themeId: "obsidian",
-  mode: "dark",
+  themeId: "ledger",
+  mode: "light",
   setThemeId: () => {},
   setMode: () => {},
   toggleMode: () => {},
 });
 
-const STORAGE_THEME_KEY = "gaadiclear.astryx.theme.v4";
-const STORAGE_MODE_KEY = "gaadiclear.astryx.mode.v4";
+const STORAGE_THEME_KEY = "gaadiclear.astryx.theme.v3";
+const STORAGE_MODE_KEY = "gaadiclear.astryx.mode.v3";
 
 function applyWithoutTransitionFlash(fn: () => void): void {
   if (typeof document === "undefined") {
@@ -43,8 +43,8 @@ function applyWithoutTransitionFlash(fn: () => void): void {
 
 export function AstryxThemeProvider({
   children,
-  defaultTheme = "obsidian",
-  defaultMode = "dark",
+  defaultTheme = "ledger",
+  defaultMode = "light",
 }: {
   children: React.ReactNode;
   defaultTheme?: AstryxThemeId;

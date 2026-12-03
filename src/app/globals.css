@@ -16,6 +16,7 @@
   --ink-primary: #141413;
   --ink-secondary: #5C5A54;
   --ink-muted: #75726A;
+  --ink-strip-label: #75726A;
 
   /* Zone 2 — Dark Asphalt Vehicle Anchor */
   --anchor-bg: #181816;
@@ -100,13 +101,14 @@ html[data-ax-mode="dark"] {
   --bg-surface: #1B1B19;
   --bg-dock: #161614;
   --bg-subtle: #232320;
-  --bg-strip: #141413;
+  --bg-strip: #121211;
   --border: #2C2B27;
   --border-strong: #43413B;
 
   --ink-primary: #F3F2EE;
   --ink-secondary: #B4B2AA;
   --ink-muted: #8C8A82;
+  --ink-strip-label: #9C9A92;
 
   /* Zone 2 — Elevated Matte Cluster Anchor */
   --anchor-bg: #23221F;
@@ -213,8 +215,9 @@ html[data-ax-mode="dark"] {
   }
 }
 
-/* Zone 2 Dark Asphalt Vehicle Anchor: solid matte obsidian in light, Signal Ochre top seam in dark */
+/* Zone 2 Dark Asphalt Vehicle Anchor: uniform 1px border + inset clipped 2px Signal Ochre top bar in dark mode */
 .gc-anchor-card {
+  position: relative;
   background-color: var(--anchor-bg);
   color: var(--anchor-ink);
   border: 1px solid transparent;
@@ -223,7 +226,36 @@ html[data-ax-mode="dark"] {
 [data-theme="dark"] .gc-anchor-card,
 html[data-ax-mode="dark"] .gc-anchor-card {
   border: 1px solid var(--border);
-  border-top: 2px solid var(--accent);
+}
+
+.gc-anchor-accent-bar {
+  display: none;
+}
+
+[data-theme="dark"] .gc-anchor-accent-bar,
+html[data-ax-mode="dark"] .gc-anchor-accent-bar {
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .gc-anchor-accent-bar::before,
+html[data-ax-mode="dark"] .gc-anchor-accent-bar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background-color: var(--accent);
+}
+
+/* Right-edge 24px fade mask for horizontal chip strip in Zone 1 Finder Dock */
+.gc-dock-fade-right {
+  background: linear-gradient(to left, var(--bg-dock) 15%, transparent 100%);
 }
 
 /* Disable transitions for a single frame during light/dark theme toggle to prevent flash */

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   ArtifactBadgeType,
+  formatCleanArtifactTitle,
   getPlainSenderLabel,
   getShortLanguageCode,
   parseArtifactFacts,
@@ -140,7 +141,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
                   <TypeBadge type={parsed.badgeType} />
                   <div className="min-w-0">
                     <h3 className="text-[14px] font-semibold text-[var(--ink-primary)] leading-snug">
-                      {art.label}
+                      {formatCleanArtifactTitle(art.label)}
                     </h3>
                     <div className="text-[11.5px] text-[var(--ink-muted)] leading-tight mt-0.5">
                       {getPlainSenderLabel(art.sender)} · {getShortLanguageCode(art.language)}
@@ -164,11 +165,11 @@ export const ArtifactStream = React.memo(function ArtifactStream({
                 </span>
               </div>
 
-              {/* Part 2: Compact 2-Column Extracted Data Strip */}
-              <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-[var(--bg-strip)] px-2.5 py-2 border border-[var(--border)]/60">
+              {/* Part 2: Compact 2-Column Recessed Extracted Data Strip */}
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-[var(--bg-strip)] px-2.5 py-2 border border-[var(--border)]/70">
                 {parsed.facts.map((fact) => (
                   <div key={`${art.id}-${fact.label}`} className="min-w-0">
-                    <dt className="text-[10.5px] font-medium uppercase tracking-[0.04em] text-[var(--ink-muted)] leading-tight">
+                    <dt className="text-[10.5px] font-medium uppercase tracking-[0.04em] text-[var(--ink-strip-label)] leading-tight">
                       {fact.label}
                     </dt>
                     <dd className="font-mono text-[12.5px] font-semibold text-[var(--ink-primary)] tabular-nums truncate mt-0.5">

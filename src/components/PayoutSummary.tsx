@@ -12,6 +12,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import {
+  formatCompactVehicleTitle,
   formatIndianPlate,
   formatInr,
   getPlainStatusMeta,
@@ -44,6 +45,9 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
   const statusMeta = getPlainStatusMeta(analysis.status);
   const localizedStatusLabel = dict.statusLabels[analysis.status] || statusMeta.label;
   const formattedPlate = formatIndianPlate(analysis.vehicle_match.registration_number);
+  const compactModelName = formatCompactVehicleTitle(analysis.vehicle_match.model_name);
+  const shortBalanceLabel =
+    language === "hi" ? "बकाया" : language === "mr" ? "बाकी" : "Balance";
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -78,10 +82,13 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
       aria-label="Active vehicle deal summary"
       className="gc-anchor-card rounded-xl px-3.5 sm:px-4 py-3 sm:py-3.5 overflow-visible space-y-2"
     >
-      {/* Top Row: Full Car Model + Verification Pill + Icon-Only PDF + Overflow Menu */}
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[14.5px] sm:text-[16.5px] font-semibold tracking-[-0.02em] text-[var(--anchor-ink)] leading-snug min-w-0">
-          {analysis.vehicle_match.model_name}
+      {/* Inset clipped 2px Signal Ochre top bar in dark mode (zero rounded-corner taper, zero dropdown clipping) */}
+      <span aria-hidden="true" className="gc-anchor-accent-bar" />
+
+      {/* Top Row: Single-Line Car Model + Verification Pill + Icon-Only PDF + Overflow Menu */}
+      <div className="relative flex items-center justify-between gap-2">
+        <h2 className="text-[14px] sm:text-[16px] font-semibold tracking-[-0.02em] text-[var(--anchor-ink)] leading-snug min-w-0 truncate">
+          {compactModelName}
         </h2>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -165,15 +172,16 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
         </div>
       </div>
 
-      {/* Bottom Row: Spaced Indian Plate & Chassis (left) + Balance Payable (right) on one clean baseline */}
-      <div className="flex items-baseline justify-between gap-2 pt-2 border-t border-[var(--anchor-border)]">
+      {/* Bottom Row: Spaced Indian Plate & Chassis (left) + Balance Micro-Label & Net Payable (right) */}
+      <div className="relative flex items-baseline justify-between gap-2 pt-2 border-t border-[var(--anchor-border)]">
         <div className="font-mono text-[11.5px] sm:text-[12px] text-[var(--anchor-muted)] tabular-nums truncate min-w-0">
           {formattedPlate} · <span className="hidden sm:inline">Chassis </span>…
           {analysis.vehicle_match.chassis_last_5}
         </div>
         <div className="flex items-baseline gap-1.5 shrink-0">
-          <span className="hidden sm:inline text-[11px] font-medium text-[var(--anchor-muted)]">
-            {dict.finalPayableLabel}
+          <span className="text-[11px] font-medium text-[var(--anchor-muted)]">
+            <span className="sm:hidden">{shortBalanceLabel}</span>
+            <span className="hidden sm:inline">{dict.finalPayableLabel}</span>
           </span>
           <span className="font-mono text-[15px] sm:text-[17px] font-semibold tabular-nums text-[var(--anchor-ink)] tracking-[-0.01em]">
             {formatInr(analysis.escrow_calculation.net_payable_on_clearance_inr)}

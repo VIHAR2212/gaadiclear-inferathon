@@ -43,40 +43,40 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
         return (
           <div
             key={item.id}
-            className="px-4 py-3 flex items-start sm:items-center justify-between gap-3"
+            className="px-4 py-3 flex items-start gap-2.5"
           >
-            <div className="flex items-center gap-2.5 shrink-0">
-              {item.state === "passed" && (
-                <Check
-                  className="w-4 h-4 text-[var(--ok-ink)] shrink-0"
-                  strokeWidth={2.25}
-                  aria-hidden="true"
-                />
-              )}
-              {item.state === "warning" && (
-                <AlertTriangle
-                  className="w-4 h-4 text-[var(--warn-ink)] shrink-0"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-              )}
-              {item.state === "blocked" && (
-                <X
-                  className="w-4 h-4 text-[var(--danger-ink)] shrink-0"
-                  strokeWidth={2.25}
-                  aria-hidden="true"
-                />
-              )}
-              <span className="text-[13px] font-semibold text-[var(--ink-primary)] whitespace-nowrap">
-                {titleById[item.id] || item.title}
-              </span>
-            </div>
+            {item.state === "passed" && (
+              <Check
+                className="w-4 h-4 text-[var(--ok-ink)] shrink-0 mt-0.5"
+                strokeWidth={2.25}
+                aria-hidden="true"
+              />
+            )}
+            {item.state === "warning" && (
+              <AlertTriangle
+                className="w-4 h-4 text-[var(--warn-ink)] shrink-0 mt-0.5"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            )}
+            {item.state === "blocked" && (
+              <X
+                className="w-4 h-4 text-[var(--danger-ink)] shrink-0 mt-0.5"
+                strokeWidth={2.25}
+                aria-hidden="true"
+              />
+            )}
 
-            <span
-              className={`text-[12px] text-right leading-snug tabular-nums ${detailColor}`}
-            >
-              {item.explanation}
-            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-semibold text-[var(--ink-primary)] leading-snug">
+                {titleById[item.id] || item.title}
+              </div>
+              <div
+                className={`text-[12px] leading-snug tabular-nums mt-0.5 ${detailColor}`}
+              >
+                {item.explanation}
+              </div>
+            </div>
           </div>
         );
       })}

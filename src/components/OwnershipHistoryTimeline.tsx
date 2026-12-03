@@ -84,7 +84,7 @@ export const OwnershipHistoryTimeline = React.memo(function OwnershipHistoryTime
 
               <div className="text-[12px] text-[var(--ink-secondary)]">
                 {entry.isCurrent && summary.rcValidUpto
-                  ? `${t.rcValidPrefix} ${summary.rcValidUpto} · ${entry.ownerType}`
+                  ? `${t.rcValidPrefix} ${summary.rcValidUpto} · ${entry.rtoOffice || entry.ownerType}`
                   : `${entry.ownerType} · ${entry.rtoOffice}`}
               </div>
             </li>
