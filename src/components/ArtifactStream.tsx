@@ -25,6 +25,8 @@ interface ArtifactStreamProps {
   uploading: boolean;
   language: UiLanguage;
   showSampleNocButton?: boolean;
+  embedded?: boolean;
+  showGuardrailForm?: boolean;
   onDraftChange: (value: string) => void;
   onSubmitDraft: (e: React.FormEvent) => void;
   onUploadFile: (file: File) => void;
@@ -62,6 +64,8 @@ export const ArtifactStream = React.memo(function ArtifactStream({
   uploading,
   language,
   showSampleNocButton = false,
+  embedded = false,
+  showGuardrailForm = true,
   onDraftChange,
   onSubmitDraft,
   onUploadFile,
@@ -87,14 +91,10 @@ export const ArtifactStream = React.memo(function ArtifactStream({
     }
   };
 
-  return (
-    <AstryxSurface
-      as="section"
-      aria-labelledby="sent-heading"
-      className={`lg:col-span-5 lg:sticky lg:top-6 p-4 sm:p-6 flex flex-col justify-between gap-5 sm:gap-6 ${className}`}
-    >
+  const content = (
+    <>
       <div>
-        <div className="flex items-baseline justify-between gap-3 pb-3 sm:pb-4 border-b border-[var(--ax-border)]">
+        <div className="flex items-baseline justify-between gap-3 pb-3 border-b border-[var(--ax-border)]">
           <h2 id="sent-heading" className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)]">
             {dict.whatWasSent}
           </h2>
@@ -172,34 +172,54 @@ export const ArtifactStream = React.memo(function ArtifactStream({
           />
         </div>
 
-        {/* Test live outgoing message guardrail */}
-        <form onSubmit={onSubmitDraft} className="space-y-2">
-          <label
-            htmlFor="custom-buyer-message"
-            className="block text-sm font-semibold text-[var(--ax-text-primary)]"
-          >
-            {dict.safetyCheckTitle}
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="custom-buyer-message"
-              type="text"
-              value={customDraft}
-              onChange={(e) => onDraftChange(e.target.value)}
-              placeholder={dict.safetyInputPlaceholder}
-              className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] rounded-xl px-3.5 py-2 text-sm text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
-            />
-            <AstryxButton
-              type="submit"
-              variant="primary"
-              disabled={loading || !customDraft.trim()}
+        {/* Test live outgoing message guardrail (optional when embedded in Step 2) */}
+        {showGuardrailForm && (
+          <form onSubmit={onSubmitDraft} className="space-y-2">
+            <label
+              htmlFor="custom-buyer-message"
+              className="block text-sm font-semibold text-[var(--ax-text-primary)]"
             >
-              <Send className="w-4 h-4" aria-hidden="true" />
-              {dict.checkBtn}
-            </AstryxButton>
-          </div>
-        </form>
+              {dict.safetyCheckTitle}
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="custom-buyer-message"
+                type="text"
+                value={customDraft}
+                onChange={(e) => onDraftChange(e.target.value)}
+                placeholder={dict.safetyInputPlaceholder}
+                className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] rounded-xl px-3.5 py-2 text-sm text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
+              />
+              <AstryxButton
+                type="submit"
+                variant="primary"
+                disabled={loading || !customDraft.trim()}
+              >
+                <Send className="w-4 h-4" aria-hidden="true" />
+                {dict.checkBtn}
+              </AstryxButton>
+            </div>
+          </form>
+        )}
       </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <section aria-labelledby="sent-heading" className={`flex flex-col gap-5 ${className}`}>
+        {content}
+      </section>
+    );
+  }
+
+  return (
+    <AstryxSurface
+      as="section"
+      aria-labelledby="sent-heading"
+      className={`lg:col-span-5 lg:sticky lg:top-6 p-4 sm:p-6 flex flex-col justify-between gap-5 sm:gap-6 ${className}`}
+    >
+      {content}
     </AstryxSurface>
   );
 });

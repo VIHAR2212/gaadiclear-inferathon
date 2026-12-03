@@ -65,6 +65,7 @@ interface ApprovalGateProps {
   analysis: DealAnalysisResult;
   caseId: string;
   language: UiLanguage;
+  isStepRoot?: boolean;
   submittingAction: "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW" | null;
   whatsappReceipt: ClientAuditReceipt | null;
   payoutReceipt: ClientAuditReceipt | null;
@@ -78,6 +79,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   analysis,
   caseId,
   language,
+  isStepRoot = false,
   submittingAction,
   whatsappReceipt,
   payoutReceipt,
@@ -262,7 +264,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   };
 
   return (
-    <div className="pt-4 sm:pt-5 border-t border-[var(--ax-border)] space-y-3">
+    <div className={isStepRoot ? "space-y-3.5" : "pt-4 sm:pt-5 border-t border-[var(--ax-border)] space-y-3"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold text-[var(--ax-text-primary)]">

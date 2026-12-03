@@ -173,39 +173,61 @@ export interface StepperItem {
   state: "complete" | "current" | "blocked" | "upcoming";
 }
 
-export function AstryxStepper({ steps }: { steps: readonly StepperItem[] }) {
+export function AstryxStepper({
+  steps,
+  activeStepId,
+  onStepSelect,
+}: {
+  steps: readonly StepperItem[];
+  activeStepId?: string;
+  onStepSelect?: (stepId: string) => void;
+}) {
   return (
     <ol
-      className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2 sm:gap-3"
+      className="grid grid-cols-2 sm:grid-cols-4 gap-x-2.5 gap-y-2 sm:gap-3"
       aria-label="Deal progress"
     >
       {steps.map((step, index) => {
-        const indicatorColor =
-          step.state === "complete"
-            ? "text-[var(--ax-positive)]"
-            : step.state === "blocked"
-            ? "text-[var(--ax-danger)]"
-            : step.state === "current"
-            ? "text-[var(--ax-text-primary)]"
-            : "text-[var(--ax-text-muted)]";
+        const isActive = activeStepId ? step.id === activeStepId : false;
 
-        const barColor =
-          step.state === "complete"
-            ? "bg-[var(--ax-positive)]"
-            : step.state === "blocked"
+        const indicatorColor = isActive
+          ? "text-[var(--ax-text-primary)]"
+          : step.state === "complete"
+          ? "text-[var(--ax-positive)]"
+          : step.state === "blocked"
+          ? "text-[var(--ax-danger)]"
+          : step.state === "current"
+          ? "text-[var(--ax-text-primary)]"
+          : "text-[var(--ax-text-muted)]";
+
+        const barColor = isActive
+          ? step.state === "blocked"
             ? "bg-[var(--ax-danger)]"
-            : step.state === "current"
-            ? "bg-[var(--ax-text-primary)]"
-            : "bg-[var(--ax-border)]";
+            : "bg-[var(--ax-accent)]"
+          : step.state === "complete"
+          ? "bg-[var(--ax-positive)]"
+          : step.state === "blocked"
+          ? "bg-[var(--ax-danger)]"
+          : step.state === "current"
+          ? "bg-[var(--ax-text-primary)]"
+          : "bg-[var(--ax-border)]";
 
-        return (
-          <li key={step.id} className="min-w-0">
-            <div className={`h-[3px] w-full rounded-full mb-1.5 transition-colors ${barColor}`} />
-            <div className={`flex items-center gap-1.5 text-xs font-semibold ${indicatorColor}`}>
+        const inner = (
+          <>
+            <div
+              className={`h-[3px] w-full rounded-full mb-1.5 transition-colors ${barColor} ${
+                isActive ? "opacity-100" : "opacity-80"
+              }`}
+            />
+            <div
+              className={`flex items-center gap-1.5 text-xs ${
+                isActive ? "font-bold" : "font-semibold"
+              } ${indicatorColor}`}
+            >
               {step.state === "complete" ? (
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[var(--ax-positive)]" aria-hidden="true" />
               ) : step.state === "blocked" ? (
-                <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <XCircle className="w-3.5 h-3.5 shrink-0 text-[var(--ax-danger)]" aria-hidden="true" />
               ) : (
                 <span className="font-mono text-[11px] opacity-80 shrink-0 tabular-nums">
                   {index + 1}.
@@ -213,6 +235,27 @@ export function AstryxStepper({ steps }: { steps: readonly StepperItem[] }) {
               )}
               <span className="truncate">{step.label}</span>
             </div>
+          </>
+        );
+
+        return (
+          <li key={step.id} className="min-w-0">
+            {onStepSelect ? (
+              <button
+                type="button"
+                aria-current={isActive ? "step" : undefined}
+                onClick={() => onStepSelect(step.id)}
+                className={`w-full text-left rounded-lg px-2 py-1.5 -mx-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
+                  isActive
+                    ? "bg-[var(--ax-surface-subtle)]"
+                    : "hover:bg-[var(--ax-surface-subtle)]"
+                }`}
+              >
+                {inner}
+              </button>
+            ) : (
+              inner
+            )}
           </li>
         );
       })}

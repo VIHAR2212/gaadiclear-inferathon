@@ -185,6 +185,28 @@ export interface UiDictionary {
     rtoLookupFailedTitle: string;
     clarificationSavedTitle: string;
   };
+  ownershipHistory: {
+    heading: string;
+    ownerWord: string;
+    zeroPrevious: string;
+    onePrevious: string;
+    multiPrevious: string;
+    previousOwner: string;
+    currentSeller: string;
+    presentLabel: string;
+    rcValidPrefix: string;
+    upcomingTransfer: string;
+    buyerNextLabel: string;
+    form2930Label: string;
+    singleOwnerBenefit: string;
+  };
+  workflow: {
+    stepOfPrefix: string;
+    backBtn: string;
+    nextPrefix: string;
+    doneLabel: string;
+    stepLabels: readonly [string, string, string, string];
+  };
 }
 
 export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
@@ -404,6 +426,28 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       rtoLookupFailedTitle: "RTO lookup failed",
       clarificationSavedTitle: "Clarification applied",
     },
+    ownershipHistory: {
+      heading: "Ownership History",
+      ownerWord: "Owner",
+      zeroPrevious: "0 previous owners",
+      onePrevious: "1 previous owner",
+      multiPrevious: "{count} previous owners",
+      previousOwner: "Previous",
+      currentSeller: "Current",
+      presentLabel: "Present",
+      rcValidPrefix: "RC valid",
+      upcomingTransfer: "Next",
+      buyerNextLabel: "Buyer (You)",
+      form2930Label: "RTO Form 29 / 30",
+      singleOwnerBenefit: "Single-owner car — clean transfer trail.",
+    },
+    workflow: {
+      stepOfPrefix: "Step",
+      backBtn: "Back",
+      nextPrefix: "Next:",
+      doneLabel: "All Steps Ready",
+      stepLabels: ["RTO & Ownership", "Sent Papers", "WhatsApp Reply", "Safe Payment"],
+    },
   },
 
   hi: {
@@ -622,6 +666,28 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       rtoLookupFailedTitle: "RTO जांच विफल",
       clarificationSavedTitle: "पुष्टि लागू की गई",
     },
+    ownershipHistory: {
+      heading: "मालिकाना इतिहास (RTO)",
+      ownerWord: "मालिक",
+      zeroPrevious: "0 पिछले मालिक",
+      onePrevious: "1 पिछला मालिक",
+      multiPrevious: "{count} पिछले मालिक",
+      previousOwner: "पिछला",
+      currentSeller: "वर्तमान",
+      presentLabel: "अब तक",
+      rcValidPrefix: "RC वैध",
+      upcomingTransfer: "अगला",
+      buyerNextLabel: "खरीदार (आप)",
+      form2930Label: "RTO फॉर्म 29 / 30",
+      singleOwnerBenefit: "सिंगल-ओनर गाड़ी — साफ ट्रांसफर रिकॉर्ड।",
+    },
+    workflow: {
+      stepOfPrefix: "चरण",
+      backBtn: "पीछे",
+      nextPrefix: "आगे:",
+      doneLabel: "सभी चरण तैयार",
+      stepLabels: ["RTO व मालिक", "भेजे कागज़", "WhatsApp जवाब", "सुरक्षित पेमेंट"],
+    },
   },
 
   mr: {
@@ -839,6 +905,28 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       copiedDescription: "WhatsApp वर पेस्ट करण्यासाठी तयार.",
       rtoLookupFailedTitle: "RTO तपासणी अयशस्वी",
       clarificationSavedTitle: "स्पष्टीकरण लागू केले",
+    },
+    ownershipHistory: {
+      heading: "मालकी इतिहास (RTO)",
+      ownerWord: "मालक",
+      zeroPrevious: "0 मागील मालक",
+      onePrevious: "1 मागील मालक",
+      multiPrevious: "{count} मागील मालक",
+      previousOwner: "मागील",
+      currentSeller: "सध्याचे",
+      presentLabel: "आत्तापर्यंत",
+      rcValidPrefix: "RC वैध",
+      upcomingTransfer: "पुढील",
+      buyerNextLabel: "खरेदीदार (तुम्ही)",
+      form2930Label: "RTO फॉर्म 29 / 30",
+      singleOwnerBenefit: "सिंगल-ओनर गाडी — स्वच्छ ट्रान्सफर नोंद.",
+    },
+    workflow: {
+      stepOfPrefix: "टप्पा",
+      backBtn: "मागे",
+      nextPrefix: "पुढे:",
+      doneLabel: "सर्व टप्पे तयार",
+      stepLabels: ["RTO व मालकी", "पाठवलेले कागद", "WhatsApp उत्तर", "सुरक्षित पेमेंट"],
     },
   },
 };

@@ -2,6 +2,10 @@ import { jsPDF } from "jspdf";
 import { DealAnalysisResult, IncomingArtifact } from "@/types/deal";
 import { evaluateEscrowEligibility } from "@/lib/rules/rto-engine";
 import { buildThreeMandatoryChecks } from "@/lib/ui/plain-labels";
+import {
+  formatOwnerOrdinal,
+  resolveOwnershipHistory,
+} from "@/lib/rto/ownership-history";
 
 export interface PdfAuditReceiptInput {
   receipt_id: string;
@@ -45,6 +49,7 @@ export interface AuditSummaryReportData {
   deductionsLabel: string;
   netPayableLabel: string;
   hypothecationSummary: string;
+  ownershipSummary: string;
   unpaidChallanCount: number;
   checks: Array<{
     title: string;
@@ -163,6 +168,20 @@ export function buildAuditSummaryReportData(
 
   const safeFileDealId = analysis.deal_id.replace(/[^a-zA-Z0-9_-]/g, "");
 
+  const ownership = resolveOwnershipHistory(
+    analysis.vehicle_match.registration_number,
+    analysis.extracted_records.hypothecation
+  );
+  const prevText =
+    ownership.previousOwnersCount === 0
+      ? "0 previous owners"
+      : ownership.previousOwnersCount === 1
+      ? "1 previous owner"
+      : `${ownership.previousOwnersCount} previous owners`;
+  const ownershipSummary = sanitizePdfText(
+    `${formatOwnerOrdinal(ownership.currentOwnerSerial)} Owner (${prevText}) | ${ownership.rtoOffice}`
+  );
+
   return {
     filename: `${safeFileDealId || "gaadiclear"}-audit-summary.pdf`,
     dealId: analysis.deal_id,
@@ -180,6 +199,7 @@ export function buildAuditSummaryReportData(
     deductionsLabel: formatPdfInr(analysis.escrow_calculation.deductions_inr),
     netPayableLabel: formatPdfInr(analysis.escrow_calculation.net_payable_on_clearance_inr),
     hypothecationSummary: sanitizePdfText(hypothecationSummary),
+    ownershipSummary,
     unpaidChallanCount: unpaidChallans.length,
     checks: checks.map((c) => ({
       title: sanitizePdfText(c.title).replace(/^\d+\.\s*/, ""),
@@ -298,7 +318,7 @@ export function buildAuditSummaryPdfDocument(options: AuditSummaryPdfOptions): {
   y += 16;
 
   // Vehicle Identity & Clearance Banner
-  const summaryBoxHeight = report.lockReason ? 82 : 64;
+  const summaryBoxHeight = report.lockReason ? 94 : 76;
   doc.setFillColor(...COLORS.paperTint);
   doc.setDrawColor(...COLORS.border);
   doc.setLineWidth(0.8);
@@ -321,7 +341,8 @@ export function buildAuditSummaryPdfDocument(options: AuditSummaryPdfOptions): {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...COLORS.muted);
-  doc.text(`Hypothecation: ${report.hypothecationSummary}`, margin + 14, y + 54);
+  doc.text(`Ownership: ${report.ownershipSummary}`, margin + 14, y + 54);
+  doc.text(`Hypothecation: ${report.hypothecationSummary}`, margin + 14, y + 66);
 
   const statusColor = report.payoutUnlocked ? COLORS.positive : COLORS.danger;
   doc.setFont("helvetica", "bold");
@@ -339,7 +360,7 @@ export function buildAuditSummaryPdfDocument(options: AuditSummaryPdfOptions): {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.5);
     doc.setTextColor(...COLORS.danger);
-    doc.text(lockLines[0] || "", margin + 14, y + 71);
+    doc.text(lockLines[0] || "", margin + 14, y + 83);
   }
 
   y += summaryBoxHeight + 22;

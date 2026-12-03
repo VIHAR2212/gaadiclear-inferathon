@@ -4,6 +4,17 @@ export type RtoLookupStatus =
   | "FINES_PENDING"
   | "OFFICE_ONLY";
 
+export interface RtoOwnershipEntry {
+  ownerSerial: number;
+  ownerMasked: string;
+  ownerType: "Individual" | "Corporate Lease";
+  rtoOffice: string;
+  acquiredDate: string;
+  transferredDate: string | null;
+  isCurrent: boolean;
+  transferNote?: string;
+}
+
 export interface RtoVehicleRecord {
   registrationNumber: string;
   formattedRegistration: string;
@@ -27,6 +38,7 @@ export interface RtoVehicleRecord {
   unpaidChallanInr?: number;
   rcValidUpto?: string;
   insuranceStatus?: string;
+  ownershipHistory?: RtoOwnershipEntry[];
   note?: string;
 }
 
@@ -144,6 +156,18 @@ const VERIFIED_REGISTRY: Record<string, Omit<RtoVehicleRecord, "formattedRegistr
     unpaidChallanInr: 0,
     rcValidUpto: "Mar 2036",
     insuranceStatus: "Active (Nov 2026)",
+    ownershipHistory: [
+      {
+        ownerSerial: 1,
+        ownerMasked: "R***n Deshmukh",
+        ownerType: "Individual",
+        rtoOffice: "Pune RTO",
+        acquiredDate: "Mar 2021",
+        transferredDate: null,
+        isCurrent: true,
+        transferNote: "Original registration · Loan closed (Form 35 NOC)",
+      },
+    ],
   },
   MH14JK7721: {
     registrationNumber: "MH14JK7721",
@@ -165,6 +189,28 @@ const VERIFIED_REGISTRY: Record<string, Omit<RtoVehicleRecord, "formattedRegistr
     unpaidChallanInr: 2000,
     rcValidUpto: "Jul 2036",
     insuranceStatus: "Active (Aug 2026)",
+    ownershipHistory: [
+      {
+        ownerSerial: 1,
+        ownerMasked: "M***s Kulkarni",
+        ownerType: "Individual",
+        rtoOffice: "Pimpri-Chinchwad RTO",
+        acquiredDate: "Jul 2021",
+        transferredDate: "Feb 2024",
+        isCurrent: false,
+        transferNote: "First purchase · Transferred via Form 29/30",
+      },
+      {
+        ownerSerial: 2,
+        ownerMasked: "S***h Patil",
+        ownerType: "Individual",
+        rtoOffice: "Pimpri-Chinchwad RTO",
+        acquiredDate: "Feb 2024",
+        transferredDate: null,
+        isCurrent: true,
+        transferNote: "Current registered seller",
+      },
+    ],
   },
   MH01DR3310: {
     registrationNumber: "MH01DR3310",
@@ -186,6 +232,38 @@ const VERIFIED_REGISTRY: Record<string, Omit<RtoVehicleRecord, "formattedRegistr
     unpaidChallanInr: 3500,
     rcValidUpto: "Jan 2035",
     insuranceStatus: "Active (Jan 2027)",
+    ownershipHistory: [
+      {
+        ownerSerial: 1,
+        ownerMasked: "P***a Mehta",
+        ownerType: "Corporate Lease",
+        rtoOffice: "Mumbai Central (Tardeo) RTO",
+        acquiredDate: "Jan 2020",
+        transferredDate: "Aug 2022",
+        isCurrent: false,
+        transferNote: "Company lease buyout",
+      },
+      {
+        ownerSerial: 2,
+        ownerMasked: "D***k Nair",
+        ownerType: "Individual",
+        rtoOffice: "Mumbai Central (Tardeo) RTO",
+        acquiredDate: "Aug 2022",
+        transferredDate: "Nov 2024",
+        isCurrent: false,
+        transferNote: "Transferred via Form 29/30",
+      },
+      {
+        ownerSerial: 3,
+        ownerMasked: "A***t Sawant",
+        ownerType: "Individual",
+        rtoOffice: "Mumbai Central (Tardeo) RTO",
+        acquiredDate: "Nov 2024",
+        transferredDate: null,
+        isCurrent: true,
+        transferNote: "Current registered seller",
+      },
+    ],
   },
   MH02EX9012: {
     registrationNumber: "MH02EX9012",
@@ -207,6 +285,18 @@ const VERIFIED_REGISTRY: Record<string, Omit<RtoVehicleRecord, "formattedRegistr
     unpaidChallanInr: 0,
     rcValidUpto: "May 2037",
     insuranceStatus: "Active (May 2027)",
+    ownershipHistory: [
+      {
+        ownerSerial: 1,
+        ownerMasked: "V***s Sharma",
+        ownerType: "Individual",
+        rtoOffice: "Mumbai West (Andheri) RTO",
+        acquiredDate: "May 2022",
+        transferredDate: null,
+        isCurrent: true,
+        transferNote: "Original registration · Active bank hypothecation",
+      },
+    ],
   },
   KA01MJ4420: {
     registrationNumber: "KA01MJ4420",
@@ -228,6 +318,18 @@ const VERIFIED_REGISTRY: Record<string, Omit<RtoVehicleRecord, "formattedRegistr
     unpaidChallanInr: 0,
     rcValidUpto: "Sep 2037",
     insuranceStatus: "Active (Sep 2026)",
+    ownershipHistory: [
+      {
+        ownerSerial: 1,
+        ownerMasked: "K***k Rao",
+        ownerType: "Individual",
+        rtoOffice: "Bengaluru Central (Koramangala) RTO",
+        acquiredDate: "Sep 2022",
+        transferredDate: null,
+        isCurrent: true,
+        transferNote: "Original registration · Single owner",
+      },
+    ],
   },
   DL01CA8821: {
     registrationNumber: "DL01CA8821",
@@ -249,6 +351,28 @@ const VERIFIED_REGISTRY: Record<string, Omit<RtoVehicleRecord, "formattedRegistr
     unpaidChallanInr: 1000,
     rcValidUpto: "Feb 2033",
     insuranceStatus: "Active (Feb 2027)",
+    ownershipHistory: [
+      {
+        ownerSerial: 1,
+        ownerMasked: "R***v Malhotra",
+        ownerType: "Individual",
+        rtoOffice: "Delhi North (Mall Road) RTO",
+        acquiredDate: "Feb 2023",
+        transferredDate: "Oct 2024",
+        isCurrent: false,
+        transferNote: "First purchase · Transferred via Form 29/30",
+      },
+      {
+        ownerSerial: 2,
+        ownerMasked: "N***n Verma",
+        ownerType: "Individual",
+        rtoOffice: "Delhi North (Mall Road) RTO",
+        acquiredDate: "Oct 2024",
+        transferredDate: null,
+        isCurrent: true,
+        transferNote: "Current registered seller · Active SBI Auto Loan",
+      },
+    ],
   },
 };
 

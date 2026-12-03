@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, Copy, ExternalLink, Volume2, VolumeX } from "lucide-react";
+import { Check, Copy, ExternalLink, Send, Volume2, VolumeX } from "lucide-react";
 import { DealAnalysisResult } from "@/types/deal";
 import { getPlainLanguageLabel } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
@@ -12,11 +12,21 @@ import { useToast } from "@/components/ToastProvider";
 interface WhatsAppReplyBoxProps {
   analysis: DealAnalysisResult;
   language: UiLanguage;
+  isStepRoot?: boolean;
+  customDraft?: string;
+  loading?: boolean;
+  onDraftChange?: (value: string) => void;
+  onSubmitDraft?: (e: React.FormEvent) => void;
 }
 
 export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
   analysis,
   language,
+  isStepRoot = false,
+  customDraft = "",
+  loading = false,
+  onDraftChange,
+  onSubmitDraft,
 }: WhatsAppReplyBoxProps) {
   const dict = getDictionary(language);
   const toast = useToast();
@@ -76,7 +86,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
   };
 
   return (
-    <div className="pt-4 sm:pt-5 border-t border-[var(--ax-border)]">
+    <div className={isStepRoot ? "space-y-4" : "pt-4 sm:pt-5 border-t border-[var(--ax-border)]"}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-2.5 sm:mb-3">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-[var(--ax-text-primary)]">
@@ -179,6 +189,35 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
           {outgoing_message.text}
         </p>
       </div>
+
+      {onDraftChange && onSubmitDraft && (
+        <form onSubmit={onSubmitDraft} className="pt-4 border-t border-[var(--ax-border)] space-y-2">
+          <label
+            htmlFor="custom-buyer-message"
+            className="block text-sm font-semibold text-[var(--ax-text-primary)]"
+          >
+            {dict.safetyCheckTitle}
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="custom-buyer-message"
+              type="text"
+              value={customDraft}
+              onChange={(e) => onDraftChange(e.target.value)}
+              placeholder={dict.safetyInputPlaceholder}
+              className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] rounded-xl px-3.5 py-2 text-sm text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
+            />
+            <AstryxButton
+              type="submit"
+              variant="primary"
+              disabled={loading || !customDraft.trim()}
+            >
+              <Send className="w-4 h-4" aria-hidden="true" />
+              {dict.checkBtn}
+            </AstryxButton>
+          </div>
+        </form>
+      )}
     </div>
   );
 });
