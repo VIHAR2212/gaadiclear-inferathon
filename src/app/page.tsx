@@ -1,7 +1,16 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Moon, RotateCcw, Sun } from "lucide-react";
+import {
+  Calculator,
+  ClipboardCheck,
+  FileCheck2,
+  History,
+  Moon,
+  RotateCcw,
+  ShieldCheck,
+  Sun,
+} from "lucide-react";
 import { DealAnalysisResult, DemoCasePreset, IncomingArtifact } from "@/types/deal";
 import { ALL_PRESETS } from "@/lib/data/presets";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
@@ -56,6 +65,7 @@ export default function GaadiClearDashboard() {
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
   const [introReplayCount, setIntroReplayCount] = useState<number>(0);
+  const [mobileDealPane, setMobileDealPane] = useState<"analysis" | "papers">("analysis");
 
   const activeRequestRef = useRef<AbortController | null>(null);
   const dict = getDictionary(language);
@@ -139,6 +149,7 @@ export default function GaadiClearDashboard() {
       setUploadedArtifacts([]);
       setUploadNotice(null);
       setCustomDraft("");
+      setMobileDealPane("analysis");
       setAnalysis(preset.expectedResult);
       runPipeline(preset, { preserveUploads: false });
     },
@@ -317,26 +328,31 @@ export default function GaadiClearDashboard() {
     whatsappReceipt,
   ]);
 
-  const navItems: readonly { id: ActiveTab; label: string }[] = [
-    { id: "deals", label: dict.navDealCheck },
-    { id: "calculator", label: dict.navCalculator },
-    { id: "checklist", label: dict.navChecklist },
-    { id: "receipts", label: dict.navReceipts },
+  const navItems: readonly {
+    id: ActiveTab;
+    label: string;
+    mobileLabel: string;
+    Icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: "deals", label: dict.navDealCheck, mobileLabel: dict.navDealCheck, Icon: ShieldCheck },
+    { id: "calculator", label: dict.navCalculator, mobileLabel: dict.navCalculator, Icon: Calculator },
+    { id: "checklist", label: dict.navChecklist, mobileLabel: dict.navChecklist, Icon: ClipboardCheck },
+    { id: "receipts", label: dict.navReceipts, mobileLabel: dict.navReceipts, Icon: History },
   ];
 
   return (
-    <div className="min-h-screen bg-[var(--ax-canvas)] text-[var(--ax-text-primary)]">
+    <div className="min-h-screen bg-[var(--ax-canvas)] text-[var(--ax-text-primary)] pb-20 md:pb-0">
       <WelcomeSplash replayCount={introReplayCount} />
-      {/* Top Bar Contract: 3 clean single-row zones separated by gap-8 */}
-      <header className="border-b border-[var(--ax-border)] bg-[var(--ax-surface)]">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+      {/* Top Bar Contract: 3 clean single-row zones with crisp architectural top rule */}
+      <header className="border-t-[3px] border-t-[var(--ax-accent)] border-b border-b-[var(--ax-border)] bg-[var(--ax-surface)]">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               setActiveTab("deals");
             }}
-            className="text-xl font-bold tracking-tight text-[var(--ax-text-primary)] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] rounded"
+            className="font-display text-xl sm:text-[22px] font-bold tracking-tight text-[var(--ax-text-primary)] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] rounded"
           >
             GaadiClear
           </a>
@@ -376,38 +392,14 @@ export default function GaadiClearDashboard() {
         </div>
       </header>
 
-      <div id="top" className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {/* Mobile navigation row */}
-        <nav
-          aria-label="Mobile navigation"
-          className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-4 mb-4 border-b border-[var(--ax-border)]"
-        >
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                  active
-                    ? "bg-[var(--ax-accent)] text-[var(--ax-accent-fg)]"
-                    : "bg-[var(--ax-surface)] text-[var(--ax-text-secondary)] border border-[var(--ax-border)]"
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Workspace Toolbar: Everyday Indian Language Switcher + Astryx Paint-Time Themes & Light/Dark Mode */}
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-5 mb-6 border-b border-[var(--ax-border)]">
-          <h1 className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)] leading-snug">
+      <div id="top" className="max-w-[1360px] mx-auto px-3.5 sm:px-6 lg:px-8 py-2.5 sm:py-6">
+        {/* Compact Workspace Toolbar: Language Switcher + Light/Dark Mode */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 sm:pb-5 mb-3 sm:mb-6 border-b border-[var(--ax-border)]">
+          <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-[var(--ax-text-primary)] leading-snug">
             {dict.tagline}
           </h1>
 
-          <div className="flex flex-wrap xl:flex-nowrap items-center gap-2.5 shrink-0">
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
             {/* Indian consumer language selector */}
             <AstryxSegmentedControl
               ariaLabel={dict.languageLabel}
@@ -421,35 +413,38 @@ export default function GaadiClearDashboard() {
               ]}
             />
 
-            {/* Replay first-visit welcome animation for demo recording */}
-            <AstryxButton
-              variant="ghost"
-              onClick={() => setIntroReplayCount((prev) => prev + 1)}
-              className="min-h-[34px] px-2.5 py-1.5 text-xs whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Replay Intro</span>
-            </AstryxButton>
+            <div className="flex items-center gap-1.5">
+              {/* Replay intro button (icon-only on narrow mobile to keep toolbar 1 row) */}
+              <AstryxButton
+                variant="ghost"
+                onClick={() => setIntroReplayCount((prev) => prev + 1)}
+                aria-label="Replay Intro"
+                className="min-h-[36px] min-w-[36px] px-2 sm:px-2.5 py-1.5 text-xs whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Replay Intro</span>
+              </AstryxButton>
 
-            {/* Light / Dark Mode Toggle */}
-            <AstryxButton
-              variant="secondary"
-              onClick={toggleMode}
-              aria-label={`Switch to ${mode === "light" ? dict.modeDark : dict.modeLight} mode`}
-              className="min-h-[34px] px-3 py-1.5 text-xs"
-            >
-              {mode === "light" ? (
-                <>
-                  <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{dict.modeDark}</span>
-                </>
-              ) : (
-                <>
-                  <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{dict.modeLight}</span>
-                </>
-              )}
-            </AstryxButton>
+              {/* Light / Dark Mode Toggle */}
+              <AstryxButton
+                variant="secondary"
+                onClick={toggleMode}
+                aria-label={`Switch to ${mode === "light" ? dict.modeDark : dict.modeLight} mode`}
+                className="min-h-[36px] px-2.5 sm:px-3 py-1.5 text-xs"
+              >
+                {mode === "light" ? (
+                  <>
+                    <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{dict.modeDark}</span>
+                  </>
+                ) : (
+                  <>
+                    <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{dict.modeLight}</span>
+                  </>
+                )}
+              </AstryxButton>
+            </div>
           </div>
         </div>
 
@@ -474,92 +469,181 @@ export default function GaadiClearDashboard() {
               />
 
               {pipelineError && (
-                <div className="mb-6">
+                <div className="mb-4 sm:mb-6">
                   <AstryxBanner tone="danger" description={pipelineError} role="alert" />
                 </div>
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <ArtifactStream
-                artifacts={combinedArtifacts}
-                customDraft={customDraft}
-                loading={loading}
-                uploading={uploading}
-                uploadNotice={uploadNotice}
-                language={language}
-                showSampleNocButton={hasPendingLoanNoc}
-                onDraftChange={setCustomDraft}
-                onSubmitDraft={handleTestCustomMessage}
-                onUploadFile={handleUploadFile}
-                onTrySampleNoc={handleTrySampleNoc}
-              />
+              {/* Mobile View Switcher (< lg): puts Deal Analysis immediately above the fold without scrolling past raw papers */}
+              <div className="lg:hidden mb-3.5">
+                <AstryxSegmentedControl
+                  ariaLabel="Deal view"
+                  fullWidth
+                  size="sm"
+                  value={mobileDealPane}
+                  onChange={setMobileDealPane}
+                  options={[
+                    { value: "analysis", label: dict.matchAndPayoutTitle },
+                    {
+                      value: "papers",
+                      label: `${dict.whatWasSent} (${combinedArtifacts.length})`,
+                    },
+                  ]}
+                />
+              </div>
 
-              <AstryxSurface
-                as="section"
-                aria-label="Deal check results and approval"
-                className="lg:col-span-7 p-6"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-4 pb-5 mb-5 border-b border-[var(--ax-border)]">
-                  <div className="flex-1 min-w-[240px]">
-                    <AstryxStepper steps={progressSteps} />
-                  </div>
-                  <AstryxButton
-                    variant="secondary"
-                    onClick={() => setShowRawJson((prev) => !prev)}
-                    className="min-h-[34px] px-3 py-1.5 text-xs"
-                  >
-                    {showRawJson ? dict.showSimpleView : dict.showRawJson}
-                  </AstryxButton>
-                </div>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+                <ArtifactStream
+                  artifacts={combinedArtifacts}
+                  customDraft={customDraft}
+                  loading={loading}
+                  uploading={uploading}
+                  uploadNotice={uploadNotice}
+                  language={language}
+                  showSampleNocButton={hasPendingLoanNoc}
+                  onDraftChange={setCustomDraft}
+                  onSubmitDraft={handleTestCustomMessage}
+                  onUploadFile={handleUploadFile}
+                  onTrySampleNoc={handleTrySampleNoc}
+                  className={mobileDealPane === "papers" ? "flex" : "hidden lg:flex"}
+                />
 
-                {showRawJson ? (
-                  <div>
-                    <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--ax-border)] mb-4">
-                      <h2 className="text-base font-semibold text-[var(--ax-text-primary)]">
-                        {dict.rawJsonTitle}
-                      </h2>
-                      <span className="font-mono text-xs text-[var(--ax-text-muted)]">
-                        {analysis.deal_id}
+                <AstryxSurface
+                  as="section"
+                  aria-label="Deal check results and approval"
+                  className={`lg:col-span-7 p-4 sm:p-6 ${
+                    mobileDealPane === "analysis" ? "block" : "hidden lg:block"
+                  }`}
+                >
+                  {/* Compact vertical-friendly stepper header on mobile, horizontal bar on desktop */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 pb-3 sm:pb-5 mb-3 sm:mb-5 border-b border-[var(--ax-border)]">
+                    <div className="flex sm:hidden items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--ax-text-muted)] tabular-nums">
+                        {progressSteps.filter((s) => s.state === "complete").length}/
+                        {progressSteps.length} steps done
                       </span>
+                      <div className="flex items-center gap-1.5">
+                        {hasPendingLoanNoc && (
+                          <AstryxButton
+                            variant="secondary"
+                            disabled={uploading}
+                            onClick={handleTrySampleNoc}
+                            className="min-h-[34px] px-2.5 py-1 text-xs"
+                          >
+                            <FileCheck2
+                              className="w-3.5 h-3.5 text-[var(--ax-positive)]"
+                              aria-hidden="true"
+                            />
+                            <span>{dict.trySampleNoc}</span>
+                          </AstryxButton>
+                        )}
+                        <AstryxButton
+                          variant="secondary"
+                          onClick={() => setShowRawJson((prev) => !prev)}
+                          className="min-h-[34px] px-2.5 py-1 text-xs"
+                        >
+                          {showRawJson ? dict.showSimpleView : dict.showRawJson}
+                        </AstryxButton>
+                      </div>
                     </div>
-                    <pre className="bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] rounded-xl p-4 text-xs font-mono text-[var(--ax-text-primary)] overflow-x-auto max-h-[680px] leading-relaxed">
-                      {JSON.stringify(analysis, null, 2)}
-                    </pre>
+
+                    <div className="w-full sm:flex-1 sm:min-w-[240px]">
+                      <AstryxStepper steps={progressSteps} />
+                    </div>
+
+                    <div className="hidden sm:flex items-center justify-end gap-2 shrink-0">
+                      <AstryxButton
+                        variant="secondary"
+                        onClick={() => setShowRawJson((prev) => !prev)}
+                        className="min-h-[34px] px-3 py-1 text-xs"
+                      >
+                        {showRawJson ? dict.showSimpleView : dict.showRawJson}
+                      </AstryxButton>
+                    </div>
                   </div>
-                ) : (
-                  <div className="space-y-5">
-                    <PayoutSummary analysis={analysis} language={language} />
-                    {analysis.status === "NEEDS_CLARIFICATION" && (
-                      <ClarificationBox
-                        key={analysis.deal_id}
+
+                  {showRawJson ? (
+                    <div>
+                      <div className="flex items-center justify-between gap-2 pb-3 sm:pb-4 border-b border-[var(--ax-border)] mb-3 sm:mb-4">
+                        <h2 className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)]">
+                          {dict.rawJsonTitle}
+                        </h2>
+                        <span className="font-mono text-xs text-[var(--ax-text-muted)]">
+                          {analysis.deal_id}
+                        </span>
+                      </div>
+                      <pre className="bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] rounded-xl p-3.5 sm:p-4 text-xs font-mono text-[var(--ax-text-primary)] overflow-x-auto max-h-[680px] leading-relaxed">
+                        {JSON.stringify(analysis, null, 2)}
+                      </pre>
+                    </div>
+                  ) : (
+                    <div className="space-y-4 sm:space-y-5">
+                      <PayoutSummary analysis={analysis} language={language} />
+                      {analysis.status === "NEEDS_CLARIFICATION" && (
+                        <ClarificationBox
+                          key={analysis.deal_id}
+                          analysis={analysis}
+                          language={language}
+                          loading={loading}
+                          onConfirm={handleClarificationSubmit}
+                        />
+                      )}
+                      <MandatoryChecks analysis={analysis} language={language} />
+                      <WhatsAppReplyBox analysis={analysis} language={language} />
+                      <ApprovalGate
                         analysis={analysis}
+                        caseId={selectedPreset.id}
                         language={language}
-                        loading={loading}
-                        onConfirm={handleClarificationSubmit}
+                        submittingAction={submittingAction}
+                        whatsappReceipt={whatsappReceipt}
+                        payoutReceipt={payoutReceipt}
+                        errorMessage={approvalError}
+                        onApproveWhatsApp={() => submitApproval("SEND_WHATSAPP_REPLY")}
+                        onApprovePayout={() => submitApproval("RELEASE_ESCROW")}
                       />
-                    )}
-                    <MandatoryChecks analysis={analysis} language={language} />
-                    <WhatsAppReplyBox analysis={analysis} language={language} />
-                    <ApprovalGate
-                      analysis={analysis}
-                      caseId={selectedPreset.id}
-                      language={language}
-                      submittingAction={submittingAction}
-                      whatsappReceipt={whatsappReceipt}
-                      payoutReceipt={payoutReceipt}
-                      errorMessage={approvalError}
-                      onApproveWhatsApp={() => submitApproval("SEND_WHATSAPP_REPLY")}
-                      onApprovePayout={() => submitApproval("RELEASE_ESCROW")}
-                    />
-                    <ModelTracePanel trace={analysis.sie_trace} language={language} />
-                  </div>
-                )}
-              </AstryxSurface>
+                      <ModelTracePanel trace={analysis.sie_trace} language={language} />
+                    </div>
+                  )}
+                </AstryxSurface>
               </div>
             </>
           )}
         </main>
       </div>
+
+      {/* Fixed Bottom Thumb-Zone Navigation Bar (Mobile < md, 64px height <= 8% viewport cap) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--ax-surface)] border-t border-[var(--ax-border)] shadow-[0_-4px_16px_rgba(15,23,42,0.08)] pb-safe"
+      >
+        <div className="grid grid-cols-4 h-16 max-w-lg mx-auto px-1">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            const Icon = item.Icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className={`flex flex-col items-center justify-center gap-1 min-h-[44px] rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
+                  active
+                    ? "text-[var(--ax-accent)] font-semibold"
+                    : "text-[var(--ax-text-muted)] hover:text-[var(--ax-text-primary)] font-medium"
+                }`}
+              >
+                <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+                <span className="text-[11px] leading-none truncate max-w-[82px]">
+                  {item.mobileLabel}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

@@ -1,7 +1,17 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import "./globals.css";
 import { AstryxThemeProvider } from "@/design-system/astryx/ThemeProvider";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F7F5F0" },
+    { media: "(prefers-color-scheme: dark)", color: "#111214" },
+  ],
+};
 
 export const metadata: Metadata = {
   title: "GaadiClear | Used-Car Document Check & Safe Escrow Payouts",
@@ -20,13 +30,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-ax-theme="neutral" data-ax-mode="dark" suppressHydrationWarning>
+    <html lang="en" data-ax-theme="ledger" data-ax-mode="light" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
         />
         <link
           rel="stylesheet"
@@ -34,12 +44,12 @@ export default function RootLayout({
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var m=localStorage.getItem("gaadiclear.astryx.mode");if(m==="light"||m==="dark"){document.documentElement.dataset.axMode=m;document.documentElement.style.colorScheme=m;}}catch(e){}})();`,
+            __html: `(function(){try{var m=localStorage.getItem("gaadiclear.astryx.mode.v3");if(m==="light"||m==="dark"){document.documentElement.dataset.axMode=m;document.documentElement.style.colorScheme=m;}}catch(e){}})();`,
           }}
         />
       </head>
       <body className="font-sans antialiased min-h-screen bg-[var(--ax-canvas)] text-[var(--ax-text-primary)] selection:bg-[var(--ax-accent)] selection:text-[var(--ax-accent-fg)]">
-        <AstryxThemeProvider defaultTheme="neutral" defaultMode="dark">
+        <AstryxThemeProvider defaultTheme="ledger" defaultMode="light">
           {children}
         </AstryxThemeProvider>
         <Script

@@ -3,52 +3,56 @@
 @tailwind utilities;
 
 :root {
-  /* Astryx default Pure Pitch-Black Dark Neutral tokens (SSR-ready, zero FOUC) */
-  color-scheme: dark;
-  --ax-canvas: #000000;
-  --ax-surface: #0a0a0a;
-  --ax-surface-subtle: #111111;
-  --ax-surface-hover: #1a1a1a;
-  --ax-border: #222222;
-  --ax-border-strong: #333333;
-  --ax-text-primary: #ffffff;
-  --ax-text-secondary: #a3a3a3;
-  --ax-text-muted: #737373;
-  --ax-accent: #ffffff;
-  --ax-accent-hover: #e5e5e5;
-  --ax-accent-fg: #000000;
-  --ax-accent-subtle: #1a1a1a;
-  --ax-positive: #10b981;
-  --ax-positive-subtle: #052e1f;
-  --ax-warning: #f59e0b;
-  --ax-warning-subtle: #291c05;
-  --ax-danger: #f43f5e;
-  --ax-danger-subtle: #2c0b12;
-  --ax-focus-ring: #ffffff;
+  /* Default: Kagaz & Ink — Warm Archival Paper + RBI Forest Emerald */
+  color-scheme: light;
+  --ax-canvas: #f7f5f0;
+  --ax-surface: #ffffff;
+  --ax-surface-subtle: #f1eee7;
+  --ax-surface-hover: #e8e4da;
+  --ax-border: #e3dfd6;
+  --ax-border-strong: #c8c2b6;
+  --ax-text-primary: #17191c;
+  --ax-text-secondary: #474b52;
+  --ax-text-muted: #6e737b;
+  --ax-accent: #0e5a47;
+  --ax-accent-hover: #0a4637;
+  --ax-accent-fg: #ffffff;
+  --ax-accent-subtle: #edf5f2;
+  --ax-positive: #136f48;
+  --ax-positive-subtle: #eef7f2;
+  --ax-warning: #a14b08;
+  --ax-warning-subtle: #fdf6ec;
+  --ax-danger: #b42318;
+  --ax-danger-subtle: #fdf1f0;
+  --ax-focus-ring: #0e5a47;
 }
 
-html[data-ax-mode="light"] {
-  color-scheme: light;
-  --ax-canvas: #f8f9fa;
-  --ax-surface: #ffffff;
-  --ax-surface-subtle: #f1f3f5;
-  --ax-surface-hover: #e9ecef;
-  --ax-border: #e2e6ea;
-  --ax-border-strong: #c7cfd6;
-  --ax-text-primary: #111418;
-  --ax-text-secondary: #444c56;
-  --ax-text-muted: #656e78;
-  --ax-accent: #111418;
-  --ax-accent-hover: #292f36;
-  --ax-accent-fg: #ffffff;
-  --ax-accent-subtle: #edf0f3;
-  --ax-positive: #15803d;
-  --ax-positive-subtle: #ecfdf5;
-  --ax-warning: #b45309;
-  --ax-warning-subtle: #fffbeb;
-  --ax-danger: #b91c1c;
-  --ax-danger-subtle: #fef2f2;
-  --ax-focus-ring: #111418;
+html[data-ax-mode="dark"] {
+  color-scheme: dark;
+  --ax-canvas: #111214;
+  --ax-surface: #181a1d;
+  --ax-surface-subtle: #202327;
+  --ax-surface-hover: #282c32;
+  --ax-border: #2b2f36;
+  --ax-border-strong: #3e444e;
+  --ax-text-primary: #f2efe9;
+  --ax-text-secondary: #c0c4cc;
+  --ax-text-muted: #8b909a;
+  --ax-accent: #2dd4a8;
+  --ax-accent-hover: #5eead4;
+  --ax-accent-fg: #071f18;
+  --ax-accent-subtle: #112b24;
+  --ax-positive: #34d399;
+  --ax-positive-subtle: #0e291f;
+  --ax-warning: #f59e0b;
+  --ax-warning-subtle: #2b1f0b;
+  --ax-danger: #f87171;
+  --ax-danger-subtle: #2f1517;
+  --ax-focus-ring: #2dd4a8;
+}
+
+.font-display {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", system-ui, sans-serif;
 }
 
 @layer base {
@@ -56,6 +60,8 @@ html[data-ax-mode="light"] {
   body {
     background-color: var(--ax-canvas);
     color: var(--ax-text-primary);
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
     transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
       color 150ms cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -67,6 +73,20 @@ html[data-ax-mode="light"] {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars cleanly on horizontal mobile snap rails while keeping full touch scroll */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 @keyframes gc-ink-reveal {

@@ -101,23 +101,27 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
     : null;
 
   return (
-    <AstryxSurface as="section" aria-labelledby="rto-lookup-heading" className="p-5 mb-6">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 shrink-0">
+    <AstryxSurface
+      as="section"
+      aria-labelledby="rto-lookup-heading"
+      className="p-3.5 sm:p-5 mb-3.5 sm:mb-5"
+    >
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 min-w-0">
           <h2
             id="rto-lookup-heading"
-            className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)] whitespace-nowrap"
+            className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)] whitespace-nowrap shrink-0"
           >
             {t.heading}
           </h2>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
             {QUICK_SAMPLE_REGISTRATIONS.map((sample) => (
               <button
                 key={sample}
                 type="button"
                 onClick={() => handleSampleClick(sample)}
-                className="px-2 py-1 rounded-md text-xs font-mono text-[var(--ax-text-secondary)] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] hover:text-[var(--ax-text-primary)] hover:border-[var(--ax-border-strong)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
+                className="min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-mono font-medium text-[var(--ax-text-secondary)] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] hover:text-[var(--ax-text-primary)] hover:border-[var(--ax-border-strong)] whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
               >
                 {sample}
               </button>
@@ -125,7 +129,10 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex items-center gap-2 w-full lg:w-auto lg:min-w-[380px]">
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-2 w-full lg:w-auto lg:min-w-[380px]"
+        >
           <input
             type="text"
             aria-label={t.heading}
@@ -133,7 +140,7 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
             onChange={(e) => setQuery(e.target.value.toUpperCase())}
             placeholder={t.placeholder}
             maxLength={15}
-            className="flex-1 min-w-0 min-h-[40px] px-3.5 py-2 rounded-lg bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] font-mono text-sm uppercase text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
+            className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] font-mono text-xs sm:text-sm uppercase text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
           />
           <AstryxButton type="submit" variant="primary" disabled={loading}>
             <Search className="w-4 h-4" aria-hidden="true" />
@@ -154,7 +161,7 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
       </div>
 
       {error && (
-        <div className="mt-4">
+        <div className="mt-3">
           <AstryxBanner tone="danger" description={error} role="alert" />
         </div>
       )}

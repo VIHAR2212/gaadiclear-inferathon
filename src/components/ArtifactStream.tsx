@@ -30,6 +30,7 @@ interface ArtifactStreamProps {
   onSubmitDraft: (e: React.FormEvent) => void;
   onUploadFile: (file: File) => void;
   onTrySampleNoc?: () => void;
+  className?: string;
 }
 
 function FormatIcon({ format }: { format: IncomingArtifact["format"] }) {
@@ -67,6 +68,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
   onSubmitDraft,
   onUploadFile,
   onTrySampleNoc,
+  className = "",
 }: ArtifactStreamProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dict = getDictionary(language);
@@ -91,11 +93,11 @@ export const ArtifactStream = React.memo(function ArtifactStream({
     <AstryxSurface
       as="section"
       aria-labelledby="sent-heading"
-      className="lg:col-span-5 lg:sticky lg:top-6 p-6 flex flex-col justify-between gap-6"
+      className={`lg:col-span-5 lg:sticky lg:top-6 p-4 sm:p-6 flex flex-col justify-between gap-5 sm:gap-6 ${className}`}
     >
       <div>
-        <div className="flex items-baseline justify-between gap-3 pb-4 border-b border-[var(--ax-border)]">
-          <h2 id="sent-heading" className="text-base font-semibold text-[var(--ax-text-primary)]">
+        <div className="flex items-baseline justify-between gap-3 pb-3 sm:pb-4 border-b border-[var(--ax-border)]">
+          <h2 id="sent-heading" className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)]">
             {dict.whatWasSent}
           </h2>
           <span className="text-xs text-[var(--ax-text-muted)] tabular-nums shrink-0">
@@ -195,7 +197,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
               value={customDraft}
               onChange={(e) => onDraftChange(e.target.value)}
               placeholder={dict.safetyInputPlaceholder}
-              className="flex-1 min-w-0 min-h-[40px] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] rounded-lg px-3.5 py-2 text-sm text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
+              className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] rounded-xl px-3.5 py-2 text-sm text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
             />
             <AstryxButton
               type="submit"

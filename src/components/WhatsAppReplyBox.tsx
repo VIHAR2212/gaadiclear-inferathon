@@ -73,8 +73,8 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
   };
 
   return (
-    <div className="pt-5 border-t border-[var(--ax-border)]">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <div className="pt-4 sm:pt-5 border-t border-[var(--ax-border)]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-2.5 sm:mb-3">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-[var(--ax-text-primary)]">
             {dict.whatsappReplyTitle}
@@ -97,11 +97,11 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <AstryxButton
             variant="ghost"
             onClick={handleToggleSpeak}
-            className="min-h-[34px] px-2.5 py-1 text-xs"
+            className="min-h-[40px] sm:min-h-[34px] px-2.5 py-1 text-xs"
             aria-label={speaking ? dict.stopListening : dict.listenReply}
           >
             {speaking ? (
@@ -120,7 +120,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
           <AstryxButton
             variant="secondary"
             onClick={handleCopy}
-            className="min-h-[34px] px-2.5 py-1 text-xs"
+            className="min-h-[40px] sm:min-h-[34px] px-2.5 py-1 text-xs"
             aria-label={dict.copyReply}
           >
             {copied ? (
@@ -141,7 +141,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--ax-positive)] text-white hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold bg-[var(--ax-positive)] text-white hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
             >
               <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{dict.sendOnWhatsapp}</span>
@@ -151,7 +151,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
               type="button"
               disabled
               aria-disabled="true"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--ax-surface-subtle)] text-[var(--ax-text-muted)] border border-[var(--ax-border)] opacity-55 cursor-not-allowed"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold bg-[var(--ax-surface-subtle)] text-[var(--ax-text-muted)] border border-[var(--ax-border)] opacity-55 cursor-not-allowed"
             >
               <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{dict.sendOnWhatsapp}</span>
@@ -160,9 +160,9 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
         </div>
       </div>
 
-      <div className="p-4 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] space-y-3">
+      <div className="p-3.5 sm:p-4 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] space-y-2.5 sm:space-y-3">
         {outgoing_message.blocked_original_draft && (
-          <div className="p-3 rounded-lg bg-[var(--ax-danger-subtle)] border border-[var(--ax-border)]">
+          <div className="p-2.5 sm:p-3 rounded-lg bg-[var(--ax-danger-subtle)] border border-[var(--ax-border)]">
             <div className="text-xs font-semibold text-[var(--ax-danger)] mb-1">
               {dict.blockedDraftLabel}
             </div>
@@ -172,7 +172,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
           </div>
         )}
 
-        <p className="text-sm text-[var(--ax-text-primary)] leading-relaxed">
+        <p className="text-xs sm:text-sm text-[var(--ax-text-primary)] leading-relaxed">
           {outgoing_message.text}
         </p>
       </div>

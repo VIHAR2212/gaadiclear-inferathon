@@ -16,20 +16,20 @@ interface AstryxThemeContextValue {
 }
 
 const AstryxThemeContext = createContext<AstryxThemeContextValue>({
-  themeId: "neutral",
-  mode: "dark",
+  themeId: "ledger",
+  mode: "light",
   setThemeId: () => {},
   setMode: () => {},
   toggleMode: () => {},
 });
 
-const STORAGE_THEME_KEY = "gaadiclear.astryx.theme";
-const STORAGE_MODE_KEY = "gaadiclear.astryx.mode";
+const STORAGE_THEME_KEY = "gaadiclear.astryx.theme.v3";
+const STORAGE_MODE_KEY = "gaadiclear.astryx.mode.v3";
 
 export function AstryxThemeProvider({
   children,
-  defaultTheme = "neutral",
-  defaultMode = "dark",
+  defaultTheme = "ledger",
+  defaultMode = "light",
 }: {
   children: React.ReactNode;
   defaultTheme?: AstryxThemeId;

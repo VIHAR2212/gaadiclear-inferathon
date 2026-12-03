@@ -224,7 +224,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             case_id: caseId,
           },
           theme: {
-            color: "#000000",
+            color: "#0E5A47",
           },
           handler: (response) => {
             verifyEscrowFunding({
@@ -301,9 +301,9 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   };
 
   return (
-    <div className="pt-5 border-t border-[var(--ax-border)] space-y-3">
+    <div className="pt-4 sm:pt-5 border-t border-[var(--ax-border)] space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold text-[var(--ax-text-primary)]">
             {dict.finalApprovalTitle}
           </h3>
@@ -327,7 +327,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         <AstryxButton
           variant="ghost"
           onClick={handleDownloadSummary}
-          className="min-h-[34px] px-2.5 py-1 text-xs"
+          className="min-h-[40px] sm:min-h-[34px] px-2.5 py-1 text-xs"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
           {dict.downloadSummary}
@@ -335,7 +335,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
       </div>
 
       {/* Optional Razorpay Test UPI Escrow Funding Step */}
-      <div className="p-3.5 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] space-y-2.5">
+      <div className="p-3 sm:p-3.5 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] space-y-2.5">
         {escrowFunding ? (
           <div
             role="status"
@@ -353,9 +353,9 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             </span>
           </div>
         ) : (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs text-[var(--ax-text-secondary)]">
+              <p className="text-xs text-[var(--ax-text-secondary)] leading-snug">
                 {dict.escrowFunding.hintText}
               </p>
             </div>
@@ -363,7 +363,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               variant="secondary"
               disabled={fundingLoading || submittingAction !== null}
               onClick={handleLockEscrowFunds}
-              className="min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
             >
               <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>

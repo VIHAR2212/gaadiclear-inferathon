@@ -63,14 +63,17 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
   // First-visit check strictly on client after hydration (zero SSR flicker)
   useEffect(() => {
     setMounted(true);
+    let skipViaQuery = false;
     let alreadyWelcomed = false;
     try {
+      const params = new URLSearchParams(window.location.search);
+      skipViaQuery = params.get("autostart") === "1";
       alreadyWelcomed = sessionStorage.getItem(SESSION_KEY) === "1";
     } catch {
       alreadyWelcomed = false;
     }
 
-    if (!alreadyWelcomed) {
+    if (!alreadyWelcomed && !skipViaQuery) {
       startSplashSequence();
     }
 
@@ -108,7 +111,7 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
       aria-modal="true"
       aria-label="Welcome to GaadiClear"
       data-testid="welcome-splash"
-      className={`fixed inset-0 z-50 bg-black flex flex-col items-center justify-center px-6 select-none transition-opacity duration-700 ease-out ${
+      className={`fixed inset-0 z-50 bg-[var(--ax-canvas)] flex flex-col items-center justify-center px-6 select-none transition-opacity duration-700 ease-out ${
         fadingOut ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
     >
@@ -119,23 +122,23 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
         <div className="relative inline-flex flex-col items-center">
           <h1
             style={{ fontFamily: "'Dancing Script', cursive" }}
-            className="gc-welcome-ink text-[2.5rem] sm:text-[4rem] md:text-[5rem] font-bold leading-[1.18] text-white whitespace-nowrap px-3"
+            className="gc-welcome-ink text-[2.25rem] sm:text-[4rem] md:text-[5rem] font-bold leading-[1.18] text-[var(--ax-text-primary)] whitespace-nowrap px-3"
           >
             Welcome to GaadiClear!
           </h1>
 
-          {/* Synchronized Apple-inspired calligraphic underline flourish */}
+          {/* Synchronized calligraphic underline flourish in brand accent */}
           <svg
             viewBox="0 0 520 30"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
-            className="w-[260px] sm:w-[410px] md:w-[500px] h-7 -mt-1 overflow-visible"
+            className="w-[240px] sm:w-[410px] md:w-[500px] h-7 -mt-1 overflow-visible"
           >
             <path
               d="M12 18 C 120 26, 265 6, 405 14 C 455 17, 488 12, 508 8"
-              stroke="#FFFFFF"
-              strokeWidth="2.5"
+              stroke="var(--ax-accent)"
+              strokeWidth="2.8"
               strokeLinecap="round"
               strokeLinejoin="round"
               className="gc-welcome-stroke"
@@ -143,7 +146,7 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
           </svg>
         </div>
 
-        <p className="gc-welcome-subtitle mt-5 text-sm sm:text-base font-normal tracking-wide text-[#A3A3A3]">
+        <p className="gc-welcome-subtitle mt-5 text-sm sm:text-base font-medium tracking-wide text-[var(--ax-text-secondary)]">
           AI-Verified Used Car Escrow &amp; RTO Protection
         </p>
       </div>
@@ -151,7 +154,7 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
       <button
         type="button"
         onClick={dismissSplash}
-        className="fixed bottom-6 right-6 min-h-[40px] px-4 py-2 rounded-lg text-xs font-medium text-[#A3A3A3] hover:text-white bg-[#0A0A0A] border border-[#222222] hover:border-[#444444] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        className="fixed bottom-6 right-6 min-h-[44px] min-w-[68px] px-4 py-2 rounded-xl text-xs font-semibold text-[var(--ax-text-secondary)] hover:text-[var(--ax-text-primary)] bg-[var(--ax-surface)] border border-[var(--ax-border)] hover:border-[var(--ax-border-strong)] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
       >
         Skip
       </button>

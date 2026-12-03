@@ -19,7 +19,7 @@ export function AstryxSurface({
 }) {
   return (
     <Component
-      className={`bg-[var(--ax-surface)] border border-[var(--ax-border)] rounded-2xl ${className}`}
+      className={`bg-[var(--ax-surface)] border border-[var(--ax-border)] rounded-xl shadow-[0_1px_2px_rgba(23,25,28,0.04)] ${className}`}
       {...rest}
     >
       {children}
@@ -52,7 +52,7 @@ export function AstryxButton({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-[background-color,color,opacity,transform] duration-150 active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ax-canvas)] ${variantClasses[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-[background-color,color,opacity,transform] duration-150 active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ax-canvas)] ${variantClasses[variant]} ${className}`}
       {...props}
     >
       {children}
@@ -71,18 +71,22 @@ export function AstryxSegmentedControl<T extends string>({
   value,
   onChange,
   size = "sm",
+  fullWidth = false,
 }: {
   ariaLabel: string;
   options: readonly SegmentedOption<T>[];
   value: T;
   onChange: (next: T) => void;
   size?: "xs" | "sm";
+  fullWidth?: boolean;
 }) {
   return (
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className="inline-flex items-center gap-0.5 p-1 rounded-lg bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)]"
+      className={`${
+        fullWidth ? "flex w-full" : "inline-flex"
+      } items-center gap-1 p-1 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)]`}
     >
       {options.map((option) => {
         const active = option.value === value;
@@ -93,12 +97,14 @@ export function AstryxSegmentedControl<T extends string>({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(option.value)}
-            className={`${
-              size === "xs" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-xs sm:text-sm"
-            } rounded-md font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
+            className={`${fullWidth ? "flex-1 justify-center" : ""} ${
+              size === "xs"
+                ? "min-h-[34px] px-2.5 py-1 text-xs"
+                : "min-h-[40px] sm:min-h-[36px] px-3 py-1.5 text-xs sm:text-sm"
+            } inline-flex items-center rounded-lg font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
               active
-                ? "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] shadow-sm"
-                : "text-[var(--ax-text-secondary)] hover:text-[var(--ax-text-primary)]"
+                ? "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] shadow-sm border border-[var(--ax-border)]"
+                : "text-[var(--ax-text-secondary)] hover:text-[var(--ax-text-primary)] border border-transparent"
             }`}
           >
             {option.label}
@@ -148,7 +154,7 @@ export function AstryxBanner({
   return (
     <div
       role={role}
-      className={`rounded-xl border border-[var(--ax-border)] px-4 py-3 flex items-start gap-3 ${styles.bg}`}
+      className={`rounded-xl border border-[var(--ax-border)] px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-start gap-2.5 sm:gap-3 ${styles.bg}`}
     >
       <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${styles.text}`} aria-hidden="true" />
       <div className="min-w-0 flex-1">
@@ -169,7 +175,10 @@ export interface StepperItem {
 
 export function AstryxStepper({ steps }: { steps: readonly StepperItem[] }) {
   return (
-    <ol className="grid grid-cols-2 sm:grid-cols-4 gap-3" aria-label="Deal progress">
+    <ol
+      className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2 sm:gap-3"
+      aria-label="Deal progress"
+    >
       {steps.map((step, index) => {
         const indicatorColor =
           step.state === "complete"
@@ -186,14 +195,23 @@ export function AstryxStepper({ steps }: { steps: readonly StepperItem[] }) {
             : step.state === "blocked"
             ? "bg-[var(--ax-danger)]"
             : step.state === "current"
-            ? "bg-[var(--ax-accent)]"
+            ? "bg-[var(--ax-text-primary)]"
             : "bg-[var(--ax-border)]";
 
         return (
           <li key={step.id} className="min-w-0">
-            <div className={`h-1 w-full rounded-full mb-2 transition-colors ${barColor}`} />
-            <div className={`text-xs font-semibold truncate ${indicatorColor}`}>
-              {index + 1}. {step.label}
+            <div className={`h-[3px] w-full rounded-full mb-1.5 transition-colors ${barColor}`} />
+            <div className={`flex items-center gap-1.5 text-xs font-semibold ${indicatorColor}`}>
+              {step.state === "complete" ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : step.state === "blocked" ? (
+                <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <span className="font-mono text-[11px] opacity-80 shrink-0 tabular-nums">
+                  {index + 1}.
+                </span>
+              )}
+              <span className="truncate">{step.label}</span>
             </div>
           </li>
         );

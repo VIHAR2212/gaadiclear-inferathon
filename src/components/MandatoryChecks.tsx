@@ -28,8 +28,8 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
   };
 
   return (
-    <div className="pt-5 border-t border-[var(--ax-border)]">
-      <h3 className="text-sm font-semibold text-[var(--ax-text-primary)] mb-3">
+    <div className="pt-4 sm:pt-5 border-t border-[var(--ax-border)]">
+      <h3 className="text-sm font-semibold text-[var(--ax-text-primary)] mb-2 sm:mb-3">
         {dict.mandatoryChecksTitle}
       </h3>
 
@@ -45,36 +45,36 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
           const localizedState = dict.checkStates[item.state];
 
           return (
-            <div key={item.id} className="py-3 first:pt-1 last:pb-1 flex items-start gap-3">
+            <div key={item.id} className="py-2.5 sm:py-3 first:pt-1 last:pb-1 flex items-start gap-2.5 sm:gap-3">
               {item.state === "passed" && (
                 <CheckCircle2
-                  className="w-5 h-5 text-[var(--ax-positive)] shrink-0 mt-0.5"
+                  className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--ax-positive)] shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
               )}
               {item.state === "warning" && (
                 <AlertTriangle
-                  className="w-5 h-5 text-[var(--ax-warning)] shrink-0 mt-0.5"
+                  className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--ax-warning)] shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
               )}
               {item.state === "blocked" && (
                 <XCircle
-                  className="w-5 h-5 text-[var(--ax-danger)] shrink-0 mt-0.5"
+                  className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--ax-danger)] shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
               )}
 
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-[var(--ax-text-primary)]">
+                  <span className="text-xs sm:text-sm font-semibold text-[var(--ax-text-primary)]">
                     {titleById[item.id] || item.title}
                   </span>
                   <span className={`text-xs font-semibold shrink-0 ${stateColor}`}>
                     {localizedState}
                   </span>
                 </div>
-                <p className="text-xs sm:text-sm text-[var(--ax-text-secondary)] mt-0.5 leading-relaxed">
+                <p className="text-xs sm:text-sm text-[var(--ax-text-secondary)] mt-0.5 leading-snug sm:leading-relaxed">
                   {item.explanation}
                 </p>
               </div>

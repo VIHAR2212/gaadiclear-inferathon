@@ -447,9 +447,9 @@ test("Consumer Calculator: evaluateCustomCarDeal enforces safe math, Form 35 NOC
   assert.match(zeroPriceMr.whatsappMessage, /नमस्कार/);
 });
 
-test("Astryx Design System: all 5 themes resolve valid light/dark CSS tokens with distinct surfaces", () => {
-  assert.equal(ASTRYX_THEME_LIST.length, 5);
-  const expectedIds = ["neutral", "matcha", "butter", "stone", "chocolate"];
+test("Astryx Design System: all domain themes resolve valid light/dark CSS tokens with distinct surfaces", () => {
+  assert.equal(ASTRYX_THEME_LIST.length, 4);
+  const expectedIds = ["ledger", "highway", "indigo", "graphite"];
   assert.deepEqual(
     ASTRYX_THEME_LIST.map((t) => t.id),
     expectedIds
@@ -678,14 +678,16 @@ test("HIGH-2: uploaded document for a different vehicle registration locks payou
   assert.equal(chassisRule?.passed, false);
 });
 
-test("HIGH-3: Neutral dark theme uses pure pitch-black #000000 palette with zero blue/slate tint", () => {
-  const neutralDark = resolveThemeTokens("neutral", "dark");
-  assert.equal(neutralDark["--ax-canvas"], "#000000");
-  assert.equal(neutralDark["--ax-surface"], "#0A0A0A");
-  assert.equal(neutralDark["--ax-surface-subtle"], "#111111");
-  assert.equal(neutralDark["--ax-surface-hover"], "#1A1A1A");
-  assert.equal(neutralDark["--ax-border"], "#222222");
-  assert.equal(neutralDark["--ax-border-strong"], "#333333");
+test("Theme System: Kagaz & Ink uses warm archival paper light mode and Espresso Graphite dark mode", () => {
+  const ledgerLight = resolveThemeTokens("ledger", "light");
+  const ledgerDark = resolveThemeTokens("ledger", "dark");
+  assert.equal(ledgerLight["--ax-canvas"], "#F7F5F0");
+  assert.equal(ledgerLight["--ax-surface"], "#FFFFFF");
+  assert.equal(ledgerLight["--ax-accent"], "#0E5A47");
+  assert.equal(ledgerDark["--ax-canvas"], "#111214");
+  assert.equal(ledgerDark["--ax-surface"], "#181A1D");
+  assert.equal(ledgerDark["--ax-accent"], "#2DD4A8");
+  assert.notEqual(ledgerDark["--ax-canvas"], "#000000");
 });
 
 test("HIGH-4 & LOW-1: SIE extract URL never encodes slashes as %2F, timeout is 6000ms, and verified slugs/AGENTS.md exist", () => {

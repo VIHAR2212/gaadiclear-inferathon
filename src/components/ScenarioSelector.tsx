@@ -22,9 +22,9 @@ export const ScenarioSelector = React.memo(function ScenarioSelector({
   const dict = getDictionary(language);
 
   return (
-    <section aria-label={dict.stepPickScenario} className="mb-6">
+    <section aria-label={dict.stepPickScenario} className="mb-3.5 sm:mb-5">
       {loading && (
-        <div className="flex justify-end mb-2">
+        <div className="flex justify-end mb-1.5">
           <span className="text-xs text-[var(--ax-text-muted)] tabular-nums">
             {dict.checkingDocuments}
           </span>
@@ -34,7 +34,7 @@ export const ScenarioSelector = React.memo(function ScenarioSelector({
       <div
         role="tablist"
         aria-label={dict.stepPickScenario}
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5"
+        className="flex md:grid md:grid-cols-5 gap-2 sm:gap-2.5 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar pb-1 md:pb-0 -mx-1 px-1 md:mx-0 md:px-0"
       >
         {presets.map((preset, idx) => {
           const active = preset.id === selectedId;
@@ -49,20 +49,28 @@ export const ScenarioSelector = React.memo(function ScenarioSelector({
               role="tab"
               aria-selected={active}
               onClick={() => onSelect(preset)}
-              className={`text-left px-4 py-3.5 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
+              className={`relative snap-start shrink-0 min-w-[152px] md:min-w-0 min-h-[54px] text-left px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
                 active
-                  ? "bg-[var(--ax-accent-subtle)] text-[var(--ax-text-primary)] border-[var(--ax-accent)] ring-1 ring-[var(--ax-accent)]"
-                  : "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] border-[var(--ax-border)] hover:bg-[var(--ax-surface-hover)] hover:border-[var(--ax-border-strong)]"
+                  ? "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] border-[var(--ax-border-strong)] shadow-[0_1px_2px_rgba(23,25,28,0.06)]"
+                  : "bg-[var(--ax-surface-subtle)] text-[var(--ax-text-secondary)] border-[var(--ax-border)] hover:bg-[var(--ax-surface)] hover:text-[var(--ax-text-primary)]"
               }`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-3 bottom-0 h-[2.5px] rounded-t-full bg-[var(--ax-accent)]"
+                />
+              )}
               <div
-                className={`text-xs font-semibold ${
+                className={`text-[11px] font-mono font-semibold ${
                   active ? "text-[var(--ax-accent)]" : "text-[var(--ax-text-muted)]"
                 }`}
               >
                 {meta.caseNumber}
               </div>
-              <div className="text-sm font-semibold mt-1 leading-snug">{meta.title}</div>
+              <div className="text-xs sm:text-sm font-semibold mt-0.5 leading-snug whitespace-nowrap md:whitespace-normal truncate md:overflow-visible text-[var(--ax-text-primary)]">
+                {meta.title}
+              </div>
             </button>
           );
         })}

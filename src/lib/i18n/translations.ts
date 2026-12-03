@@ -313,7 +313,7 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
     },
     rtoLookup: {
       heading: "Quick RTO Lookup",
-      placeholder: "Enter car number (e.g. MH12AB4589)",
+      placeholder: "E.g. MH12AB4589",
       searchBtn: "Search",
       searching: "Checking...",
       clearBtn: "Clear",
@@ -515,7 +515,7 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
     },
     rtoLookup: {
       heading: "RTO नंबर जांच",
-      placeholder: "गाड़ी नंबर लिखें (जैसे MH12AB4589)",
+      placeholder: "जैसे MH12AB4589",
       searchBtn: "खोजें",
       searching: "जांच रहे हैं...",
       clearBtn: "साफ़ करें",
@@ -717,7 +717,7 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
     },
     rtoLookup: {
       heading: "RTO नंबर तपासणी",
-      placeholder: "गाडी नंबर टाका (उदा. MH12AB4589)",
+      placeholder: "उदा. MH12AB4589",
       searchBtn: "शोधा",
       searching: "तपासत आहे...",
       clearBtn: "साफ करा",
