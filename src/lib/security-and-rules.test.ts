@@ -46,9 +46,20 @@ import {
   verifyAuditHmac,
   verifyDealStateToken,
 } from "./audit/store";
-import { POST as approvePost } from "../app/api/approve/route";
+import { GET as approveGet, POST as approvePost } from "../app/api/approve/route";
 import { POST as analyzePost } from "../app/api/analyze/route";
 import { POST as uploadPost } from "../app/api/upload/route";
+import {
+  DELETE as casesDelete,
+  GET as casesGet,
+  POST as casesPost,
+} from "../app/api/cases/route";
+import {
+  getSupabaseAdminClient,
+  isSupabaseConfigured,
+  mapCustomCaseToDbRow,
+  mapDbRowToCustomCase,
+} from "./db/supabase";
 import { evaluateCustomCarDeal } from "./calculator/deal-calculator";
 import {
   ASTRYX_THEME_LIST,
@@ -1228,6 +1239,113 @@ test("Evidence Card Parser: parseArtifactFacts extracts structured facts & badge
   assert.equal(formatCleanArtifactTitle("Parivahan e-Challan Report (PDF)"), "Parivahan e-Challan Report");
   assert.equal(formatCleanArtifactTitle("Parivahan e-Challan PDF"), "Parivahan e-Challan");
 });
+
+test("Supabase Integration: server-only config guard, /api/cases CRUD with Case 1-5 protection, and permanent receipt fallback", async () => {
+  const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  try {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    // 1. Clean offline fallback when Supabase env vars are missing
+    assert.equal(isSupabaseConfigured(), false);
+    assert.equal(getSupabaseAdminClient(), null);
+
+    // 2. Rejects invalid URL / placeholder values cleanly
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "not-a-url";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role-key";
+    assert.equal(isSupabaseConfigured(), false);
+
+    // 3. Valid URL + service role key enables Supabase configuration
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test";
+    assert.equal(isSupabaseConfigured(), true);
+    assert.ok(getSupabaseAdminClient() !== null);
+
+    // Reset to offline mode to test deterministic API fallback without external network
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    // 4. Built-in Cases 1-5 cannot be deleted or overwritten via /api/cases
+    const delBuiltinReq = new NextRequest("http://localhost:3000/api/cases?id=case-1", {
+      method: "DELETE",
+    });
+    const delBuiltinRes = await casesDelete(delBuiltinReq);
+    assert.equal(delBuiltinRes.status, 403);
+
+    const overwriteBuiltinReq = new NextRequest("http://localhost:3000/api/cases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "case-1",
+        vehicleNumber: "MH03B2651",
+        carName: "Tata Punch Creative 2023",
+        sellerName: "Sneha Patil",
+        buyerName: "Aarav Mehta",
+        agreedPriceInr: 650000,
+        tokenPaidInr: 50000,
+      }),
+    });
+    const overwriteBuiltinRes = await casesPost(overwriteBuiltinReq);
+    assert.equal(overwriteBuiltinRes.status, 403);
+
+    // 5. POST -> GET -> DELETE /api/cases works cleanly in fallback mode
+    const createReq = new NextRequest("http://localhost:3000/api/cases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        vehicleNumber: "MH 03 B 2651",
+        carName: "Tata Punch Creative 2023",
+        sellerName: "Sneha Patil",
+        buyerName: "Aarav Mehta",
+        agreedPriceInr: 650000,
+        tokenPaidInr: 50000,
+        sellerNote: "Original RC ready",
+      }),
+    });
+    const createRes = await casesPost(createReq);
+    assert.equal(createRes.status, 201);
+    const createdBody = await createRes.json();
+    assert.equal(createdBody.ok, true);
+    assert.equal(createdBody.supabaseConnected, false);
+    assert.equal(createdBody.case.vehicleNumber, "MH03B2651");
+    assert.match(createdBody.case.id, /^custom-/);
+
+    // Row mapper roundtrip preserves all fields cleanly
+    const dbRow = mapCustomCaseToDbRow(createdBody.case);
+    const roundTripped = mapDbRowToCustomCase(dbRow);
+    assert.deepEqual(roundTripped, createdBody.case);
+
+    const listRes = await casesGet();
+    assert.equal(listRes.status, 200);
+    const listBody = await listRes.json();
+    assert.equal(listBody.ok, true);
+    assert.equal(listBody.supabaseConnected, false);
+    assert.ok(listBody.cases.some((c: { id: string }) => c.id === createdBody.case.id));
+
+    const deleteReq = new NextRequest(
+      `http://localhost:3000/api/cases?id=${encodeURIComponent(createdBody.case.id)}`,
+      { method: "DELETE" }
+    );
+    const deleteRes = await casesDelete(deleteReq);
+    assert.equal(deleteRes.status, 200);
+
+    // 6. GET /api/approve returns receipts and supabaseConnected boolean cleanly
+    const receiptsRes = await approveGet();
+    assert.equal(receiptsRes.status, 200);
+    const receiptsBody = await receiptsRes.json();
+    assert.equal(receiptsBody.ok, true);
+    assert.equal(receiptsBody.supabaseConnected, false);
+    assert.ok(Array.isArray(receiptsBody.receipts));
+  } finally {
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+  }
+});
+
 
 
 

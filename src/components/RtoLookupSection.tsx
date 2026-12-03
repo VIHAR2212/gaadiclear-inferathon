@@ -18,7 +18,7 @@ import { useToast } from "@/components/ToastProvider";
 interface RtoFinderDockControlsProps {
   language: UiLanguage;
   presets: readonly DemoCasePreset[];
-  selectedPresetId: string;
+  selectedPresetId: string | null;
   loadingPreset?: boolean;
   kundli: VahanCarKundli | null;
   onKundliChange: (next: VahanCarKundli | null) => void;
@@ -134,12 +134,12 @@ export function RtoFinderDockControls({
         </button>
       </form>
 
-      {/* Single Horizontal Chip Row with 24px right-edge fade mask for intentional scroll cue */}
-      <div className="relative">
+      {/* Compact Case Switcher Bar — shown ONLY when a case is open, wrapped cleanly so the 5th pill never clips */}
+      {selectedPresetId !== null && (
         <div
           role="tablist"
-          aria-label="Demo vehicle cases"
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-6"
+          aria-label="Active vehicle cases"
+          className="flex flex-wrap items-center gap-2 pt-0.5"
         >
           {presets.map((preset, idx) => {
             const isSelected = preset.id === selectedPresetId;
@@ -159,7 +159,7 @@ export function RtoFinderDockControls({
                   onKundliChange(null);
                   onSelectPreset(preset);
                 }}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors inline-flex items-center gap-1.5 ${
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
                   isSelected
                     ? "bg-[var(--accent-soft)] text-[var(--ink-primary)] border-[1.5px] border-[var(--accent)]"
                     : "bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border)] gc-hover-ink"
@@ -180,11 +180,7 @@ export function RtoFinderDockControls({
             );
           })}
         </div>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 w-6 gc-dock-fade-right"
-        />
-      </div>
+      )}
     </div>
   );
 }

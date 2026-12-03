@@ -5,16 +5,18 @@ import path from "path";
 import { DealAnalysisResult, IncomingArtifact } from "@/types/deal";
 import { enforceDealInvariants } from "@/lib/rules/rto-engine";
 import { ALL_PRESETS, getPresetByDealId } from "@/lib/data/presets";
+import { ApprovalReceiptDbRow, getSupabaseAdminClient } from "@/lib/db/supabase";
 
 export type ApprovalAction = "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW";
+export type AuditReceiptAction = ApprovalAction | "ESCROW_FUNDED";
 
 export interface AuditReceipt {
   receipt_id: string;
   deal_id: string;
   case_id: string;
-  action: ApprovalAction;
+  action: AuditReceiptAction;
   approved_at: string;
-  status: DealAnalysisResult["status"];
+  status: DealAnalysisResult["status"] | "FUNDED_IN_ESCROW";
   net_payable_inr: number;
   outgoing_message_text: string;
   hash_algorithm: "HMAC-SHA256";
@@ -404,4 +406,127 @@ export function verifyAuditHmac(
     return false;
   }
   return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+const VALID_RECEIPT_ACTIONS = new Set<AuditReceiptAction>([
+  "SEND_WHATSAPP_REPLY",
+  "RELEASE_ESCROW",
+  "ESCROW_FUNDED",
+]);
+
+function mapDbRowToAuditReceipt(raw: unknown): AuditReceipt | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const receiptId = typeof row.receipt_id === "string" ? row.receipt_id.trim() : "";
+  const dealId = typeof row.deal_id === "string" ? row.deal_id.trim() : "";
+  const caseId = typeof row.case_id === "string" ? row.case_id.trim() : "";
+  const actionRaw = typeof row.action === "string" ? row.action.trim() : "";
+  if (!receiptId || !dealId || !VALID_RECEIPT_ACTIONS.has(actionRaw as AuditReceiptAction)) {
+    return null;
+  }
+
+  const approvedAt =
+    typeof row.approved_at === "string" && row.approved_at.trim()
+      ? row.approved_at.trim()
+      : typeof row.created_at === "string" && row.created_at.trim()
+      ? row.created_at.trim()
+      : new Date().toISOString();
+
+  const statusRaw = typeof row.status === "string" ? row.status.trim() : "READY_FOR_APPROVAL";
+  const netPayable = Number(row.net_payable_inr ?? 0);
+
+  return {
+    receipt_id: receiptId,
+    deal_id: dealId,
+    case_id: caseId || "unknown",
+    action: actionRaw as AuditReceiptAction,
+    approved_at: approvedAt,
+    status: statusRaw as AuditReceipt["status"],
+    net_payable_inr: Number.isFinite(netPayable) ? Math.max(0, Math.round(netPayable)) : 0,
+    outgoing_message_text:
+      typeof row.outgoing_message_text === "string" ? row.outgoing_message_text : "",
+    hash_algorithm: "HMAC-SHA256",
+    snapshot_hash: typeof row.snapshot_hash === "string" ? row.snapshot_hash : "",
+  };
+}
+
+/**
+ * Inserts a verified approval or escrow receipt into Supabase public.approval_receipts
+ * when configured. Never throws on offline/unconfigured setups so /tmp fallback stays reliable.
+ */
+export async function persistAuditReceiptToSupabase(receipt: AuditReceipt): Promise<boolean> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return false;
+  }
+
+  try {
+    const row: ApprovalReceiptDbRow = {
+      receipt_id: receipt.receipt_id,
+      deal_id: receipt.deal_id,
+      case_id: receipt.case_id,
+      action: receipt.action,
+      approved_at: receipt.approved_at,
+      status: receipt.status,
+      net_payable_inr: receipt.net_payable_inr,
+      outgoing_message_text: receipt.outgoing_message_text,
+      hash_algorithm: receipt.hash_algorithm,
+      snapshot_hash: receipt.snapshot_hash,
+      created_at: receipt.approved_at,
+    };
+
+    const { error } = await supabase.from("approval_receipts").insert(row);
+    if (error) {
+      console.error("Supabase approval_receipts insert failed:", error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("Unexpected error persisting approval receipt to Supabase:", err);
+    return false;
+  }
+}
+
+/**
+ * Reads permanent approval & escrow receipts from Supabase public.approval_receipts
+ * ordered by created_at desc, with automatic fallback to local /tmp audit records.
+ */
+export async function fetchAuditReceiptsWithFallback(
+  limit = 50
+): Promise<{ receipts: AuditReceipt[]; supabaseConnected: boolean }> {
+  const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  const localReceipts = loadAuditRecords().slice(-boundedLimit).reverse();
+  const supabase = getSupabaseAdminClient();
+
+  if (!supabase) {
+    return { receipts: localReceipts, supabaseConnected: false };
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("approval_receipts")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(boundedLimit);
+
+    if (error) {
+      console.error("Supabase approval_receipts select failed:", error.message);
+      return { receipts: localReceipts, supabaseConnected: false };
+    }
+
+    const dbReceipts: AuditReceipt[] = [];
+    const seen = new Set<string>();
+    for (const row of data || []) {
+      const mapped = mapDbRowToAuditReceipt(row);
+      if (mapped && !seen.has(mapped.receipt_id)) {
+        seen.add(mapped.receipt_id);
+        dbReceipts.push(mapped);
+      }
+    }
+
+    return { receipts: dbReceipts, supabaseConnected: true };
+  } catch (err) {
+    console.error("Unexpected error fetching approval receipts from Supabase:", err);
+    return { receipts: localReceipts, supabaseConnected: false };
+  }
 }

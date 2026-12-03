@@ -2,9 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import { Loader2, Search, X } from "lucide-react";
-import { AstryxButton } from "@/design-system/astryx/primitives";
 import { NewCustomCaseInput } from "@/lib/cases/custom-cases";
 import { parseFlexibleIndianPlate } from "@/lib/rto/kundli";
+import { formatIndianPlate } from "@/lib/ui/plain-labels";
 
 interface AddCaseModalProps {
   open: boolean;
@@ -24,7 +24,7 @@ export function AddCaseModal({
   const [sellerName, setSellerName] = useState("");
   const [buyerName, setBuyerName] = useState("");
   const [agreedPriceInr, setAgreedPriceInr] = useState("");
-  const [tokenPaidInr, setTokenPaidInr] = useState("0");
+  const [tokenPaidInr, setTokenPaidInr] = useState("50000");
   const [sellerNote, setSellerNote] = useState("");
   const [fetchingRto, setFetchingRto] = useState(false);
   const [rtoInfoNote, setRtoInfoNote] = useState<string | null>(null);
@@ -47,11 +47,11 @@ export function AddCaseModal({
 
   if (!open) return null;
 
-  const handleFetchCarInfo = async () => {
+  const handleFetchInfo = async () => {
     const cleaned = vehicleNumber.trim().toUpperCase();
     const parsed = parseFlexibleIndianPlate(cleaned);
     if (!parsed.valid || !parsed.canonical) {
-      setError(parsed.error || "Enter a valid Indian vehicle number like MH03B2651.");
+      setError(parsed.error || "Enter a valid Indian vehicle number like MH 03 B 2651.");
       setRtoInfoNote(null);
       return;
     }
@@ -69,7 +69,7 @@ export function AddCaseModal({
         return;
       }
 
-      setVehicleNumber(data.kundli.registrationNumber || parsed.canonical);
+      setVehicleNumber(formatIndianPlate(data.kundli.registrationNumber || parsed.canonical));
       if (data.kundli.carModel) {
         setCarName(data.kundli.carModel);
       }
@@ -93,11 +93,11 @@ export function AddCaseModal({
     e.preventDefault();
     const parsedPlate = parseFlexibleIndianPlate(vehicleNumber);
     if (!parsedPlate.valid || !parsedPlate.canonical) {
-      setError(parsedPlate.error || "Enter a valid Indian vehicle number like MH03B2651.");
+      setError(parsedPlate.error || "Enter a valid Indian vehicle number like MH 03 B 2651.");
       return;
     }
     if (!carName.trim()) {
-      setError("Please enter the Car Name & Year.");
+      setError("Please enter the Car Model & Year.");
       return;
     }
     if (!sellerName.trim()) {
@@ -112,11 +112,11 @@ export function AddCaseModal({
     const price = Number(agreedPriceInr);
     const token = Number(tokenPaidInr || 0);
     if (!Number.isFinite(price) || price < 1000 || price > 100_000_000) {
-      setError("Enter a valid Agreed Car Price in INR (e.g. 650000).");
+      setError("Enter a valid Deal Price in INR (e.g. 650000).");
       return;
     }
     if (!Number.isFinite(token) || token < 0 || token > price) {
-      setError("Token Paid must be ₹0 or less than the Agreed Car Price.");
+      setError("Token Paid must be ₹0 or less than the Deal Price.");
       return;
     }
 
@@ -131,59 +131,58 @@ export function AddCaseModal({
       sellerNote: sellerNote.trim(),
     });
 
-    // Reset form for next use
     setVehicleNumber("");
     setCarName("");
     setSellerName("");
     setBuyerName("");
     setAgreedPriceInr("");
-    setTokenPaidInr("0");
+    setTokenPaidInr("50000");
     setSellerNote("");
     setRtoInfoNote(null);
   };
 
   const inputClass =
-    "w-full min-h-[42px] px-3 py-2 rounded-lg bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] text-sm text-[var(--ax-text-primary)] placeholder:text-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-accent)] focus:ring-2 focus:ring-[var(--ax-focus-ring)]";
+    "w-full h-10 px-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)] transition-colors";
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="add-case-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
+      aria-labelledby="new-request-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl bg-[var(--ax-surface)] border border-[var(--ax-border-strong)] shadow-2xl p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-4 pb-4 mb-4 border-b border-[var(--ax-border)]">
+      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] border border-[var(--border-strong)] shadow-2xl p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-4 pb-4 mb-4 border-b border-[var(--border)]">
           <div>
-            <p className="text-xs font-mono font-semibold text-[var(--ax-accent)]">
+            <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">
               Case {nextCaseNumber}
             </p>
             <h2
-              id="add-case-modal-title"
-              className="font-display text-lg sm:text-xl font-bold text-[var(--ax-text-primary)] mt-0.5"
+              id="new-request-modal-title"
+              className="text-[18px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] mt-0.5"
             >
-              Add New Deal Case
+              New Deal Request
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-1.5 rounded-lg text-[var(--ax-text-muted)] hover:text-[var(--ax-text-primary)] hover:bg-[var(--ax-surface-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
-            <X className="w-5 h-5" aria-hidden="true" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={handleFormSubmit} className="space-y-4">
-          {/* Vehicle Number + Fetch Car Info */}
+        <form onSubmit={handleFormSubmit} className="space-y-3.5">
+          {/* Vehicle Number + Fetch Info */}
           <div>
             <label
               htmlFor="new-case-vehicle-number"
-              className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+              className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5"
             >
               Vehicle Number
             </label>
@@ -193,44 +192,43 @@ export function AddCaseModal({
                 type="text"
                 value={vehicleNumber}
                 onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-                placeholder="MH03B2651"
+                placeholder="MH 03 B 2651"
                 required
                 className={`${inputClass} font-mono uppercase sm:flex-1`}
               />
-              <AstryxButton
+              <button
                 type="button"
-                variant="secondary"
                 disabled={fetchingRto}
-                onClick={handleFetchCarInfo}
-                className="min-h-[42px] px-3.5 text-xs sm:text-sm whitespace-nowrap shrink-0"
+                onClick={handleFetchInfo}
+                className="h-10 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[13px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 {fetchingRto ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                     <span>Fetching...</span>
                   </>
                 ) : (
                   <>
-                    <Search className="w-4 h-4" aria-hidden="true" />
-                    <span>Fetch Car Info</span>
+                    <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Fetch Info</span>
                   </>
                 )}
-              </AstryxButton>
+              </button>
             </div>
             {rtoInfoNote && (
-              <p className="mt-1.5 text-xs text-[var(--ax-positive)] font-medium">
+              <p className="mt-1.5 text-[12px] text-[var(--ok-ink)] font-medium">
                 {rtoInfoNote}
               </p>
             )}
           </div>
 
-          {/* Car Name & Year */}
+          {/* Car Model & Year */}
           <div>
             <label
               htmlFor="new-case-car-name"
-              className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+              className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5"
             >
-              Car Name &amp; Year
+              Car Model &amp; Year
             </label>
             <input
               id="new-case-car-name"
@@ -244,11 +242,11 @@ export function AddCaseModal({
           </div>
 
           {/* Seller Name & Buyer Name */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label
                 htmlFor="new-case-seller-name"
-                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+                className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5"
               >
                 Seller Name
               </label>
@@ -266,7 +264,7 @@ export function AddCaseModal({
             <div>
               <label
                 htmlFor="new-case-buyer-name"
-                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+                className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5"
               >
                 Buyer Name
               </label>
@@ -275,21 +273,21 @@ export function AddCaseModal({
                 type="text"
                 value={buyerName}
                 onChange={(e) => setBuyerName(e.target.value)}
-                placeholder="Vihar Makwana"
+                placeholder="Aarav Mehta"
                 required
                 className={inputClass}
               />
             </div>
           </div>
 
-          {/* Agreed Car Price & Token Paid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {/* Deal Price & Token Paid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label
                 htmlFor="new-case-price"
-                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+                className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5"
               >
-                Agreed Car Price (INR)
+                Deal Price (INR)
               </label>
               <input
                 id="new-case-price"
@@ -301,14 +299,14 @@ export function AddCaseModal({
                 onChange={(e) => setAgreedPriceInr(e.target.value)}
                 placeholder="650000"
                 required
-                className={`${inputClass} tabular-nums`}
+                className={`${inputClass} font-mono tabular-nums`}
               />
             </div>
 
             <div>
               <label
                 htmlFor="new-case-token"
-                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+                className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5"
               >
                 Token Paid (INR)
               </label>
@@ -321,7 +319,7 @@ export function AddCaseModal({
                 value={tokenPaidInr}
                 onChange={(e) => setTokenPaidInr(e.target.value)}
                 placeholder="50000"
-                className={`${inputClass} tabular-nums`}
+                className={`${inputClass} font-mono tabular-nums`}
               />
             </div>
           </div>
@@ -330,10 +328,10 @@ export function AddCaseModal({
           <div>
             <label
               htmlFor="new-case-seller-note"
-              className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+              className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5"
             >
-              Seller WhatsApp Note or Deal Summary{" "}
-              <span className="font-normal text-[var(--ax-text-muted)]">(Optional)</span>
+              Seller WhatsApp Note{" "}
+              <span className="font-normal text-[var(--ink-muted)]">(Optional)</span>
             </label>
             <textarea
               id="new-case-seller-note"
@@ -341,35 +339,33 @@ export function AddCaseModal({
               value={sellerNote}
               onChange={(e) => setSellerNote(e.target.value)}
               placeholder="e.g. RC photo shared, bank NOC ready on delivery day..."
-              className={`${inputClass} min-h-[72px] resize-y`}
+              className="w-full min-h-[68px] px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)] transition-colors resize-y"
             />
           </div>
 
           {error && (
             <div
               role="alert"
-              className="rounded-lg bg-[var(--ax-danger-bg)] border border-[var(--ax-danger-border)] px-3.5 py-2.5 text-xs font-medium text-[var(--ax-danger)]"
+              className="rounded-lg bg-[var(--danger-bg)] border border-[var(--danger-ink)]/30 px-3 py-2 text-[12px] font-medium text-[var(--danger-ink)]"
             >
               {error}
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[var(--ax-border)]">
-            <AstryxButton
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border)]">
+            <button
               type="button"
-              variant="secondary"
               onClick={onClose}
-              className="min-h-[40px] px-4 text-sm"
+              className="h-10 px-4 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors"
             >
               Cancel
-            </AstryxButton>
-            <AstryxButton
+            </button>
+            <button
               type="submit"
-              variant="primary"
-              className="min-h-[40px] px-4 text-sm font-semibold"
+              className="h-10 px-4 rounded-lg bg-[#C84B11] hover:bg-[#D95516] text-white text-[13px] font-medium active:scale-[0.985] transition-all"
             >
-              Create &amp; Open Case
-            </AstryxButton>
+              Create &amp; Open Deal
+            </button>
           </div>
         </form>
       </div>

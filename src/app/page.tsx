@@ -9,6 +9,7 @@ import {
   FileCheck2,
   History,
   Moon,
+  RotateCcw,
   ShieldCheck,
   Sun,
 } from "lucide-react";
@@ -38,12 +39,25 @@ import { OwnCarCalculator } from "@/components/OwnCarCalculator";
 import { RtoChecklist } from "@/components/RtoChecklist";
 import { AuditReceiptsPanel } from "@/components/AuditReceiptsPanel";
 import { RtoFinderDockControls, VahanKundliResults } from "@/components/RtoLookupSection";
+import { CasesOverviewGrid } from "@/components/CasesOverviewGrid";
+import { AddCaseModal } from "@/components/AddCaseModal";
 import { WelcomeSplash } from "@/components/WelcomeSplash";
 import { useToast } from "@/components/ToastProvider";
 import { ClarificationReply } from "@/lib/sie/pipeline";
 import { VahanCarKundli } from "@/lib/rto/kundli";
 import { formatInr } from "@/lib/ui/plain-labels";
 import { downloadAuditSummaryPdf } from "@/lib/pdf/audit-summary-pdf";
+import {
+  buildCustomCasePreset,
+  createCustomCaseRecord,
+  CustomCaseRecord,
+  getNextCustomCaseNumber,
+  isCustomCaseId,
+  loadCustomCasesFromStorage,
+  NewCustomCaseInput,
+  parseCustomCaseRecord,
+  saveCustomCasesToStorage,
+} from "@/lib/cases/custom-cases";
 
 type ActiveTab = "deals" | "calculator" | "checklist" | "receipts";
 type DealWorkflowStep = "rto" | "papers" | "whatsapp" | "payment";
@@ -55,7 +69,10 @@ export default function GaadiClearDashboard() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("deals");
   const [language, setLanguage] = useState<UiLanguage>("en");
-  const [selectedPreset, setSelectedPreset] = useState<DemoCasePreset>(ALL_PRESETS[0]);
+  const [customCases, setCustomCases] = useState<CustomCaseRecord[]>([]);
+  const [supabaseConnected, setSupabaseConnected] = useState<boolean>(false);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [addModalOpen, setAddModalOpen] = useState<boolean>(false);
   const [uploadedArtifacts, setUploadedArtifacts] = useState<IncomingArtifact[]>([]);
   const [analysis, setAnalysis] = useState<DealAnalysisResult>(ALL_PRESETS[0].expectedResult);
   const [dealStateToken, setDealStateToken] = useState<string | null>(null);
@@ -75,6 +92,69 @@ export default function GaadiClearDashboard() {
 
   const activeRequestRef = useRef<AbortController | null>(null);
   const dict = getDictionary(language);
+
+  useEffect(() => {
+    const localStored = loadCustomCasesFromStorage();
+    setCustomCases(localStored);
+
+    const controller = new AbortController();
+    fetch("/api/cases", { signal: controller.signal })
+      .then((res) => res.json())
+      .then((data) => {
+        if (controller.signal.aborted || !data || !data.ok) return;
+        const isLive = Boolean(data.supabaseConnected);
+        setSupabaseConnected(isLive);
+
+        const remoteCases: CustomCaseRecord[] = Array.isArray(data.cases)
+          ? data.cases
+              .map((entry: unknown) => parseCustomCaseRecord(entry))
+              .filter((item: CustomCaseRecord | null): item is CustomCaseRecord => item !== null)
+          : [];
+
+        if (isLive || remoteCases.length > 0) {
+          const mergedMap = new Map<string, CustomCaseRecord>();
+          for (const item of localStored) {
+            mergedMap.set(item.id, item);
+          }
+          for (const item of remoteCases) {
+            mergedMap.set(item.id, item);
+          }
+          const merged = Array.from(mergedMap.values()).sort((a, b) =>
+            a.createdAt.localeCompare(b.createdAt)
+          );
+          setCustomCases(merged);
+          saveCustomCasesToStorage(merged);
+        }
+      })
+      .catch(() => {
+        // Offline/local fallback already hydrated from localStorage
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  const customCaseMap = useMemo(() => {
+    const map = new Map<string, CustomCaseRecord>();
+    for (const record of customCases) {
+      map.set(record.id, record);
+    }
+    return map;
+  }, [customCases]);
+
+  const allPresets = useMemo<DemoCasePreset[]>(
+    () => [...ALL_PRESETS, ...customCases.map((record) => buildCustomCasePreset(record))],
+    [customCases]
+  );
+
+  const selectedPreset = useMemo<DemoCasePreset | null>(
+    () => (selectedCaseId ? allPresets.find((p) => p.id === selectedCaseId) ?? null : null),
+    [allPresets, selectedCaseId]
+  );
+
+  const nextCustomCaseNumber = useMemo(
+    () => getNextCustomCaseNumber(customCases),
+    [customCases]
+  );
 
   // Sync <html lang> so Devanagari line-height (1.5) applies automatically for Hindi & Marathi
   useEffect(() => {
@@ -97,6 +177,7 @@ export default function GaadiClearDashboard() {
         preserveUploads?: boolean;
         clarificationReply?: ClarificationReply;
         silent?: boolean;
+        customCaseRecord?: CustomCaseRecord;
       }
     ) => {
       activeRequestRef.current?.abort();
@@ -109,6 +190,8 @@ export default function GaadiClearDashboard() {
         setPayoutReceipt(null);
       }
 
+      const customRecord = options?.customCaseRecord ?? customCaseMap.get(preset.id);
+
       try {
         const res = await fetch("/api/analyze", {
           method: "POST",
@@ -118,6 +201,7 @@ export default function GaadiClearDashboard() {
             customMessage: options?.overrideMsg,
             preserveUploads: Boolean(options?.preserveUploads),
             clarificationReply: options?.clarificationReply,
+            ...(customRecord ? { customCase: customRecord } : {}),
           }),
           signal: controller.signal,
         });
@@ -157,6 +241,7 @@ export default function GaadiClearDashboard() {
       }
     },
     [
+      customCaseMap,
       dict.errors.analyzeFailed,
       dict.errors.analyzeNetwork,
       dict.finalPayableLabel,
@@ -166,29 +251,101 @@ export default function GaadiClearDashboard() {
     ]
   );
 
-  useEffect(() => {
-    runPipeline(ALL_PRESETS[0], { preserveUploads: false, silent: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const handleSelectCase = useCallback(
-    (preset: DemoCasePreset) => {
-      setSelectedPreset(preset);
+    (preset: DemoCasePreset, customRecordOverride?: CustomCaseRecord) => {
+      setSelectedCaseId(preset.id);
       setUploadedArtifacts([]);
       setEscrowFunding(null);
       setCustomDraft("");
       setShowRawJson(false);
       setDealStep("rto");
       setAnalysis(preset.expectedResult);
-      runPipeline(preset, { preserveUploads: false });
+      runPipeline(preset, {
+        preserveUploads: false,
+        customCaseRecord: customRecordOverride,
+      });
     },
     [runPipeline]
+  );
+
+  const handleBackToCases = useCallback(() => {
+    activeRequestRef.current?.abort();
+    setLoading(false);
+    setShowRawJson(false);
+    setSelectedCaseId(null);
+  }, []);
+
+  const handleCreateCustomCase = useCallback(
+    async (input: NewCustomCaseInput) => {
+      let savedRecord: CustomCaseRecord | null = null;
+      try {
+        const res = await fetch("/api/cases", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const data = await res.json();
+        if (typeof data?.supabaseConnected === "boolean") {
+          setSupabaseConnected(data.supabaseConnected);
+        }
+        if (res.ok && data?.ok && data.case) {
+          savedRecord = parseCustomCaseRecord(data.case);
+        }
+      } catch {
+        // Fall back to localStorage record creation when offline
+      }
+
+      const created = savedRecord ?? createCustomCaseRecord(input, customCases);
+      if (!created) {
+        toast.error("Could not create case", "Please check the entered vehicle details.");
+        return;
+      }
+
+      const updated = [
+        ...customCases.filter((item) => item.id !== created.id),
+        created,
+      ];
+      setCustomCases(updated);
+      saveCustomCasesToStorage(updated);
+      setAddModalOpen(false);
+      setActiveTab("deals");
+      const newPreset = buildCustomCasePreset(created);
+      handleSelectCase(newPreset, created);
+      toast.success(
+        `Case ${created.caseNumber} created`,
+        `${created.vehicleNumber} · ${created.carName}`
+      );
+    },
+    [customCases, handleSelectCase, toast]
+  );
+
+  const handleDeleteCustomCase = useCallback(
+    async (caseId: string) => {
+      if (!isCustomCaseId(caseId)) return;
+      const updated = customCases.filter((item) => item.id !== caseId);
+      setCustomCases(updated);
+      saveCustomCasesToStorage(updated);
+      if (selectedCaseId === caseId) {
+        handleBackToCases();
+      }
+
+      try {
+        await fetch(`/api/cases?id=${encodeURIComponent(caseId)}`, {
+          method: "DELETE",
+        });
+      } catch {
+        // Keep local deletion intact even if offline
+      }
+
+      toast.success("Custom case deleted", "Built-in demo cases 1–5 remain protected.");
+    },
+    [customCases, handleBackToCases, selectedCaseId, toast]
   );
 
   const handleTestCustomMessage = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
-      if (!customDraft.trim()) return;
+      if (!selectedPreset || !customDraft.trim()) return;
       runPipeline(selectedPreset, {
         overrideMsg: customDraft.trim(),
         preserveUploads: uploadedArtifacts.length > 0,
@@ -199,6 +356,7 @@ export default function GaadiClearDashboard() {
 
   const handleClarificationSubmit = useCallback(
     (reply: ClarificationReply) => {
+      if (!selectedPreset) return;
       runPipeline(selectedPreset, {
         preserveUploads: uploadedArtifacts.length > 0,
         clarificationReply: reply,
@@ -255,23 +413,34 @@ export default function GaadiClearDashboard() {
 
   const handleUploadFile = useCallback(
     async (file: File) => {
+      if (!selectedPreset) return;
       const formData = new FormData();
       formData.append("file", file);
       formData.append("caseId", selectedPreset.id);
+      const customRecord = customCaseMap.get(selectedPreset.id);
+      if (customRecord) {
+        formData.append("customCase", JSON.stringify(customRecord));
+      }
       await submitUploadForm(formData);
     },
-    [selectedPreset.id, submitUploadForm]
+    [customCaseMap, selectedPreset, submitUploadForm]
   );
 
   const handleTrySampleNoc = useCallback(() => {
+    if (!selectedPreset) return;
     const formData = new FormData();
     formData.append("caseId", selectedPreset.id);
     formData.append("demoSample", "form35_noc_pdf");
+    const customRecord = customCaseMap.get(selectedPreset.id);
+    if (customRecord) {
+      formData.append("customCase", JSON.stringify(customRecord));
+    }
     submitUploadForm(formData);
-  }, [selectedPreset.id, submitUploadForm]);
+  }, [customCaseMap, selectedPreset, submitUploadForm]);
 
   const submitApproval = useCallback(
     async (action: "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW") => {
+      if (!selectedPreset) return;
       setSubmittingAction(action);
       try {
         const res = await fetch("/api/approve", {
@@ -321,14 +490,14 @@ export default function GaadiClearDashboard() {
       dict.toasts.actionFailedTitle,
       dict.toasts.payoutReleasedTitle,
       dict.toasts.whatsappApprovedTitle,
-      selectedPreset.id,
+      selectedPreset,
       toast,
     ]
   );
 
   const combinedArtifacts = useMemo(
-    () => [...selectedPreset.artifacts, ...uploadedArtifacts],
-    [selectedPreset.artifacts, uploadedArtifacts]
+    () => (selectedPreset ? [...selectedPreset.artifacts, ...uploadedArtifacts] : []),
+    [selectedPreset, uploadedArtifacts]
   );
 
   const handleDownloadAuditPdf = useCallback(() => {
@@ -407,16 +576,32 @@ export default function GaadiClearDashboard() {
       {/* ZONE 1 — Unified Full-Bleed Finder Dock (Header + HSRP Plate Lookup + Preset Chips) */}
       <header className="bg-[var(--bg-dock)] border-b border-[var(--border)]">
         <div className="max-w-[760px] mx-auto px-3.5 sm:px-6 h-[52px] flex items-center justify-between gap-3">
-          <a
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab("deals");
-            }}
-            className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)] whitespace-nowrap shrink-0 rounded"
-          >
-            GaadiClear
-          </a>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="#top"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveTab("deals");
+                handleBackToCases();
+              }}
+              className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)] whitespace-nowrap shrink-0 rounded"
+            >
+              GaadiClear
+            </a>
+
+            {supabaseConnected && (
+              <span
+                data-testid="live-db-badge"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-300 whitespace-nowrap shrink-0"
+              >
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"
+                />
+                <span>Live DB Connected</span>
+              </span>
+            )}
+          </div>
 
           <nav
             aria-label="Primary navigation"
@@ -428,7 +613,12 @@ export default function GaadiClearDashboard() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    if (item.id === "deals") {
+                      handleBackToCases();
+                    }
+                  }}
                   className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b-2 ${
                     active
                       ? "text-[var(--ink-primary)] border-[var(--accent)]"
@@ -456,6 +646,16 @@ export default function GaadiClearDashboard() {
 
             <button
               type="button"
+              onClick={() => setIntroReplayCount((prev) => prev + 1)}
+              aria-label="Replay Intro"
+              title="Replay Intro"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] gc-hover-surface shrink-0 transition-colors"
+            >
+              <RotateCcw className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
               onClick={toggleMode}
               aria-label={`Switch to ${mode === "light" ? dict.modeDark : dict.modeLight} mode`}
               className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--ink-primary)] gc-hover-surface shrink-0 transition-colors"
@@ -473,8 +673,8 @@ export default function GaadiClearDashboard() {
           <div className="max-w-[760px] mx-auto px-3.5 sm:px-6 pb-3">
             <RtoFinderDockControls
               language={language}
-              presets={ALL_PRESETS}
-              selectedPresetId={selectedPreset.id}
+              presets={allPresets}
+              selectedPresetId={selectedPreset?.id ?? null}
               loadingPreset={loading}
               kundli={activeKundli}
               onKundliChange={setActiveKundli}
@@ -500,29 +700,52 @@ export default function GaadiClearDashboard() {
                 <VahanKundliResults
                   language={language}
                   kundli={activeKundli}
-                  activeAnalysis={analysis}
+                  activeAnalysis={selectedPreset ? analysis : null}
                 />
               )}
 
-              {/* ZONE 2 — Dark Asphalt Vehicle Anchor Card (persists across all 4 steps) */}
-              <VehicleAnchorCard
-                analysis={analysis}
-                language={language}
-                showRawJson={showRawJson}
-                onDownloadPdf={handleDownloadAuditPdf}
-                onToggleRawJson={() => setShowRawJson((prev) => !prev)}
-                onReplayIntro={() => setIntroReplayCount((prev) => prev + 1)}
-              />
+              {!selectedPreset ? (
+                <CasesOverviewGrid
+                  presets={allPresets}
+                  customCaseMap={customCaseMap}
+                  language={language}
+                  onSelectCase={handleSelectCase}
+                  onOpenAddModal={() => setAddModalOpen(true)}
+                  onDeleteCustomCase={handleDeleteCustomCase}
+                />
+              ) : (
+                <>
+                  {/* Crisp Back Button to return to the Active Deal Cases overview */}
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={handleBackToCases}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-orange-500/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>All Cases</span>
+                    </button>
+                  </div>
 
-              {/* ZONE 3 — Flush Horizontal Underline Step Bar (1 RTO · 2 Papers · 3 Chat · 4 Pay) */}
-              <AstryxStepper
-                steps={progressSteps}
-                activeStepId={showRawJson ? undefined : dealStep}
-                onStepSelect={(id) => {
-                  setShowRawJson(false);
-                  setDealStep(id as DealWorkflowStep);
-                }}
-              />
+                  {/* ZONE 2 — Dark Asphalt Vehicle Anchor Card (persists across all 4 steps) */}
+                  <VehicleAnchorCard
+                    analysis={analysis}
+                    language={language}
+                    showRawJson={showRawJson}
+                    onDownloadPdf={handleDownloadAuditPdf}
+                    onToggleRawJson={() => setShowRawJson((prev) => !prev)}
+                    onReplayIntro={() => setIntroReplayCount((prev) => prev + 1)}
+                  />
+
+                  {/* ZONE 3 — Flush Horizontal Underline Step Bar (1 RTO · 2 Papers · 3 Chat · 4 Pay) */}
+                  <AstryxStepper
+                    steps={progressSteps}
+                    activeStepId={showRawJson ? undefined : dealStep}
+                    onStepSelect={(id) => {
+                      setShowRawJson(false);
+                      setDealStep(id as DealWorkflowStep);
+                    }}
+                  />
 
               {showRawJson ? (
                 <section className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
@@ -699,6 +922,8 @@ export default function GaadiClearDashboard() {
                   </div>
                 </>
               )}
+                </>
+              )}
             </>
           )}
         </main>
@@ -720,6 +945,9 @@ export default function GaadiClearDashboard() {
                 aria-current={active ? "page" : undefined}
                 onClick={() => {
                   setActiveTab(item.id);
+                  if (item.id === "deals") {
+                    handleBackToCases();
+                  }
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
                 className={`relative flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors font-medium ${
@@ -743,6 +971,13 @@ export default function GaadiClearDashboard() {
           })}
         </div>
       </nav>
+
+      <AddCaseModal
+        open={addModalOpen}
+        nextCaseNumber={nextCustomCaseNumber}
+        onClose={() => setAddModalOpen(false)}
+        onSubmit={handleCreateCustomCase}
+      />
     </div>
   );
 }

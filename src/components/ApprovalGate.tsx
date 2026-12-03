@@ -111,6 +111,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           dealId: analysis.deal_id,
+          caseId,
+          amountInr: escrowAmountInr,
           ...payload,
         }),
       });

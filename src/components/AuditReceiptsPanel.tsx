@@ -10,7 +10,7 @@ interface ServerAuditReceipt {
   receipt_id: string;
   deal_id: string;
   case_id: string;
-  action: "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW";
+  action: "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW" | "ESCROW_FUNDED";
   approved_at: string;
   status: string;
   net_payable_inr: number;
@@ -99,7 +99,11 @@ export function AuditReceiptsPanel({ language }: { language: UiLanguage }) {
                     {item.deal_id}
                   </td>
                   <td className="py-3 pr-4 text-xs font-medium text-[var(--ax-text-primary)] whitespace-nowrap">
-                    {item.action === "RELEASE_ESCROW" ? "Escrow Payout" : "WhatsApp Reply"}
+                    {item.action === "RELEASE_ESCROW"
+                      ? "Escrow Payout"
+                      : item.action === "ESCROW_FUNDED"
+                      ? "Escrow Locked"
+                      : "WhatsApp Reply"}
                   </td>
                   <td className="py-3 pr-4 font-mono tabular-nums text-xs font-semibold text-right text-[var(--ax-positive)] whitespace-nowrap">
                     {formatInr(item.net_payable_inr)}

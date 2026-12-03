@@ -4,10 +4,12 @@ import {
   ApprovalAction,
   AuditReceipt,
   computeAuditHmac,
+  fetchAuditReceiptsWithFallback,
   getCanonicalDealRecord,
   isEscrowAlreadyReleased,
   loadAuditRecords,
   markEscrowReleased,
+  persistAuditReceiptToSupabase,
   saveAuditRecords,
   verifyDealStateToken,
 } from "@/lib/audit/store";
@@ -22,8 +24,8 @@ import { DealAnalysisResult } from "@/types/deal";
 const ALLOWED_ACTIONS = new Set<ApprovalAction>(["SEND_WHATSAPP_REPLY", "RELEASE_ESCROW"]);
 
 export async function GET() {
-  const records = loadAuditRecords();
-  return NextResponse.json({ ok: true, receipts: records.slice(-20).reverse() });
+  const { receipts, supabaseConnected } = await fetchAuditReceiptsWithFallback(50);
+  return NextResponse.json({ ok: true, supabaseConnected, receipts });
 }
 
 export async function POST(req: NextRequest) {
@@ -210,11 +212,13 @@ export async function POST(req: NextRequest) {
     }
 
     saveAuditRecords([...existingRecords.slice(-99), receipt]);
+    const savedToSupabase = await persistAuditReceiptToSupabase(receipt);
 
     return NextResponse.json({
       ok: true,
       receipt,
       deal: enforcedDeal,
+      persisted: savedToSupabase ? "supabase" : "local",
     });
   } catch (error) {
     console.error("Approve endpoint failed:", error);
