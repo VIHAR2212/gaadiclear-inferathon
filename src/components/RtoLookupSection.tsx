@@ -1,66 +1,72 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Search,
-  ShieldAlert,
-  ShieldCheck,
-  X,
-} from "lucide-react";
-import { DealAnalysisResult } from "@/types/deal";
-import { QUICK_SAMPLE_REGISTRATIONS } from "@/lib/rto/lookup";
+import { AlertTriangle, Check, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { DealAnalysisResult, DemoCasePreset } from "@/types/deal";
 import {
   compareDealWithVahanKundli,
   VahanCarKundli,
 } from "@/lib/rto/kundli";
-import { formatInr } from "@/lib/ui/plain-labels";
+import {
+  formatIndianPlate,
+  formatInr,
+  getPlainScenarioMeta,
+} from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
-import { AstryxButton, AstryxSurface } from "@/design-system/astryx/primitives";
-import { HsrpPlateBadge } from "@/components/HsrpPlateBadge";
 import { useToast } from "@/components/ToastProvider";
 
-interface RtoLookupSectionProps {
+interface RtoFinderDockControlsProps {
   language: UiLanguage;
-  activeAnalysis?: DealAnalysisResult | null;
+  presets: readonly DemoCasePreset[];
+  selectedPresetId: string;
+  loadingPreset?: boolean;
+  kundli: VahanCarKundli | null;
+  onKundliChange: (next: VahanCarKundli | null) => void;
+  onSelectPreset: (preset: DemoCasePreset) => void;
 }
 
-const KUNDLI_QUICK_CHIPS = [
-  ...QUICK_SAMPLE_REGISTRATIONS,
-  "MH03B2651",
-] as const;
-
-export function RtoLookupSection({ language, activeAnalysis }: RtoLookupSectionProps) {
+/**
+ * Zone 1 Controls — HSRP License Plate Input + Combined Demo Case Chip Row
+ * Rendered directly inside the full-bleed white Finder Dock.
+ */
+export function RtoFinderDockControls({
+  language,
+  presets,
+  selectedPresetId,
+  loadingPreset = false,
+  kundli,
+  onKundliChange,
+  onSelectPreset,
+}: RtoFinderDockControlsProps) {
   const dict = getDictionary(language);
   const t = dict.rtoLookup;
   const toast = useToast();
 
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [kundli, setKundli] = useState<VahanCarKundli | null>(null);
 
   const performLookup = async (rawReg: string) => {
     const trimmed = rawReg.trim();
     if (!trimmed) {
-      setKundli(null);
+      onKundliChange(null);
       toast.error(dict.toasts.rtoLookupFailedTitle, t.emptyError);
       return;
     }
 
     setLoading(true);
-
     try {
       const res = await fetch(`/api/rto-lookup?reg=${encodeURIComponent(trimmed)}`);
       const data = await res.json();
       if (!res.ok || !data.ok || !data.kundli) {
-        setKundli(null);
+        onKundliChange(null);
         toast.error(dict.toasts.rtoLookupFailedTitle, data.error || t.emptyError);
         return;
       }
-      setKundli(data.kundli as VahanCarKundli);
+      const nextKundli = data.kundli as VahanCarKundli;
+      onKundliChange(nextKundli);
+      setQuery(formatIndianPlate(nextKundli.registrationNumber));
     } catch {
-      setKundli(null);
+      onKundliChange(null);
       toast.error(dict.toasts.rtoLookupFailedTitle, "Lookup failed. Please try again.");
     } finally {
       setLoading(false);
@@ -72,250 +78,276 @@ export function RtoLookupSection({ language, activeAnalysis }: RtoLookupSectionP
     performLookup(query);
   };
 
-  const handleSampleClick = (reg: string) => {
-    setQuery(reg);
-    performLookup(reg);
-  };
-
   const handleClear = () => {
     setQuery("");
-    setKundli(null);
+    onKundliChange(null);
   };
 
+  return (
+    <div className="space-y-2.5">
+      {/* HSRP License Plate Input (48px height, 26px blue IND strip — ONLY blue permitted in UI) */}
+      <form
+        onSubmit={handleSubmit}
+        className="flex items-center h-12 rounded-[10px] bg-[var(--bg-surface)] border-[1.5px] border-[var(--border-strong)] focus-within:border-[var(--accent)] overflow-hidden transition-colors"
+      >
+        <div
+          aria-hidden="true"
+          className="w-[26px] self-stretch bg-[var(--hsrp-blue)] flex flex-col items-center justify-center gap-0.5 shrink-0 select-none"
+        >
+          <span className="w-2.5 h-2.5 rounded-full border border-white/80 flex items-center justify-center">
+            <span className="w-0.5 h-0.5 rounded-full bg-white" />
+          </span>
+          <span className="text-[8px] font-bold tracking-[0.05em] text-white leading-none">
+            IND
+          </span>
+        </div>
+
+        <input
+          type="text"
+          aria-label="Vehicle registration number"
+          value={query}
+          onChange={(e) => setQuery(e.target.value.toUpperCase())}
+          placeholder="MH 03 B 2651"
+          maxLength={15}
+          autoComplete="off"
+          spellCheck={false}
+          className="flex-1 min-w-0 h-full px-3 bg-transparent font-mono text-[15px] font-semibold uppercase tracking-[0.04em] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] placeholder:font-medium focus:outline-none focus-visible:shadow-none"
+        />
+
+        {kundli && (
+          <button
+            type="button"
+            onClick={handleClear}
+            aria-label={t.clearBtn}
+            className="w-9 h-9 mr-0.5 inline-flex items-center justify-center rounded-[7px] text-[var(--ink-muted)] gc-hover-ink gc-hover-surface shrink-0 transition-colors"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="h-9 px-3.5 mr-[5px] rounded-[7px] bg-[var(--cta-bg)] text-[var(--cta-ink)] text-xs font-medium whitespace-nowrap shrink-0 gc-hover-cta disabled:opacity-45 transition-opacity"
+        >
+          {loading ? t.searching : dict.checkBtn}
+        </button>
+      </form>
+
+      {/* Single Horizontal Chip Row combining demo plates and case names */}
+      <div
+        role="tablist"
+        aria-label="Demo vehicle cases"
+        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+      >
+        {presets.map((preset, idx) => {
+          const isSelected = preset.id === selectedPresetId;
+          const localized = dict.scenarios[preset.id];
+          const fallback = getPlainScenarioMeta(preset.id, preset.title, idx);
+          const shortTitle = localized?.title || fallback.plainTitle;
+          const plate = preset.expectedResult.vehicle_match.registration_number;
+
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              disabled={loadingPreset && isSelected}
+              onClick={() => {
+                onKundliChange(null);
+                onSelectPreset(preset);
+              }}
+              className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors inline-flex items-center gap-1.5 ${
+                isSelected
+                  ? "bg-[var(--accent-soft)] text-[var(--ink-primary)] border-[1.5px] border-[var(--accent)]"
+                  : "bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border)] gc-hover-ink"
+              }`}
+            >
+              {isSelected && (
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0"
+                />
+              )}
+              <span className="font-mono text-[11.5px] tracking-tight">{plate}</span>
+              <span aria-hidden="true" className="text-[var(--ink-muted)]">
+                ·
+              </span>
+              <span>{shortTitle}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Optional Ad-Hoc Vahan Car Kundli + 2FA Result Cards
+ * Rendered directly on the warm stone canvas below Zone 1 whenever a plate lookup is active.
+ */
+export function VahanKundliResults({
+  language,
+  kundli,
+  activeAnalysis,
+}: {
+  language: UiLanguage;
+  kundli: VahanCarKundli;
+  activeAnalysis?: DealAnalysisResult | null;
+}) {
+  const dict = getDictionary(language);
+  const t = dict.rtoLookup;
+
   const statusMeta = useMemo(() => {
-    if (!kundli) return null;
     if (kundli.loanActive) {
       return {
         label: t.statusLoanActive,
-        toneClass: "text-[var(--ax-danger)]",
+        pillClass: "bg-[var(--danger-bg)] text-[var(--danger-ink)]",
         Icon: ShieldAlert,
       };
     }
     if (kundli.pendingChallanAmountInr > 0) {
       return {
         label: t.statusFinesPending,
-        toneClass: "text-[var(--ax-warning)]",
+        pillClass: "bg-[var(--warn-bg)] text-[var(--warn-ink)]",
         Icon: AlertTriangle,
       };
     }
     return {
       label: t.statusClear,
-      toneClass: "text-[var(--ax-positive)]",
-      Icon: CheckCircle2,
+      pillClass: "bg-[var(--ok-bg)] text-[var(--ok-ink)]",
+      Icon: Check,
     };
   }, [kundli, t.statusClear, t.statusFinesPending, t.statusLoanActive]);
 
   const twoFactorResult = useMemo(
-    () => (kundli ? compareDealWithVahanKundli(kundli, activeAnalysis) : null),
+    () => compareDealWithVahanKundli(kundli, activeAnalysis),
     [kundli, activeAnalysis]
   );
 
   return (
-    <AstryxSurface
-      as="section"
-      aria-labelledby="rto-lookup-heading"
-      className="p-3.5 sm:p-5 mb-3.5 sm:mb-5"
-    >
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 min-w-0">
-          <h2
-            id="rto-lookup-heading"
-            className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)] whitespace-nowrap shrink-0"
-          >
-            {t.heading}
-          </h2>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-            {KUNDLI_QUICK_CHIPS.map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                onClick={() => handleSampleClick(sample)}
-                className="min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-mono font-medium text-[var(--ax-text-secondary)] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] hover:text-[var(--ax-text-primary)] hover:border-[var(--ax-border-strong)] whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
-              >
-                {sample}
-              </button>
-            ))}
+    <div data-testid="vahan-kundli-card" className="space-y-3">
+      <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
+        <div className="px-4 py-3.5 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)]">
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold text-[var(--ink-primary)] leading-snug">
+              {kundli.carModel}
+            </div>
+            <div className="font-mono text-[12px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
+              {formatIndianPlate(kundli.registrationNumber)} · {kundli.rtoOffice} ·{" "}
+              {kundli.ownershipSerial}
+            </div>
           </div>
+
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] font-medium shrink-0 ${statusMeta.pillClass}`}
+          >
+            <statusMeta.Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{statusMeta.label}</span>
+          </span>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="flex items-center gap-2 w-full lg:w-auto lg:min-w-[380px]"
-        >
-          <input
-            type="text"
-            aria-label={t.heading}
-            value={query}
-            onChange={(e) => setQuery(e.target.value.toUpperCase())}
-            placeholder="E.g. MH03B2651 or MH12AB4589"
-            maxLength={15}
-            className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] font-mono text-xs sm:text-sm uppercase text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
-          />
-          <AstryxButton type="submit" variant="primary" disabled={loading}>
-            <Search className="w-4 h-4" aria-hidden="true" />
-            <span>{loading ? t.searching : t.searchBtn}</span>
-          </AstryxButton>
-          {kundli && (
-            <AstryxButton
-              type="button"
-              variant="ghost"
-              onClick={handleClear}
-              aria-label={t.clearBtn}
-              className="px-2.5"
+        <dl className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)]">
+          <div className="px-4 py-2.5">
+            <dt className="text-[11px] font-medium text-[var(--ink-muted)]">
+              Registered Owner
+            </dt>
+            <dd className="text-[13px] font-semibold text-[var(--ink-primary)] mt-0.5">
+              {kundli.ownerName}
+            </dd>
+          </div>
+          <div className="px-4 py-2.5">
+            <dt className="text-[11px] font-medium text-[var(--ink-muted)]">
+              Bank Loan
+            </dt>
+            <dd
+              className={`text-[13px] font-semibold mt-0.5 ${
+                kundli.loanActive ? "text-[var(--danger-ink)]" : "text-[var(--ok-ink)]"
+              }`}
             >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </AstryxButton>
-          )}
-        </form>
+              {kundli.loanActive
+                ? `${kundli.hypothecationBank} (Active)`
+                : kundli.hypothecationBank}
+            </dd>
+          </div>
+          <div className="px-4 py-2.5">
+            <dt className="text-[11px] font-medium text-[var(--ink-muted)]">
+              e-Challans
+            </dt>
+            <dd
+              className={`text-[13px] font-mono font-semibold tabular-nums mt-0.5 ${
+                kundli.pendingChallanAmountInr > 0
+                  ? "text-[var(--warn-ink)]"
+                  : "text-[var(--ink-primary)]"
+              }`}
+            >
+              {kundli.pendingChallanCount} · {formatInr(kundli.pendingChallanAmountInr)}
+            </dd>
+          </div>
+          <div className="px-4 py-2.5">
+            <dt className="text-[11px] font-medium text-[var(--ink-muted)]">
+              Insurance &amp; PUC
+            </dt>
+            <dd className="text-[12px] font-medium text-[var(--ink-primary)] mt-0.5">
+              {kundli.insuranceValidTill} ·{" "}
+              <span className="text-[var(--ok-ink)]">{kundli.blacklistStatus}</span>
+            </dd>
+          </div>
+        </dl>
       </div>
 
-      {kundli && statusMeta && twoFactorResult && (
-        <div
-          data-testid="vahan-kundli-card"
-          className="mt-4 pt-4 border-t border-[var(--ax-border)] space-y-4"
-        >
-          {/* Official Vahan Car Kundli Card */}
-          <div className="rounded-xl bg-[var(--ax-surface-subtle)]/80 border border-[var(--ax-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--ax-border)]">
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-[var(--ax-text-muted)]">
-                  Official Vahan Car Kundli · {kundli.rtoOffice} · {kundli.state}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-2">
-                  <HsrpPlateBadge
-                    registrationNumber={kundli.registrationNumber}
-                    size="md"
-                    format="spaced"
-                  />
-                  <span className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)]">
-                    {kundli.carModel}
-                  </span>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[var(--ax-surface)] border border-[var(--ax-border-strong)] text-[var(--ax-text-primary)]">
-                    {kundli.ownershipSerial}
-                  </span>
-                </div>
-              </div>
-
-              <div
-                className={`inline-flex items-center gap-1.5 text-sm font-semibold shrink-0 ${statusMeta.toneClass}`}
-              >
-                <statusMeta.Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{statusMeta.label}</span>
-              </div>
-            </div>
-
-            <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-5 gap-y-4">
-              <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">Registered Owner</dt>
-                <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
-                  {kundli.ownerName}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">Bank Loan Status</dt>
-                <dd
-                  className={`text-sm font-semibold mt-1 ${
-                    kundli.loanActive
-                      ? "text-[var(--ax-danger)]"
-                      : "text-[var(--ax-positive)]"
-                  }`}
-                >
-                  {kundli.loanActive
-                    ? `${kundli.hypothecationBank} (Active)`
-                    : kundli.hypothecationBank}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">Pending e-Challans</dt>
-                <dd
-                  className={`text-sm font-semibold font-mono tabular-nums mt-1 ${
-                    kundli.pendingChallanAmountInr > 0
-                      ? "text-[var(--ax-warning)]"
-                      : "text-[var(--ax-positive)]"
-                  }`}
-                >
-                  {kundli.pendingChallanCount} · {formatInr(kundli.pendingChallanAmountInr)}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">Insurance Status</dt>
-                <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
-                  {kundli.insuranceValidTill}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">PUC &amp; Blacklist</dt>
-                <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
-                  {kundli.pucValidTill} ·{" "}
-                  <span className="text-[var(--ax-positive)]">{kundli.blacklistStatus}</span>
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          {/* 2FA Verification Banner: Factor 1 (Seller WhatsApp Docs) vs Factor 2 (Official Vahan Kundli) */}
-          <div
-            data-testid="vahan-2fa-banner"
-            role="status"
-            className={`rounded-xl border p-3.5 sm:p-4 space-y-2.5 ${
+      <div
+        data-testid="vahan-2fa-banner"
+        role="status"
+        className={`rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] border-l-[3px] px-4 py-3 space-y-2 ${
+          twoFactorResult.status === "VERIFIED"
+            ? "border-l-[var(--ok-ink)]"
+            : "border-l-[var(--danger-ink)]"
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          {twoFactorResult.status === "VERIFIED" ? (
+            <ShieldCheck
+              className="w-4 h-4 shrink-0 text-[var(--ok-ink)]"
+              aria-hidden="true"
+            />
+          ) : (
+            <ShieldAlert
+              className="w-4 h-4 shrink-0 text-[var(--danger-ink)]"
+              aria-hidden="true"
+            />
+          )}
+          <span
+            className={`text-[13px] font-semibold ${
               twoFactorResult.status === "VERIFIED"
-                ? "bg-[var(--ax-positive-subtle)] border-[var(--ax-positive)]/40"
-                : "bg-[var(--ax-danger-subtle)] border-[var(--ax-danger)]/40"
+                ? "text-[var(--ok-ink)]"
+                : "text-[var(--danger-ink)]"
             }`}
           >
-            <div className="flex flex-wrap items-center gap-2">
-              {twoFactorResult.status === "VERIFIED" ? (
-                <ShieldCheck
-                  className="w-4 h-4 shrink-0 text-[var(--ax-positive)]"
-                  aria-hidden="true"
-                />
-              ) : (
-                <ShieldAlert
-                  className="w-4 h-4 shrink-0 text-[var(--ax-danger)]"
-                  aria-hidden="true"
-                />
-              )}
-              <span
-                className={`text-sm font-semibold ${
-                  twoFactorResult.status === "VERIFIED"
-                    ? "text-[var(--ax-positive)]"
-                    : "text-[var(--ax-danger)]"
-                }`}
-              >
-                {twoFactorResult.headline}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-              <div className="rounded-lg bg-[var(--ax-canvas)]/70 border border-[var(--ax-border)] px-3 py-2">
-                <div className="text-[var(--ax-text-muted)] font-medium">
-                  {twoFactorResult.factor1Label}
-                </div>
-                <div className="text-[var(--ax-text-primary)] font-medium mt-0.5">
-                  {twoFactorResult.factor1Detail}
-                </div>
-              </div>
-              <div className="rounded-lg bg-[var(--ax-canvas)]/70 border border-[var(--ax-border)] px-3 py-2">
-                <div className="text-[var(--ax-text-muted)] font-medium">
-                  {twoFactorResult.factor2Label}
-                </div>
-                <div className="text-[var(--ax-text-primary)] font-medium mt-0.5">
-                  {twoFactorResult.factor2Detail}
-                </div>
-              </div>
-            </div>
-
-            <p className="text-xs text-[var(--ax-text-secondary)] leading-relaxed">
-              {twoFactorResult.reason}
-            </p>
-          </div>
+            {twoFactorResult.headline}
+          </span>
         </div>
-      )}
-    </AstryxSurface>
+
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px] pt-1 border-t border-[var(--border)]">
+          <div>
+            <dt className="text-[var(--ink-muted)]">{twoFactorResult.factor1Label}</dt>
+            <dd className="text-[var(--ink-primary)] font-medium mt-0.5">
+              {twoFactorResult.factor1Detail}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[var(--ink-muted)]">{twoFactorResult.factor2Label}</dt>
+            <dd className="text-[var(--ink-primary)] font-medium mt-0.5">
+              {twoFactorResult.factor2Detail}
+            </dd>
+          </div>
+        </dl>
+
+        <p className="text-[12px] text-[var(--ink-secondary)] leading-relaxed">
+          {twoFactorResult.reason}
+        </p>
+      </div>
+    </div>
   );
 }

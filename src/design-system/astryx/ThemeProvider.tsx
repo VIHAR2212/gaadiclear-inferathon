@@ -26,6 +26,21 @@ const AstryxThemeContext = createContext<AstryxThemeContextValue>({
 const STORAGE_THEME_KEY = "gaadiclear.astryx.theme.v4";
 const STORAGE_MODE_KEY = "gaadiclear.astryx.mode.v4";
 
+function applyWithoutTransitionFlash(fn: () => void): void {
+  if (typeof document === "undefined") {
+    fn();
+    return;
+  }
+  const root = document.documentElement;
+  root.classList.add("theme-switching");
+  fn();
+  // Force reflow so transition-disabled styles flush in this exact frame
+  void root.offsetHeight;
+  requestAnimationFrame(() => {
+    root.classList.remove("theme-switching");
+  });
+}
+
 export function AstryxThemeProvider({
   children,
   defaultTheme = "obsidian",
@@ -44,7 +59,9 @@ export function AstryxThemeProvider({
       const validMode = savedMode === "light" || savedMode === "dark" ? savedMode : defaultMode;
       setThemeIdState(defaultTheme);
       setModeState(validMode);
-      applyAstryxThemeToDocument(defaultTheme, validMode);
+      applyWithoutTransitionFlash(() => {
+        applyAstryxThemeToDocument(defaultTheme, validMode);
+      });
     } catch {
       applyAstryxThemeToDocument(defaultTheme, defaultMode);
     }
@@ -53,7 +70,9 @@ export function AstryxThemeProvider({
   const setThemeId = useCallback(
     (nextTheme: AstryxThemeId) => {
       setThemeIdState(nextTheme);
-      applyAstryxThemeToDocument(nextTheme, mode);
+      applyWithoutTransitionFlash(() => {
+        applyAstryxThemeToDocument(nextTheme, mode);
+      });
       try {
         window.localStorage.setItem(STORAGE_THEME_KEY, nextTheme);
       } catch {
@@ -66,7 +85,9 @@ export function AstryxThemeProvider({
   const setMode = useCallback(
     (nextMode: AstryxColorMode) => {
       setModeState(nextMode);
-      applyAstryxThemeToDocument(themeId, nextMode);
+      applyWithoutTransitionFlash(() => {
+        applyAstryxThemeToDocument(themeId, nextMode);
+      });
       try {
         window.localStorage.setItem(STORAGE_MODE_KEY, nextMode);
       } catch {

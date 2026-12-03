@@ -10,15 +10,21 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', "system-ui", "-apple-system", "sans-serif"],
-        mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "monospace"],
+        sans: [
+          '"Plus Jakarta Sans"',
+          '"Noto Sans Devanagari"',
+          "system-ui",
+          "-apple-system",
+          "sans-serif",
+        ],
+        mono: ['"IBM Plex Mono"', "ui-monospace", "SFMono-Regular", "monospace"],
       },
       colors: {
         surface: {
-          page: "#000000",
-          card: "#0A0A0A",
-          inner: "#111111",
-          border: "#222222",
+          page: "#F5F4F0",
+          card: "#FFFFFF",
+          inner: "#EFEDE7",
+          border: "#E2DFD6",
         },
       },
     },

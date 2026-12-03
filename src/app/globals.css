@@ -2,137 +2,249 @@
 @tailwind components;
 @tailwind utilities;
 
-:root,
-html[data-ax-mode="dark"] {
-  /* Flagship Default: Pure Pitch-Black #000000 + Layered Obsidian Glass + Emerald */
-  color-scheme: dark;
-  --ax-canvas: #000000;
-  --ax-surface: #090b0e;
-  --ax-surface-subtle: #111418;
-  --ax-surface-hover: #161a20;
-  --ax-border: #1d2128;
-  --ax-border-strong: #2f3540;
-  --ax-text-primary: #f8fafc;
-  --ax-text-secondary: #b4bcc8;
-  --ax-text-muted: #7c8594;
-  --ax-accent: #10b981;
-  --ax-accent-hover: #34d399;
-  --ax-accent-fg: #021810;
-  --ax-accent-subtle: #072219;
-  --ax-positive: #34d399;
-  --ax-positive-subtle: #062118;
-  --ax-warning: #f59e0b;
-  --ax-warning-subtle: #261a06;
-  --ax-danger: #fb7185;
-  --ax-danger-subtle: #280d14;
-  --ax-danger-bg: rgba(244, 63, 94, 0.1);
-  --ax-danger-border: rgba(244, 63, 94, 0.35);
-  --ax-focus-ring: #10b981;
+:root {
+  /* Light Mode — "RC Paper + Warm Stone Canvas" */
+  color-scheme: light;
+  --bg-canvas: #EAE7DF;
+  --bg-surface: #FFFFFF;
+  --bg-dock: #FFFFFF;
+  --bg-subtle: #EFEDE7;
+  --bg-strip: #F6F4EF;
+  --border: #DCD8CE;
+  --border-strong: #C5C0B3;
 
-  --ax-glass-bg: rgba(9, 11, 14, 0.9);
-  --ax-glass-border: rgba(255, 255, 255, 0.08);
-  --ax-glass-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.07);
-  --ax-header-bg: rgba(5, 7, 10, 0.82);
-  --ax-ambient-glow: radial-gradient(
-    ellipse 78% 420px at 50% -60px,
-    rgba(16, 185, 129, 0.11) 0%,
-    rgba(20, 184, 166, 0.04) 42%,
-    transparent 74%
-  );
-  --ax-title-gradient: linear-gradient(105deg, #ffffff 0%, #e6f7f1 62%, #6ee7b7 100%);
+  --ink-primary: #141413;
+  --ink-secondary: #5C5A54;
+  --ink-muted: #75726A;
+
+  /* Zone 2 — Dark Asphalt Vehicle Anchor */
+  --anchor-bg: #181816;
+  --anchor-ink: #F5F4F0;
+  --anchor-muted: #A3A096;
+  --anchor-border: rgba(255, 255, 255, 0.14);
+  --anchor-btn-bg: rgba(255, 255, 255, 0.08);
+  --anchor-ok-bg: #143324;
+  --anchor-ok-ink: #72D89D;
+  --anchor-warn-bg: #3A2A10;
+  --anchor-warn-ink: #F7BE5B;
+  --anchor-danger-bg: #3D1A18;
+  --anchor-danger-ink: #F88B83;
+
+  /* Signature Brand Accent — Signal Ochre */
+  --accent: #C84B11;
+  --accent-soft: #FDF0E9;
+  --accent-border: #F2C3AA;
+
+  /* Primary Action CTA — High-Contrast Carbon */
+  --cta-bg: #161615;
+  --cta-ink: #FFFFFF;
+
+  /* Verification & Status — Green strictly for clear/verified states */
+  --ok-ink: #15613C;
+  --ok-bg: #EBF5EE;
+  --warn-ink: #9A4A06;
+  --warn-bg: #FEF3C7;
+  --danger-ink: #B42318;
+  --danger-bg: #FEE4E2;
+
+  /* HSRP Plate IND Strip — Only permitted blue */
+  --hsrp-blue: #0038A8;
+
+  /* Document Type Badges (28x28 evidence icons) */
+  --doc-img-ink: #334155;
+  --doc-img-bg: #F1F5F9;
+  --doc-pdf-ink: #9F1239;
+  --doc-pdf-bg: #FFF1F2;
+  --doc-mic-ink: #9A4A06;
+  --doc-mic-bg: #FEF3C7;
+  --doc-txt-ink: #5C5A54;
+  --doc-txt-bg: #EFEDE7;
+
+  /* Harmonized --ax-* aliases so secondary tabs share the exact 3-tier system */
+  --ax-canvas: #EAE7DF;
+  --ax-surface: #FFFFFF;
+  --ax-surface-subtle: #EFEDE7;
+  --ax-surface-hover: #E6E3DA;
+  --ax-border: #DCD8CE;
+  --ax-border-strong: #C5C0B3;
+  --ax-text-primary: #141413;
+  --ax-text-secondary: #5C5A54;
+  --ax-text-muted: #75726A;
+  --ax-accent: #C84B11;
+  --ax-accent-hover: #AE3F0D;
+  --ax-accent-fg: #FFFFFF;
+  --ax-accent-subtle: #FDF0E9;
+  --ax-accent-border: #F2C3AA;
+  --ax-info: #0038A8;
+  --ax-info-hover: #002C85;
+  --ax-info-fg: #FFFFFF;
+  --ax-info-subtle: #EFEDE7;
+  --ax-info-border: #DCD8CE;
+  --ax-positive: #15613C;
+  --ax-positive-subtle: #EBF5EE;
+  --ax-positive-border: #C3E0CE;
+  --ax-warning: #9A4A06;
+  --ax-warning-subtle: #FEF3C7;
+  --ax-warning-border: #EBD28C;
+  --ax-danger: #B42318;
+  --ax-danger-subtle: #FEE4E2;
+  --ax-danger-border: #F2BDB8;
+  --ax-focus-ring: #C84B11;
 }
 
-html[data-ax-mode="light"] {
-  color-scheme: light;
-  --ax-canvas: #f7f8fa;
-  --ax-surface: #ffffff;
-  --ax-surface-subtle: #f1f3f6;
-  --ax-surface-hover: #e7ebf0;
-  --ax-border: #e2e6ec;
-  --ax-border-strong: #c7cdd7;
-  --ax-text-primary: #0e1116;
-  --ax-text-secondary: #454d59;
-  --ax-text-muted: #697382;
-  --ax-accent: #059669;
-  --ax-accent-hover: #047857;
-  --ax-accent-fg: #ffffff;
-  --ax-accent-subtle: #ecfdf5;
-  --ax-positive: #059669;
-  --ax-positive-subtle: #ecfdf5;
-  --ax-warning: #b45309;
-  --ax-warning-subtle: #fffbeb;
-  --ax-danger: #be123c;
-  --ax-danger-subtle: #fff1f2;
-  --ax-danger-bg: #fff1f2;
-  --ax-danger-border: rgba(190, 18, 60, 0.25);
-  --ax-focus-ring: #059669;
+[data-theme="dark"],
+html[data-ax-mode="dark"] {
+  /* Dark Mode — "Matte Instrument Cluster" */
+  color-scheme: dark;
+  --bg-canvas: #0E0E0D;
+  --bg-surface: #1B1B19;
+  --bg-dock: #161614;
+  --bg-subtle: #232320;
+  --bg-strip: #141413;
+  --border: #2C2B27;
+  --border-strong: #43413B;
 
-  --ax-glass-bg: rgba(255, 255, 255, 0.94);
-  --ax-glass-border: rgba(15, 23, 42, 0.08);
-  --ax-glass-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
-  --ax-header-bg: rgba(255, 255, 255, 0.86);
-  --ax-ambient-glow: radial-gradient(
-    ellipse 78% 360px at 50% -80px,
-    rgba(16, 185, 129, 0.08) 0%,
-    transparent 70%
-  );
-  --ax-title-gradient: linear-gradient(105deg, #0e1116 0%, #14362c 65%, #059669 100%);
+  --ink-primary: #F3F2EE;
+  --ink-secondary: #B4B2AA;
+  --ink-muted: #8C8A82;
+
+  /* Zone 2 — Elevated Matte Cluster Anchor */
+  --anchor-bg: #23221F;
+  --anchor-ink: #F3F2EE;
+  --anchor-muted: #A3A096;
+  --anchor-border: #36342F;
+  --anchor-btn-bg: rgba(255, 255, 255, 0.06);
+  --anchor-ok-bg: #142B1F;
+  --anchor-ok-ink: #63C98F;
+  --anchor-warn-bg: #302411;
+  --anchor-warn-ink: #F2B041;
+  --anchor-danger-bg: #331917;
+  --anchor-danger-ink: #F2746B;
+
+  /* Signature Brand Accent — Signal Ochre (Dark) */
+  --accent: #F0783E;
+  --accent-soft: #2C1B12;
+  --accent-border: #5E321B;
+
+  /* Primary Action CTA — High-Contrast Chalk */
+  --cta-bg: #F3F2EE;
+  --cta-ink: #111110;
+
+  --ok-ink: #63C98F;
+  --ok-bg: #14241B;
+  --warn-ink: #F2B041;
+  --warn-bg: #291F0F;
+  --danger-ink: #F2746B;
+  --danger-bg: #2B1514;
+
+  --hsrp-blue: #1D4ED8;
+
+  /* Document Type Badges (Dark muted equivalents) */
+  --doc-img-ink: #CBD5E1;
+  --doc-img-bg: #1E293B;
+  --doc-pdf-ink: #FDA4AF;
+  --doc-pdf-bg: #2D141B;
+  --doc-mic-ink: #FCD34D;
+  --doc-mic-bg: #291F0F;
+  --doc-txt-ink: #B4B2AA;
+  --doc-txt-bg: #232320;
+
+  /* Harmonized --ax-* aliases */
+  --ax-canvas: #0E0E0D;
+  --ax-surface: #1B1B19;
+  --ax-surface-subtle: #232320;
+  --ax-surface-hover: #2C2B27;
+  --ax-border: #2C2B27;
+  --ax-border-strong: #43413B;
+  --ax-text-primary: #F3F2EE;
+  --ax-text-secondary: #B4B2AA;
+  --ax-text-muted: #8C8A82;
+  --ax-accent: #F0783E;
+  --ax-accent-hover: #F58F5D;
+  --ax-accent-fg: #111110;
+  --ax-accent-subtle: #2C1B12;
+  --ax-accent-border: #5E321B;
+  --ax-info: #1D4ED8;
+  --ax-info-hover: #2563EB;
+  --ax-info-fg: #FFFFFF;
+  --ax-info-subtle: #232320;
+  --ax-info-border: #2C2B27;
+  --ax-positive: #63C98F;
+  --ax-positive-subtle: #14241B;
+  --ax-positive-border: #244533;
+  --ax-warning: #F2B041;
+  --ax-warning-subtle: #291F0F;
+  --ax-warning-border: #4D391A;
+  --ax-danger: #F2746B;
+  --ax-danger-subtle: #2B1514;
+  --ax-danger-border: #522624;
+  --ax-focus-ring: #F0783E;
 }
 
 .font-display {
-  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", system-ui, sans-serif;
-}
-
-.gc-ambient-canvas {
-  background-color: var(--ax-canvas);
-  background-image: var(--ax-ambient-glow);
-  background-repeat: no-repeat;
-  background-position: top center;
-}
-
-.gc-glass-surface {
-  background-color: var(--ax-glass-bg);
-  border-color: var(--ax-glass-border);
-  box-shadow: var(--ax-glass-shadow);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-.gc-hero-title {
-  background-image: var(--ax-title-gradient);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-@keyframes gc-view-enter {
-  0% {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.gc-view-enter {
-  animation: gc-view-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
 }
 
 @layer base {
+  html {
+    line-height: 1.35;
+  }
+
+  html[lang="hi"],
+  html[lang="mr"] {
+    line-height: 1.5;
+  }
+
   html,
   body {
-    background-color: var(--ax-canvas);
-    color: var(--ax-text-primary);
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-      color 150ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   * {
-    border-color: var(--ax-border);
+    border-color: var(--border);
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent);
+  }
+}
+
+/* Zone 2 Dark Asphalt Vehicle Anchor: solid matte obsidian in light, Signal Ochre top seam in dark */
+.gc-anchor-card {
+  background-color: var(--anchor-bg);
+  color: var(--anchor-ink);
+  border: 1px solid transparent;
+}
+
+[data-theme="dark"] .gc-anchor-card,
+html[data-ax-mode="dark"] .gc-anchor-card {
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+}
+
+/* Disable transitions for a single frame during light/dark theme toggle to prevent flash */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
+@media (hover: hover) {
+  .gc-hover-surface:hover {
+    background-color: var(--bg-subtle);
+  }
+  .gc-hover-ink:hover {
+    color: var(--ink-primary);
+  }
+  .gc-hover-cta:hover {
+    opacity: 0.9;
+  }
+  .gc-hover-anchor-btn:hover {
+    background-color: rgba(255, 255, 255, 0.14);
   }
 }
 
@@ -140,7 +252,6 @@ html[data-ax-mode="light"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* Hide scrollbars cleanly on horizontal mobile snap rails while keeping full touch scroll */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;

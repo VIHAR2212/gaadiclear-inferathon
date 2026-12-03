@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
 import { DealAnalysisResult } from "@/types/deal";
 import { ChallanSplitOption, ClarificationReply } from "@/lib/sie/pipeline";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
@@ -42,21 +42,9 @@ export const ClarificationBox = React.memo(function ClarificationBox({
     label: string;
     detail: string;
   }> = [
-    {
-      id: "50_50",
-      label: c.split5050,
-      detail: `${formatInr(halfCut)} ${c.cutSuffix}`,
-    },
-    {
-      id: "100_seller",
-      label: c.split100Seller,
-      detail: `${formatInr(totalUnpaidChallan)} ${c.cutSuffix}`,
-    },
-    {
-      id: "0_buyer",
-      label: c.split0Buyer,
-      detail: `${formatInr(0)} ${c.cutSuffix}`,
-    },
+    { id: "50_50", label: c.split5050, detail: `${formatInr(halfCut)} ${c.cutSuffix}` },
+    { id: "100_seller", label: c.split100Seller, detail: `${formatInr(totalUnpaidChallan)} ${c.cutSuffix}` },
+    { id: "0_buyer", label: c.split0Buyer, detail: `${formatInr(0)} ${c.cutSuffix}` },
   ];
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -72,45 +60,43 @@ export const ClarificationBox = React.memo(function ClarificationBox({
     <form
       onSubmit={handleSubmit}
       aria-labelledby="clarification-heading"
-      className="p-4 rounded-xl bg-[var(--ax-warning-subtle)] border border-[var(--ax-border-strong)] space-y-4"
+      className="p-4 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] border-l-[3px] border-l-[var(--warn-ink)] space-y-3.5"
     >
       <div className="flex items-start gap-2.5">
         <AlertTriangle
-          className="w-5 h-5 text-[var(--ax-warning)] shrink-0 mt-0.5"
+          className="w-4 h-4 text-[var(--warn-ink)] shrink-0 mt-0.5"
           aria-hidden="true"
         />
         <div className="min-w-0">
           <h3
             id="clarification-heading"
-            className="text-sm font-semibold text-[var(--ax-text-primary)]"
+            className="text-[13px] font-semibold text-[var(--ink-primary)]"
           >
             {c.heading}
           </h3>
-          <p className="text-xs text-[var(--ax-text-secondary)] mt-0.5 leading-relaxed">
+          <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5 leading-relaxed">
             {c.subtitle}
           </p>
         </div>
       </div>
 
-      {/* Step 1: Confirm third-party UPI sender */}
-      <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[var(--ax-surface)] border border-[var(--ax-border)] cursor-pointer select-none">
+      <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] cursor-pointer select-none">
         <input
           type="checkbox"
           checked={confirmedSender}
           onChange={(e) => setConfirmedSender(e.target.checked)}
-          className="mt-0.5 h-4 w-4 rounded border-[var(--ax-border-strong)] accent-[var(--ax-positive)] shrink-0"
+          className="mt-0.5 h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--cta-bg)] shrink-0"
         />
-        <span className="text-xs sm:text-sm text-[var(--ax-text-primary)] leading-snug">
+        <span className="text-[12.5px] text-[var(--ink-primary)] leading-snug">
           {c.confirmSenderLabel.replace("{sender}", cleanSender)}
         </span>
       </label>
 
-      {/* Step 2: Pick challan split */}
       <fieldset className="space-y-2">
-        <legend className="text-xs font-semibold text-[var(--ax-text-primary)]">
+        <legend className="text-[12px] font-medium text-[var(--ink-secondary)]">
           {c.challanSplitLabel.replace("{amount}", formatInr(totalUnpaidChallan))}
         </legend>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-1.5">
           {splitOptions.map((opt) => {
             const active = challanSplit === opt.id;
             return (
@@ -120,16 +106,16 @@ export const ClarificationBox = React.memo(function ClarificationBox({
                 role="radio"
                 aria-checked={active}
                 onClick={() => setChallanSplit(opt.id)}
-                className={`p-2.5 rounded-lg border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
+                className={`p-2.5 rounded-lg border text-left transition-colors ${
                   active
-                    ? "bg-[var(--ax-accent)] text-[var(--ax-accent-fg)] border-[var(--ax-accent)]"
-                    : "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] border-[var(--ax-border)] hover:bg-[var(--ax-surface-hover)]"
+                    ? "bg-[var(--cta-bg)] text-[var(--cta-ink)] border-[var(--cta-bg)]"
+                    : "bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border)] gc-hover-surface"
                 }`}
               >
-                <div className="text-xs font-semibold">{opt.label}</div>
+                <div className="text-[12px] font-medium leading-tight">{opt.label}</div>
                 <div
                   className={`text-[11px] mt-0.5 font-mono tabular-nums ${
-                    active ? "opacity-80" : "text-[var(--ax-text-muted)]"
+                    active ? "opacity-80" : "text-[var(--ink-muted)]"
                   }`}
                 >
                   {opt.detail}
@@ -142,11 +128,11 @@ export const ClarificationBox = React.memo(function ClarificationBox({
 
       <AstryxButton
         type="submit"
-        variant="positive"
+        variant="primary"
         disabled={!confirmedSender || loading}
-        className="w-full"
+        className="w-full h-12"
       >
-        <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+        <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span>{loading ? c.confirmingBtn : c.confirmBtn}</span>
       </AstryxButton>
     </form>

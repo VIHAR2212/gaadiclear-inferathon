@@ -7,10 +7,16 @@ import {
   formatOwnerOrdinal,
   resolveOwnershipHistory,
 } from "@/lib/rto/ownership-history";
+import { formatRedactedPiiFooter } from "@/lib/ui/plain-labels";
 
 interface OwnershipHistoryTimelineProps {
   analysis: DealAnalysisResult;
   language: UiLanguage;
+}
+
+function compactYearOnly(dateStr: string): string {
+  const yearMatch = dateStr.match(/\b(19|20)\d{2}\b/);
+  return yearMatch ? yearMatch[0] : dateStr;
 }
 
 export const OwnershipHistoryTimeline = React.memo(function OwnershipHistoryTimeline({
@@ -32,210 +38,70 @@ export const OwnershipHistoryTimeline = React.memo(function OwnershipHistoryTime
     ]
   );
 
-  const summaryToneClass =
-    summary.riskTone === "positive"
-      ? "text-[var(--ax-positive)]"
-      : summary.riskTone === "warning"
-      ? "text-[var(--ax-warning)]"
-      : "text-[var(--ax-text-secondary)]";
+  const piiFooter = useMemo(
+    () => formatRedactedPiiFooter(analysis.extracted_records.pii_redacted_fields),
+    [analysis.extracted_records.pii_redacted_fields]
+  );
 
-  const previousLabel =
-    summary.previousOwnersCount === 0
-      ? t.zeroPrevious
-      : summary.previousOwnersCount === 1
-      ? t.onePrevious
-      : t.multiPrevious.replace("{count}", String(summary.previousOwnersCount));
-
-  const currentOrdinalLabel =
+  const formatSerial = (serial: number) =>
     language === "en"
-      ? `${formatOwnerOrdinal(summary.currentOwnerSerial)} ${t.ownerWord}`
-      : `${t.ownerWord} #${summary.currentOwnerSerial}`;
-
-  const desktopGridClass =
-    summary.entries.length === 1
-      ? "sm:grid-cols-2"
-      : summary.entries.length === 2
-      ? "sm:grid-cols-2"
-      : "sm:grid-cols-3";
+      ? `${formatOwnerOrdinal(serial)} ${t.ownerWord}`
+      : `${t.ownerWord} #${serial}`;
 
   return (
     <section
-      aria-labelledby="ownership-history-heading"
-      className="pt-4 sm:pt-5 border-t border-[var(--ax-border)]"
+      aria-label={t.heading}
+      className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden"
     >
-      {/* Header Row: Title + Unboxed Previous-Owner Summary + RTO Metadata */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-3 mb-3.5 sm:mb-4">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <h3
-            id="ownership-history-heading"
-            className="text-sm font-semibold text-[var(--ax-text-primary)]"
-          >
-            {t.heading}
-          </h3>
-          <span className="text-xs text-[var(--ax-text-muted)]" aria-hidden="true">
-            ·
-          </span>
-          <span className={`text-xs font-semibold tabular-nums ${summaryToneClass}`}>
-            {currentOrdinalLabel} ({previousLabel})
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--ax-text-muted)]">
-          <span>{summary.rtoOffice}</span>
-          {summary.rcValidUpto && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
-                {t.rcValidPrefix} {summary.rcValidUpto}
-              </span>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile (< sm): Compact Vertical Connected Timeline */}
-      <ol
-        aria-label={t.heading}
-        className="sm:hidden relative space-y-3.5 pl-7"
-      >
-        {summary.entries.map((entry, idx) => {
-          const isLast = idx === summary.entries.length - 1;
-          const dateRange = `${entry.acquiredDate} – ${
+      {/* Flat Owner & RC rows — zero blue wash, zero NOC duplication, zero owner truncation at 360px */}
+      <ol className="divide-y divide-[var(--border)]">
+        {summary.entries.map((entry) => {
+          const fullDateRange = `${entry.acquiredDate}–${
             entry.transferredDate || t.presentLabel
           }`;
-          return (
-            <li key={`${entry.ownerSerial}-${entry.ownerMasked}`} className="relative">
-              {!isLast && (
-                <span
-                  aria-hidden="true"
-                  className="absolute left-[-19px] top-6 bottom-[-18px] w-[1.5px] bg-[var(--ax-border-strong)]"
-                />
-              )}
-              <span
-                aria-hidden="true"
-                className={`absolute left-[-28px] top-0.5 w-5 h-5 rounded-full flex items-center justify-center font-mono text-[10px] font-bold tabular-nums border ${
-                  entry.isCurrent
-                    ? "bg-[var(--ax-accent)] text-[var(--ax-accent-fg)] border-[var(--ax-accent)]"
-                    : "bg-[var(--ax-surface)] text-[var(--ax-text-secondary)] border-[var(--ax-border-strong)]"
-                }`}
-              >
-                {entry.ownerSerial}
-              </span>
-
-              <div className="flex items-baseline justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="text-xs font-semibold text-[var(--ax-text-primary)]">
-                    {entry.ownerMasked}
-                  </span>
-                  <span className="text-[11px] text-[var(--ax-text-muted)] ml-1.5">
-                    {entry.isCurrent ? t.currentSeller : t.previousOwner}
-                  </span>
-                </div>
-                <span className="font-mono text-[11px] text-[var(--ax-text-muted)] tabular-nums shrink-0">
-                  {dateRange}
-                </span>
-              </div>
-
-              <div className="text-xs text-[var(--ax-text-secondary)] mt-0.5 leading-snug">
-                {entry.ownerType}
-                {entry.transferNote ? ` · ${entry.transferNote}` : ""}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-
-      {/* Desktop (sm+): Horizontal Connected Editorial Ledger Timeline */}
-      <ol
-        aria-label={t.heading}
-        className={`hidden sm:grid ${desktopGridClass} gap-4 relative`}
-      >
-        {summary.entries.map((entry, idx) => {
-          const isLast = idx === summary.entries.length - 1;
-          const dateRange = `${entry.acquiredDate} – ${
-            entry.transferredDate || t.presentLabel
+          const compactDateRange = `${compactYearOnly(entry.acquiredDate)}–${
+            entry.transferredDate ? compactYearOnly(entry.transferredDate) : t.presentLabel
           }`;
-          const showTrailingConnector =
-            !isLast || (summary.entries.length === 1 && summary.matchedInRto);
 
           return (
             <li
               key={`${entry.ownerSerial}-${entry.ownerMasked}`}
-              className="relative min-w-0"
+              className="px-4 py-2.5 space-y-0.5"
             >
-              {/* Node + horizontal connector rail */}
-              <div className="flex items-center gap-2 mb-2.5">
-                <span
-                  aria-hidden="true"
-                  className={`w-6 h-6 rounded-full flex items-center justify-center font-mono text-[11px] font-bold tabular-nums border shrink-0 ${
-                    entry.isCurrent
-                      ? "bg-[var(--ax-accent)] text-[var(--ax-accent-fg)] border-[var(--ax-accent)]"
-                      : "bg-[var(--ax-surface)] text-[var(--ax-text-secondary)] border-[var(--ax-border-strong)]"
-                  }`}
-                >
-                  {entry.ownerSerial}
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="min-w-0 text-[13px] font-semibold text-[var(--ink-primary)]">
+                  <span>{formatSerial(entry.ownerSerial)}</span>
+                  <span aria-hidden="true" className="mx-1 text-[var(--ink-muted)] font-normal">
+                    ·
+                  </span>
+                  <span>{entry.ownerMasked}</span>
+                </div>
+                <span className="font-mono text-[11.5px] text-[var(--ink-muted)] tabular-nums shrink-0 whitespace-nowrap">
+                  <span className="sm:hidden">{compactDateRange}</span>
+                  <span className="hidden sm:inline">{fullDateRange}</span>
                 </span>
-                <span className="text-[11px] font-semibold text-[var(--ax-text-muted)] whitespace-nowrap">
-                  {entry.isCurrent ? t.currentSeller : t.previousOwner}
-                </span>
-                {showTrailingConnector && (
-                  <span
-                    aria-hidden="true"
-                    className={`h-[1.5px] flex-1 ${
-                      entry.isCurrent
-                        ? "border-t border-dashed border-[var(--ax-border-strong)]"
-                        : "bg-[var(--ax-border-strong)]"
-                    }`}
-                  />
-                )}
               </div>
 
-              <div className="pr-2">
-                <div className="text-xs sm:text-sm font-semibold text-[var(--ax-text-primary)] truncate">
-                  {entry.ownerMasked}
-                </div>
-                <div className="font-mono text-[11px] text-[var(--ax-text-muted)] tabular-nums mt-0.5">
-                  {dateRange} · {entry.ownerType}
-                </div>
-                {entry.transferNote && (
-                  <p className="text-xs text-[var(--ax-text-secondary)] mt-1 leading-snug">
-                    {entry.transferNote}
-                  </p>
-                )}
+              <div className="text-[12px] text-[var(--ink-secondary)]">
+                {entry.isCurrent && summary.rcValidUpto
+                  ? `${t.rcValidPrefix} ${summary.rcValidUpto} · ${entry.ownerType}`
+                  : `${entry.ownerType} · ${entry.rtoOffice}`}
               </div>
             </li>
           );
         })}
-
-        {/* For Single-Owner cars on Desktop, show the upcoming Buyer Transfer milestone right next to Owner 1 */}
-        {summary.entries.length === 1 && summary.matchedInRto && (
-          <li className="relative min-w-0">
-            <div className="flex items-center gap-2 mb-2.5">
-              <span
-                aria-hidden="true"
-                className="w-6 h-6 rounded-full flex items-center justify-center font-mono text-[11px] font-bold tabular-nums border border-dashed border-[var(--ax-border-strong)] bg-[var(--ax-surface-subtle)] text-[var(--ax-text-muted)] shrink-0"
-              >
-                2
-              </span>
-              <span className="text-[11px] font-semibold text-[var(--ax-text-muted)] whitespace-nowrap">
-                {t.upcomingTransfer}
-              </span>
-            </div>
-
-            <div className="pr-2">
-              <div className="text-xs sm:text-sm font-semibold text-[var(--ax-text-secondary)]">
-                {t.buyerNextLabel}
-              </div>
-              <div className="font-mono text-[11px] text-[var(--ax-text-muted)] mt-0.5">
-                {t.form2930Label}
-              </div>
-              <p className="text-xs text-[var(--ax-text-muted)] mt-1 leading-snug">
-                {t.singleOwnerBenefit}
-              </p>
-            </div>
-          </li>
-        )}
       </ol>
+
+      {piiFooter && (
+        <div className="px-4 py-2 border-t border-[var(--border)] font-mono text-[10.5px] sm:text-[11.5px] tracking-[-0.02em] text-[var(--ink-muted)] leading-snug flex flex-wrap items-center gap-x-1 gap-y-0.5">
+          {piiFooter.split(" · ").map((part, idx) => (
+            <React.Fragment key={part}>
+              {idx > 0 && <span aria-hidden="true">·</span>}
+              <span className="whitespace-nowrap">{part}</span>
+            </React.Fragment>
+          ))}
+        </div>
+      )}
     </section>
   );
 });

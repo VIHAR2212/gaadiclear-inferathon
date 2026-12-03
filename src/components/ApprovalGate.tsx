@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { DealAnalysisResult } from "@/types/deal";
-import { CheckCircle2, Lock, MessageSquare, ShieldCheck, Unlock } from "lucide-react";
+import { Check, Lock, MessageSquare, ShieldCheck, Unlock } from "lucide-react";
 import { evaluateEscrowEligibility } from "@/lib/rules/rto-engine";
 import { formatInr } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
@@ -38,17 +38,11 @@ interface RazorpayCheckoutOptions {
   name: string;
   description: string;
   order_id: string;
-  prefill?: {
-    vpa?: string;
-  };
+  prefill?: { vpa?: string };
   notes?: Record<string, string>;
-  theme?: {
-    color?: string;
-  };
+  theme?: { color?: string };
   handler: (response: RazorpayCheckoutResponse) => void;
-  modal?: {
-    ondismiss?: () => void;
-  };
+  modal?: { ondismiss?: () => void };
 }
 
 interface RazorpayInstance {
@@ -79,7 +73,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   analysis,
   caseId,
   language,
-  isStepRoot = false,
   submittingAction,
   whatsappReceipt,
   payoutReceipt,
@@ -150,7 +143,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
 
   const handleLockEscrowFunds = async () => {
     setFundingLoading(true);
-
     try {
       const orderRes = await fetch("/api/escrow/order", {
         method: "POST",
@@ -172,7 +164,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
       }
 
       if (orderData.mockMode === true) {
-        // Demo / Test UPI fallback when Razorpay test keys are not set in env
         await verifyEscrowFunding({
           razorpay_order_id: orderData.orderId,
           razorpay_payment_id: `pay_demo_${Date.now().toString(36).toUpperCase()}`,
@@ -182,7 +173,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         return;
       }
 
-      // Live Razorpay Test Mode: ensure checkout.js is loaded (handles fast clicks before lazyOnload completes)
       if (typeof window !== "undefined" && typeof window.Razorpay !== "function") {
         await new Promise<void>((resolve, reject) => {
           const existing = document.querySelector<HTMLScriptElement>(
@@ -227,16 +217,9 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           name: "GaadiClear Escrow",
           description: `Test UPI Escrow · ${analysis.vehicle_match.registration_number} (Use success@razorpay)`,
           order_id: orderData.orderId,
-          prefill: {
-            vpa: "success@razorpay",
-          },
-          notes: {
-            deal_id: analysis.deal_id,
-            case_id: caseId,
-          },
-          theme: {
-            color: "#0E5A47",
-          },
+          prefill: { vpa: "success@razorpay" },
+          notes: { deal_id: analysis.deal_id, case_id: caseId },
+          theme: { color: "#161615" },
           handler: (response) => {
             verifyEscrowFunding({
               razorpay_order_id: response.razorpay_order_id,
@@ -246,9 +229,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             });
           },
           modal: {
-            ondismiss: () => {
-              setFundingLoading(false);
-            },
+            ondismiss: () => setFundingLoading(false),
           },
         });
         checkout.open();
@@ -264,155 +245,157 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   };
 
   return (
-    <div className={isStepRoot ? "space-y-3.5" : "pt-4 sm:pt-5 border-t border-[var(--ax-border)] space-y-3"}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-[var(--ax-text-primary)]">
+    <div className="space-y-3">
+      {/* Flat Approval & Escrow Card directly on canvas */}
+      <section
+        aria-label={dict.finalApprovalTitle}
+        className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden"
+      >
+        <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-[var(--border)]">
+          <h2 className="text-[14px] font-semibold text-[var(--ink-primary)]">
             {dict.finalApprovalTitle}
-          </h3>
-          <span className="text-xs text-[var(--ax-text-muted)]" aria-hidden="true">
-            ·
-          </span>
+          </h2>
           <span
-            className={`inline-flex items-center gap-1 text-xs font-semibold ${
-              canPay ? "text-[var(--ax-positive)]" : "text-[var(--ax-danger)]"
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] font-medium ${
+              canPay
+                ? "bg-[var(--ok-bg)] text-[var(--ok-ink)]"
+                : "bg-[var(--danger-bg)] text-[var(--danger-ink)]"
             }`}
           >
             {canPay ? (
-              <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+              <Unlock className="w-3 h-3 shrink-0" aria-hidden="true" />
             ) : (
-              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
             )}
-            {canPay ? dict.payoutUnlocked : dict.payoutLocked}
+            <span>{canPay ? dict.payoutUnlocked : dict.payoutLocked}</span>
           </span>
         </div>
-      </div>
 
-      {/* Optional Razorpay Test UPI Escrow Funding Step */}
-      <div className="p-3.5 sm:p-4 rounded-xl bg-[var(--ax-surface-subtle)]/90 border border-[var(--ax-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] space-y-2.5">
-        {escrowFunding ? (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--ax-positive-subtle)] border border-emerald-500/30 text-xs font-semibold text-[var(--ax-positive)]"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {dict.escrowFunding.fundedBadgePrefix}
-                {escrowFunding.paymentId}
+        {/* Optional Test UPI Escrow Funding row */}
+        <div className="px-4 py-3 border-b border-[var(--border)]">
+          {escrowFunding ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium text-[var(--ok-ink)]"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {dict.escrowFunding.fundedBadgePrefix}
+                  {escrowFunding.paymentId}
+                </span>
               </span>
-            </span>
-            <span className="font-mono tabular-nums text-[11px] opacity-90">
-              {formatInr(escrowAmountInr)}
-            </span>
-          </div>
-        ) : (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="min-w-0">
-              <p className="text-xs text-[var(--ax-text-secondary)] leading-snug">
+              <span className="font-mono tabular-nums text-[var(--ink-primary)]">
+                {formatInr(escrowAmountInr)}
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <p className="text-[12px] text-[var(--ink-secondary)] leading-snug">
                 {dict.escrowFunding.hintText}
               </p>
-            </div>
-            <AstryxButton
-              variant="secondary"
-              disabled={fundingLoading || submittingAction !== null}
-              onClick={handleLockEscrowFunds}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-4 py-1.5 text-xs font-bold shrink-0 border-emerald-500/30 hover:border-emerald-400/60 hover:shadow-[0_6px_18px_-6px_rgba(16,185,129,0.3)]"
-            >
-              <Lock className="w-3.5 h-3.5 shrink-0 text-[var(--ax-accent)]" aria-hidden="true" />
-              <span>
-                {fundingLoading
-                  ? dict.escrowFunding.loadingLabel
-                  : dict.escrowFunding.buttonLabel}
-              </span>
-            </AstryxButton>
-          </div>
-        )}
-      </div>
-
-      <div className="flex flex-col sm:flex-row gap-2.5">
-        <AstryxButton
-          variant="primary"
-          disabled={Boolean(whatsappReceipt) || submittingAction !== null}
-          onClick={onApproveWhatsApp}
-          className="flex-1"
-        >
-          {whatsappReceipt ? (
-            <>
-              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{dict.whatsappSent}</span>
-            </>
-          ) : (
-            <>
-              <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {submittingAction === "SEND_WHATSAPP_REPLY"
-                  ? dict.sendingWhatsapp
-                  : dict.approveWhatsapp}
-              </span>
-            </>
-          )}
-        </AstryxButton>
-
-        <AstryxButton
-          variant="positive"
-          disabled={!canPay || Boolean(payoutReceipt) || submittingAction !== null}
-          onClick={onApprovePayout}
-          className="flex-1"
-        >
-          {payoutReceipt ? (
-            <>
-              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="tabular-nums">
-                {dict.paidPrefix} {formattedNet}
-              </span>
-            </>
-          ) : (
-            <>
-              {canPay ? (
-                <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
-              ) : (
-                <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-              )}
-              <span className="tabular-nums">
-                {submittingAction === "RELEASE_ESCROW"
-                  ? dict.processingPayout
-                  : `${dict.approvePayPrefix} ${formattedNet}`}
-              </span>
-            </>
-          )}
-        </AstryxButton>
-      </div>
-
-      {lockReason && <AstryxBanner tone="danger" description={lockReason} role="status" />}
-
-      {(whatsappReceipt || payoutReceipt) && (
-        <div className="pt-3 border-t border-[var(--ax-border)] space-y-1.5 text-xs">
-          {whatsappReceipt && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--ax-positive)]">
-              <span className="font-medium">
-                {dict.approvalReceipts.whatsappSaved} ({whatsappReceipt.receipt_id})
-              </span>
-              <span className="font-mono text-[11px] text-[var(--ax-text-muted)]">
-                {dict.approvalReceipts.savedProofPrefix}
-                {whatsappReceipt.snapshot_hash.slice(0, 10)}
-              </span>
-            </div>
-          )}
-          {payoutReceipt && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--ax-positive)]">
-              <span className="font-medium">
-                {dict.approvalReceipts.payoutSaved} ({payoutReceipt.receipt_id} ·{" "}
-                {formatInr(payoutReceipt.net_payable_inr)})
-              </span>
-              <span className="font-mono text-[11px] text-[var(--ax-text-muted)]">
-                {dict.approvalReceipts.savedProofPrefix}
-                {payoutReceipt.snapshot_hash.slice(0, 10)}
-              </span>
+              <AstryxButton
+                variant="secondary"
+                disabled={fundingLoading || submittingAction !== null}
+                onClick={handleLockEscrowFunds}
+                className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {fundingLoading
+                    ? dict.escrowFunding.loadingLabel
+                    : dict.escrowFunding.buttonLabel}
+                </span>
+              </AstryxButton>
             </div>
           )}
         </div>
-      )}
+
+        {/* Action buttons: both primary CTAs use --cta-bg / secondary hairline (NEVER green buttons) */}
+        <div className="p-4 flex flex-col sm:flex-row gap-2.5">
+          <AstryxButton
+            variant="secondary"
+            disabled={Boolean(whatsappReceipt) || submittingAction !== null}
+            onClick={onApproveWhatsApp}
+            className="flex-1 h-12"
+          >
+            {whatsappReceipt ? (
+              <>
+                <Check className="w-4 h-4 text-[var(--ok-ink)] shrink-0" aria-hidden="true" />
+                <span>{dict.whatsappSent}</span>
+              </>
+            ) : (
+              <>
+                <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {submittingAction === "SEND_WHATSAPP_REPLY"
+                    ? dict.sendingWhatsapp
+                    : dict.approveWhatsapp}
+                </span>
+              </>
+            )}
+          </AstryxButton>
+
+          <AstryxButton
+            variant="primary"
+            disabled={!canPay || Boolean(payoutReceipt) || submittingAction !== null}
+            onClick={onApprovePayout}
+            className="flex-1 h-12"
+          >
+            {payoutReceipt ? (
+              <>
+                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="font-mono tabular-nums">
+                  {dict.paidPrefix} {formattedNet}
+                </span>
+              </>
+            ) : (
+              <>
+                {canPay ? (
+                  <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+                <span className="tabular-nums">
+                  {submittingAction === "RELEASE_ESCROW"
+                    ? dict.processingPayout
+                    : `${dict.approvePayPrefix} ${formattedNet}`}
+                </span>
+              </>
+            )}
+          </AstryxButton>
+        </div>
+
+        {(whatsappReceipt || payoutReceipt) && (
+          <div className="px-4 py-3 border-t border-[var(--border)] space-y-1.5 text-[12px]">
+            {whatsappReceipt && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--ok-ink)]">
+                <span className="font-medium">
+                  {dict.approvalReceipts.whatsappSaved} ({whatsappReceipt.receipt_id})
+                </span>
+                <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                  {dict.approvalReceipts.savedProofPrefix}
+                  {whatsappReceipt.snapshot_hash.slice(0, 10)}
+                </span>
+              </div>
+            )}
+            {payoutReceipt && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--ok-ink)]">
+                <span className="font-medium">
+                  {dict.approvalReceipts.payoutSaved} ({payoutReceipt.receipt_id} ·{" "}
+                  {formatInr(payoutReceipt.net_payable_inr)})
+                </span>
+                <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                  {dict.approvalReceipts.savedProofPrefix}
+                  {payoutReceipt.snapshot_hash.slice(0, 10)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {lockReason && <AstryxBanner tone="danger" description={lockReason} role="status" />}
     </div>
   );
 });

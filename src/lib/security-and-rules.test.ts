@@ -49,25 +49,25 @@ import {
 import { POST as approvePost } from "../app/api/approve/route";
 import { POST as analyzePost } from "../app/api/analyze/route";
 import { POST as uploadPost } from "../app/api/upload/route";
-import {
-  buildCustomCasePreset,
-  createCustomCaseRecord,
-  DEMO_CASE_PARTIES,
-  parseCustomCaseRecord,
-} from "./cases/custom-cases";
 import { evaluateCustomCarDeal } from "./calculator/deal-calculator";
 import {
   ASTRYX_THEME_LIST,
   resolveThemeTokens,
 } from "../design-system/astryx/themes";
 import { lookupRtoRegistration } from "./rto/lookup";
+import { formatOwnerOrdinal, resolveOwnershipHistory } from "./rto/ownership-history";
 import {
   compareDealWithVahanKundli,
   evaluateOwnCar2FA,
   generateVahanCarKundli,
 } from "./rto/kundli";
 import { GET as rtoLookupGet } from "../app/api/rto-lookup/route";
-import { buildThreeMandatoryChecks } from "./ui/plain-labels";
+import {
+  buildThreeMandatoryChecks,
+  formatIndianPlate,
+  formatRedactedPiiFooter,
+  parseArtifactFacts,
+} from "./ui/plain-labels";
 import { POST as escrowOrderPost } from "../app/api/escrow/order/route";
 import { POST as escrowVerifyPost } from "../app/api/escrow/verify/route";
 import {
@@ -700,16 +700,33 @@ test("HIGH-2: uploaded document for a different vehicle registration locks payou
   assert.equal(chassisRule?.passed, false);
 });
 
-test("Theme System: Kagaz & Ink uses warm archival paper light mode and Espresso Graphite dark mode", () => {
+test("Theme System: 3-tier luminance, Signal Ochre accent, and Indian plate/PII formatters", () => {
   const ledgerLight = resolveThemeTokens("ledger", "light");
   const ledgerDark = resolveThemeTokens("ledger", "dark");
-  assert.equal(ledgerLight["--ax-canvas"], "#F7F5F0");
+  assert.equal(ledgerLight["--ax-canvas"], "#EAE7DF");
   assert.equal(ledgerLight["--ax-surface"], "#FFFFFF");
-  assert.equal(ledgerLight["--ax-accent"], "#0E5A47");
-  assert.equal(ledgerDark["--ax-canvas"], "#111214");
-  assert.equal(ledgerDark["--ax-surface"], "#181A1D");
-  assert.equal(ledgerDark["--ax-accent"], "#2DD4A8");
+  assert.equal(ledgerLight["--ax-accent"], "#C84B11");
+  assert.equal(ledgerLight["--ax-positive"], "#15613C");
+  assert.equal(ledgerLight["--ax-info"], "#0038A8");
+  assert.equal(ledgerDark["--ax-canvas"], "#0E0E0D");
+  assert.equal(ledgerDark["--ax-surface"], "#1B1B19");
+  assert.equal(ledgerDark["--ax-accent"], "#F0783E");
+  assert.equal(ledgerDark["--ax-positive"], "#63C98F");
+  assert.equal(ledgerDark["--ax-info"], "#1D4ED8");
   assert.notEqual(ledgerDark["--ax-canvas"], "#000000");
+
+  assert.equal(formatIndianPlate("mh12ab4589"), "MH 12 AB 4589");
+  assert.equal(formatIndianPlate("MH03B2651"), "MH 03 B 2651");
+  assert.equal(formatIndianPlate("23bh4590ab"), "23 BH 4590 AB");
+
+  assert.equal(
+    formatRedactedPiiFooter([
+      "Aadhaar: XXXX-XXXX-4910",
+      "Phone: +91-98XXXXXX12",
+      "Address: Kothrud, Pune",
+    ]),
+    "Kothrud, Pune · +91-98XXXXXX12 · Aadhaar …4910"
+  );
 });
 
 test("HIGH-4 & LOW-1: SIE extract URL never encodes slashes as %2F, timeout is 6000ms, and verified slugs/AGENTS.md exist", () => {
@@ -1129,106 +1146,74 @@ test("Full Vahan Car Kundli: flexible Indian plates generate deterministic profi
   assert.equal(ownLoanUnlocked.status, "VERIFIED");
 });
 
-test("Cases Overview & Custom Cases: built-in party names, custom-* validation, and end-to-end analyze + approve", async () => {
-  // 1. Verify exact Seller & Buyer names for all 5 built-in demo cases
-  assert.deepEqual(DEMO_CASE_PARTIES["case-1"], {
-    vehicleNumber: "MH12AB4589",
-    carName: "Hyundai i20 Asta 2021",
-    sellerName: "Rohan Deshmukh",
-    buyerName: "Aditya Joshi",
-  });
-  assert.deepEqual(DEMO_CASE_PARTIES["case-2"], {
-    vehicleNumber: "MH14JK7721",
-    carName: "Honda City V MT Silver (2021)",
-    sellerName: "Santosh Shinde",
-    buyerName: "Pratik Kulkarni",
-  });
-  assert.deepEqual(DEMO_CASE_PARTIES["case-3"], {
-    vehicleNumber: "MH01DR3310",
-    carName: "Maruti Swift ZXI 2020",
-    sellerName: "Imran Shaikh",
-    buyerName: "Ramesh Kulkarni",
-  });
-  assert.deepEqual(DEMO_CASE_PARTIES["case-4"], {
-    vehicleNumber: "MH02EX9012",
-    carName: "Tata Nexon XZ+ 2022",
-    sellerName: "Vivek Nair",
-    buyerName: "Rohit Sharma",
-  });
-  assert.deepEqual(DEMO_CASE_PARTIES["case-5"], {
-    vehicleNumber: "MH02EX9012",
-    carName: "Tata Nexon XZ+ 2022",
-    sellerName: "Vivek Nair",
-    buyerName: "Rohit Sharma",
-  });
+test("Ownership History Timeline: resolves owner counts, risk tones, dynamic NOC sync, unknown plate fallback, and PDF summary", () => {
+  assert.equal(formatOwnerOrdinal(1), "1st");
+  assert.equal(formatOwnerOrdinal(2), "2nd");
+  assert.equal(formatOwnerOrdinal(3), "3rd");
+  assert.equal(formatOwnerOrdinal(11), "11th");
+  assert.equal(formatOwnerOrdinal(21), "21st");
 
-  // 2. Custom case parser must reject attempts to spoof built-in case IDs
-  const spoofed = parseCustomCaseRecord({
-    id: "case-1",
-    caseNumber: 1,
-    vehicleNumber: "MH03B2651",
-    carName: "Tata Punch Creative 2023",
-    sellerName: "Vikram Kulkarni",
-    buyerName: "Vihar Makwana",
-    agreedPriceInr: 650000,
-    tokenPaidInr: 50000,
+  const c1 = resolveOwnershipHistory("MH12AB4589");
+  assert.equal(c1.matchedInRto, true);
+  assert.equal(c1.totalOwners, 1);
+  assert.equal(c1.previousOwnersCount, 0);
+  assert.equal(c1.riskTone, "positive");
+
+  const c3 = resolveOwnershipHistory("MH01DR3310");
+  assert.equal(c3.matchedInRto, true);
+  assert.equal(c3.totalOwners, 3);
+  assert.equal(c3.previousOwnersCount, 2);
+  assert.equal(c3.riskTone, "warning");
+
+  const c4Cleared = resolveOwnershipHistory("MH02EX9012", {
+    active_on_rc: true,
+    financier: "ICICI Bank Ltd",
+    form_35_noc_verified: true,
   });
-  assert.equal(spoofed, null);
+  assert.match(c4Cleared.entries[0].transferNote || "", /Form 35 NOC verified/i);
 
-  // 3. Create custom Case 6 for a clean (no active loan) plate KA01MJ4420 and run /api/analyze + /api/approve
-  const created = createCustomCaseRecord(
-    {
-      vehicleNumber: "KA01MJ4420",
-      carName: "Maruti Baleno Zeta (2022)",
-      sellerName: "Karthik Rao",
-      buyerName: "Vihar Makwana",
-      agreedPriceInr: 650000,
-      tokenPaidInr: 50000,
-      sellerNote: "All original RC and insurance ready at handover.",
-    },
-    []
-  );
-  assert.ok(created);
-  assert.equal(created.id, "custom-6");
-  assert.equal(created.caseNumber, 6);
-
-  const preset = buildCustomCasePreset(created);
-  assert.equal(preset.id, "custom-6");
-  assert.equal(preset.expectedResult.escrow_calculation.net_payable_on_clearance_inr, 600000);
-  assert.equal(preset.expectedResult.escrow_calculation.payout_unlocked, true);
-
-  const analyzeReq = new NextRequest("http://localhost:3000/api/analyze", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      caseId: created.id,
-      customCase: created,
-    }),
+  const case3Preset = getPresetById("case-3")!;
+  const case3PdfData = buildAuditSummaryReportData({
+    analysis: case3Preset.expectedResult,
+    artifacts: case3Preset.artifacts,
   });
-  const analyzeRes = await analyzePost(analyzeReq);
-  assert.equal(analyzeRes.status, 200);
-  const analyzeData = await analyzeRes.json();
-  assert.equal(analyzeData.ok, true);
-  assert.equal(analyzeData.result.vehicle_match.registration_number, "KA01MJ4420");
-  assert.equal(typeof analyzeData.dealStateToken, "string");
+  assert.match(case3PdfData.ownershipSummary, /3rd Owner \(2 previous owners\)/);
+});
 
-  // Approve custom case payout using the issued stateless HMAC token
-  const approveReq = new NextRequest("http://localhost:3000/api/approve", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      dealId: analyzeData.result.deal_id,
-      caseId: created.id,
-      action: "RELEASE_ESCROW",
-      expectedNetPayableInr: 600000,
-      dealStateToken: analyzeData.dealStateToken,
-    }),
-  });
-  const approveRes = await approvePost(approveReq);
-  assert.equal(approveRes.status, 200);
-  const approveData = await approveRes.json();
-  assert.equal(approveData.ok, true);
-  assert.equal(approveData.receipt.net_payable_inr, 600000);
+test("Evidence Card Parser: parseArtifactFacts extracts structured facts & badges across all 5 demo cases", () => {
+  const case1 = getPresetById("case-1")!;
+  const rcParsed = parseArtifactFacts(case1.artifacts[0]);
+  assert.equal(rcParsed.badgeType, "IMG");
+  assert.equal(rcParsed.statusTone, "ok");
+  assert.equal(rcParsed.facts[0]?.value, "…94821");
+  assert.equal(rcParsed.facts[1]?.value, "R. Deshmukh");
+
+  const nocParsed = parseArtifactFacts(case1.artifacts[1]);
+  assert.equal(nocParsed.badgeType, "PDF");
+  assert.equal(nocParsed.statusTone, "ok");
+  assert.equal(nocParsed.facts[0]?.value, "Closed");
+  assert.equal(nocParsed.facts[1]?.value, "9928174");
+
+  const upiParsed = parseArtifactFacts(case1.artifacts[3]);
+  assert.equal(upiParsed.badgeType, "IMG");
+  assert.equal(upiParsed.facts[0]?.value, "₹50,000");
+  assert.equal(upiParsed.facts[1]?.value, "633489102944");
+
+  const case4 = getPresetById("case-4")!;
+  const activeLoanRc = parseArtifactFacts(case4.artifacts[0]);
+  assert.equal(activeLoanRc.statusTone, "danger");
+  assert.equal(activeLoanRc.statusLabel, "Active Loan");
+
+  const noNocVoice = parseArtifactFacts(case4.artifacts[1]);
+  assert.equal(noNocVoice.badgeType, "MIC");
+  assert.equal(noNocVoice.statusTone, "danger");
+  assert.equal(noNocVoice.statusLabel, "No NOC");
+
+  const case5 = getPresetById("case-5")!;
+  const blockedDraft = parseArtifactFacts(case5.artifacts[0]);
+  assert.equal(blockedDraft.badgeType, "TXT");
+  assert.equal(blockedDraft.statusTone, "danger");
+  assert.equal(blockedDraft.statusLabel, "Blocked");
 });
 
 

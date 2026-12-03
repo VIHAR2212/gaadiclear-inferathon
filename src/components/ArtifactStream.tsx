@@ -3,20 +3,26 @@
 import React, { useRef } from "react";
 import { IncomingArtifact } from "@/types/deal";
 import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
   FileCheck2,
   FileText,
   Image as ImageIcon,
   MessageSquare,
   Mic,
   Send,
+  ShieldAlert,
   Upload,
 } from "lucide-react";
 import {
-  getPlainLanguageLabel,
+  ArtifactBadgeType,
   getPlainSenderLabel,
+  getShortLanguageCode,
+  parseArtifactFacts,
 } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
-import { AstryxButton, AstryxSurface } from "@/design-system/astryx/primitives";
+import { AstryxButton } from "@/design-system/astryx/primitives";
 
 interface ArtifactStreamProps {
   artifacts: IncomingArtifact[];
@@ -34,27 +40,47 @@ interface ArtifactStreamProps {
   className?: string;
 }
 
-function FormatIcon({ format }: { format: IncomingArtifact["format"] }) {
-  switch (format) {
-    case "voice_note":
-      return <Mic className="w-4 h-4 text-[var(--ax-text-muted)] shrink-0" aria-hidden="true" />;
-    case "photo_ocr":
-    case "upi_screenshot":
-      return (
-        <ImageIcon className="w-4 h-4 text-[var(--ax-text-muted)] shrink-0" aria-hidden="true" />
-      );
-    case "pdf_doc":
-      return (
-        <FileText className="w-4 h-4 text-[var(--ax-text-muted)] shrink-0" aria-hidden="true" />
-      );
-    default:
-      return (
-        <MessageSquare
-          className="w-4 h-4 text-[var(--ax-text-muted)] shrink-0"
-          aria-hidden="true"
-        />
-      );
-  }
+function TypeBadge({ type }: { type: ArtifactBadgeType }) {
+  const config: Record<
+    ArtifactBadgeType,
+    {
+      bg: string;
+      ink: string;
+      Icon: React.ComponentType<{ className?: string; strokeWidth?: string | number }>;
+    }
+  > = {
+    IMG: {
+      bg: "bg-[var(--doc-img-bg)]",
+      ink: "text-[var(--doc-img-ink)]",
+      Icon: ImageIcon,
+    },
+    PDF: {
+      bg: "bg-[var(--doc-pdf-bg)]",
+      ink: "text-[var(--doc-pdf-ink)]",
+      Icon: FileText,
+    },
+    MIC: {
+      bg: "bg-[var(--doc-mic-bg)]",
+      ink: "text-[var(--doc-mic-ink)]",
+      Icon: Mic,
+    },
+    TXT: {
+      bg: "bg-[var(--doc-txt-bg)]",
+      ink: "text-[var(--doc-txt-ink)]",
+      Icon: MessageSquare,
+    },
+  };
+
+  const { bg, ink, Icon } = config[type];
+
+  return (
+    <span
+      aria-label={type}
+      className={`w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 ${bg} ${ink}`}
+    >
+      <Icon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+    </span>
+  );
 }
 
 export const ArtifactStream = React.memo(function ArtifactStream({
@@ -64,8 +90,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
   uploading,
   language,
   showSampleNocButton = false,
-  embedded = false,
-  showGuardrailForm = true,
+  showGuardrailForm = false,
   onDraftChange,
   onSubmitDraft,
   onUploadFile,
@@ -91,135 +116,161 @@ export const ArtifactStream = React.memo(function ArtifactStream({
     }
   };
 
-  const content = (
-    <>
-      <div>
-        <div className="flex items-baseline justify-between gap-3 pb-3 border-b border-[var(--ax-border)]">
-          <h2 id="sent-heading" className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)]">
-            {dict.whatWasSent}
-          </h2>
-          <span className="text-xs text-[var(--ax-text-muted)] tabular-nums shrink-0">
-            {artifacts.length} {artifacts.length === 1 ? dict.itemSingular : dict.itemPlural}
-          </span>
-        </div>
-
-        <div className="divide-y divide-[var(--ax-border)] mt-2">
-          {artifacts.map((art) => (
-            <article key={art.id} className="py-4 first:pt-3 last:pb-1">
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <FormatIcon format={art.format} />
-                  <h3 className="text-sm font-semibold text-[var(--ax-text-primary)] leading-snug">
-                    {art.label}
-                  </h3>
-                </div>
-                <div className="flex items-center gap-1.5 text-xs text-[var(--ax-text-muted)] shrink-0">
-                  <span>{getPlainSenderLabel(art.sender)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{getPlainLanguageLabel(art.language)}</span>
-                </div>
-              </div>
-              <p className="text-sm text-[var(--ax-text-secondary)] mt-1.5 leading-relaxed">
-                {art.rawContent}
-              </p>
-            </article>
-          ))}
-        </div>
-      </div>
-
-      <div className="space-y-4 pt-5 border-t border-[var(--ax-border)]">
-        {/* Upload own photo, PDF, or voice note */}
-        <div
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={handleDrop}
-          className="rounded-xl bg-[var(--ax-surface-subtle)] border border-dashed border-[var(--ax-border-strong)] p-4 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold text-[var(--ax-text-primary)]">
-              {dict.uploadTitle}
-            </h3>
-            <div className="flex items-center gap-2">
-              {showSampleNocButton && onTrySampleNoc && (
-                <AstryxButton
-                  variant="secondary"
-                  disabled={uploading}
-                  onClick={onTrySampleNoc}
-                  className="min-h-[36px] px-3 py-1.5 text-xs"
-                >
-                  <FileCheck2 className="w-3.5 h-3.5 text-[var(--ax-positive)]" aria-hidden="true" />
-                  {dict.trySampleNoc}
-                </AstryxButton>
-              )}
-              <AstryxButton
-                variant="primary"
-                disabled={uploading}
-                onClick={() => fileInputRef.current?.click()}
-                className="min-h-[36px] px-3.5 text-xs"
-              >
-                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                {uploading ? dict.readingFile : dict.chooseFile}
-              </AstryxButton>
-            </div>
-          </div>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            aria-label={dict.uploadTitle}
-            accept="image/*,.pdf,audio/*,.txt"
-            onChange={handleFileChange}
-            className="hidden"
-          />
-        </div>
-
-        {/* Test live outgoing message guardrail (optional when embedded in Step 2) */}
-        {showGuardrailForm && (
-          <form onSubmit={onSubmitDraft} className="space-y-2">
-            <label
-              htmlFor="custom-buyer-message"
-              className="block text-sm font-semibold text-[var(--ax-text-primary)]"
-            >
-              {dict.safetyCheckTitle}
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="custom-buyer-message"
-                type="text"
-                value={customDraft}
-                onChange={(e) => onDraftChange(e.target.value)}
-                placeholder={dict.safetyInputPlaceholder}
-                className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] rounded-xl px-3.5 py-2 text-sm text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
-              />
-              <AstryxButton
-                type="submit"
-                variant="primary"
-                disabled={loading || !customDraft.trim()}
-              >
-                <Send className="w-4 h-4" aria-hidden="true" />
-                {dict.checkBtn}
-              </AstryxButton>
-            </div>
-          </form>
-        )}
-      </div>
-    </>
-  );
-
-  if (embedded) {
-    return (
-      <section aria-labelledby="sent-heading" className={`flex flex-col gap-5 ${className}`}>
-        {content}
-      </section>
-    );
-  }
-
   return (
-    <AstryxSurface
-      as="section"
-      aria-labelledby="sent-heading"
-      className={`lg:col-span-5 lg:sticky lg:top-6 p-4 sm:p-6 flex flex-col justify-between gap-5 sm:gap-6 ${className}`}
-    >
-      {content}
-    </AstryxSurface>
+    <div className={`space-y-2.5 ${className}`}>
+      {/* Individual Evidence Cards directly on the warm stone canvas (10px gaps, zero outer wrapper) */}
+      <div className="space-y-2.5" aria-label={dict.whatWasSent}>
+        {artifacts.map((art) => {
+          const parsed = parseArtifactFacts(art);
+          const statusPillClass =
+            parsed.statusTone === "ok"
+              ? "bg-[var(--ok-bg)] text-[var(--ok-ink)]"
+              : parsed.statusTone === "warn"
+              ? "bg-[var(--warn-bg)] text-[var(--warn-ink)]"
+              : "bg-[var(--danger-bg)] text-[var(--danger-ink)]";
+
+          return (
+            <article
+              key={art.id}
+              className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-3.5 space-y-2.5"
+            >
+              {/* Part 1: Top Row — 28px Type Badge + Title / Fixed Line-2 Metadata (Left) + Status Pill (Right) */}
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <TypeBadge type={parsed.badgeType} />
+                  <div className="min-w-0">
+                    <h3 className="text-[14px] font-semibold text-[var(--ink-primary)] leading-snug">
+                      {art.label}
+                    </h3>
+                    <div className="text-[11.5px] text-[var(--ink-muted)] leading-tight mt-0.5">
+                      {getPlainSenderLabel(art.sender)} · {getShortLanguageCode(art.language)}
+                    </div>
+                  </div>
+                </div>
+
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-medium whitespace-nowrap shrink-0 ${statusPillClass}`}
+                >
+                  {parsed.statusTone === "ok" && (
+                    <Check className="w-3 h-3 shrink-0" strokeWidth={2.25} aria-hidden="true" />
+                  )}
+                  {parsed.statusTone === "warn" && (
+                    <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  )}
+                  {parsed.statusTone === "danger" && (
+                    <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{parsed.statusLabel}</span>
+                </span>
+              </div>
+
+              {/* Part 2: Compact 2-Column Extracted Data Strip */}
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-[var(--bg-strip)] px-2.5 py-2 border border-[var(--border)]/60">
+                {parsed.facts.map((fact) => (
+                  <div key={`${art.id}-${fact.label}`} className="min-w-0">
+                    <dt className="text-[10.5px] font-medium uppercase tracking-[0.04em] text-[var(--ink-muted)] leading-tight">
+                      {fact.label}
+                    </dt>
+                    <dd className="font-mono text-[12.5px] font-semibold text-[var(--ink-primary)] tabular-nums truncate mt-0.5">
+                      {fact.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+
+              {/* Part 3: Collapsible Raw OCR / Transcript Toggle (collapsed by default) */}
+              <details className="group">
+                <summary className="list-none cursor-pointer inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-muted)] gc-hover-ink select-none [&::-webkit-details-marker]:hidden">
+                  <span>View raw OCR</span>
+                  <ChevronDown
+                    className="w-3.5 h-3.5 transition-transform duration-150 group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <p className="mt-2 pt-2 border-t border-[var(--border)] font-mono text-[11.5px] text-[var(--ink-secondary)] leading-relaxed break-words">
+                  {art.rawContent}
+                </p>
+              </details>
+            </article>
+          );
+        })}
+      </div>
+
+      {/* Flat Upload Card directly on canvas */}
+      <div
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={handleDrop}
+        className="rounded-xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-strong)] p-3.5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <span className="text-[13px] font-semibold text-[var(--ink-primary)]">
+            {dict.uploadTitle}
+          </span>
+          <div className="flex items-center gap-2">
+            {showSampleNocButton && onTrySampleNoc && (
+              <AstryxButton
+                variant="secondary"
+                disabled={uploading}
+                onClick={onTrySampleNoc}
+                className="min-h-[38px] px-3 py-1.5 text-xs"
+              >
+                <FileCheck2 className="w-3.5 h-3.5 text-[var(--ok-ink)]" aria-hidden="true" />
+                {dict.trySampleNoc}
+              </AstryxButton>
+            )}
+            <AstryxButton
+              variant="primary"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[38px] px-3.5 py-1.5 text-xs"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              {uploading ? dict.readingFile : dict.chooseFile}
+            </AstryxButton>
+          </div>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          aria-label={dict.uploadTitle}
+          accept="image/*,.pdf,audio/*,.txt"
+          onChange={handleFileChange}
+          className="hidden"
+        />
+      </div>
+
+      {showGuardrailForm && (
+        <form
+          onSubmit={onSubmitDraft}
+          className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-4 space-y-2"
+        >
+          <label
+            htmlFor="custom-buyer-message"
+            className="block text-[13px] font-semibold text-[var(--ink-primary)]"
+          >
+            {dict.safetyCheckTitle}
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="custom-buyer-message"
+              type="text"
+              value={customDraft}
+              onChange={(e) => onDraftChange(e.target.value)}
+              placeholder={dict.safetyInputPlaceholder}
+              className="flex-1 min-w-0 min-h-[44px] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[10px] px-3.5 py-2 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
+            />
+            <AstryxButton
+              type="submit"
+              variant="primary"
+              disabled={loading || !customDraft.trim()}
+            >
+              <Send className="w-4 h-4" aria-hidden="true" />
+              {dict.checkBtn}
+            </AstryxButton>
+          </div>
+        </form>
+      )}
+    </div>
   );
 });

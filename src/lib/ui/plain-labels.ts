@@ -1,5 +1,12 @@
-import { DealAnalysisResult, DealStatus, InputFormat, SieTraceStep } from "@/types/deal";
+import {
+  DealAnalysisResult,
+  DealStatus,
+  IncomingArtifact,
+  InputFormat,
+  SieTraceStep,
+} from "@/types/deal";
 import { MIN_MATCH_CONFIDENCE } from "@/lib/rules/rto-engine";
+import { lookupRtoRegistration } from "@/lib/rto/lookup";
 
 export interface PlainScenarioMeta {
   caseNumber: string;
@@ -9,33 +16,83 @@ export interface PlainScenarioMeta {
 const SCENARIO_LABELS: Record<string, PlainScenarioMeta> = {
   "case-1": {
     caseNumber: "Case 1",
-    plainTitle: "All Papers Clear (Ready to Pay)",
+    plainTitle: "Clear",
   },
   "case-2": {
     caseNumber: "Case 2",
-    plainTitle: "Marathi Voice + Handwritten Slip",
+    plainTitle: "Marathi Slip",
   },
   "case-3": {
     caseNumber: "Case 3",
-    plainTitle: "Unknown UPI + Blurry Note (Asks First)",
+    plainTitle: "UPI Split",
   },
   "case-4": {
     caseNumber: "Case 4",
-    plainTitle: "Active Bank Loan (Payout Locked)",
+    plainTitle: "Loan Active",
   },
   "case-5": {
     caseNumber: "Case 5",
-    plainTitle: "Rude Message Blocked & Rewritten",
+    plainTitle: "Rude Draft",
   },
 };
 
-export function getPlainScenarioMeta(caseId: string, fallbackTitle: string, index: number): PlainScenarioMeta {
+export function getPlainScenarioMeta(
+  caseId: string,
+  fallbackTitle: string,
+  index: number
+): PlainScenarioMeta {
   return (
     SCENARIO_LABELS[caseId] || {
       caseNumber: `Case ${index + 1}`,
       plainTitle: fallbackTitle,
     }
   );
+}
+
+/**
+ * Formats Indian registration numbers in standard spaced HSRP form:
+ * e.g., "mh12ab4589" -> "MH 12 AB 4589", "MH03B2651" -> "MH 03 B 2651", "23BH4590AB" -> "23 BH 4590 AB".
+ */
+export function formatIndianPlate(raw: string): string {
+  const cleaned = raw.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const bhMatch = cleaned.match(/^(\d{2})(BH)(\d{4})([A-Z]{1,2})$/);
+  if (bhMatch) {
+    return `${bhMatch[1]} ${bhMatch[2]} ${bhMatch[3]} ${bhMatch[4]}`;
+  }
+  const stdMatch = cleaned.match(/^([A-Z]{2})(\d{1,2})([A-Z]{1,3})(\d{1,4})$/);
+  if (stdMatch) {
+    return `${stdMatch[1]} ${stdMatch[2]} ${stdMatch[3]} ${stdMatch[4]}`;
+  }
+  return cleaned;
+}
+
+/**
+ * Formats redacted PII array into a compact single-line footer without the word "Hidden:".
+ * Example: ["Aadhaar: XXXX-XXXX-4910", "Phone: +91-98XXXXXX12", "Address: Kothrud, Pune"]
+ *       -> "Kothrud, Pune · +91-98XXXXXX12 · Aadhaar …4910"
+ */
+export function formatRedactedPiiFooter(fields: readonly string[]): string {
+  if (!fields || fields.length === 0) return "";
+  const addresses: string[] = [];
+  const phones: string[] = [];
+  const ids: string[] = [];
+
+  for (const raw of fields) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (/^address\s*:/i.test(trimmed)) {
+      addresses.push(trimmed.replace(/^address\s*:\s*/i, "").trim());
+    } else if (/^phone\s*:/i.test(trimmed)) {
+      phones.push(trimmed.replace(/^phone\s*:\s*/i, "").trim());
+    } else if (/^aadhaar\s*:/i.test(trimmed)) {
+      const last4 = trimmed.match(/(\d{4})$/)?.[1];
+      ids.push(last4 ? `Aadhaar …${last4}` : trimmed.replace(/\.\.\./g, "…"));
+    } else {
+      ids.push(trimmed.replace(/\.\.\./g, "…"));
+    }
+  }
+
+  return [...addresses, ...phones, ...ids].join(" · ");
 }
 
 export function getPlainLanguageLabel(lang: string): string {
@@ -50,6 +107,21 @@ export function getPlainLanguageLabel(lang: string): string {
       return "English";
     default:
       return lang;
+  }
+}
+
+export function getShortLanguageCode(lang: string): string {
+  switch (lang) {
+    case "mr-IN":
+      return "MR";
+    case "hi-IN":
+      return "HI";
+    case "hinglish":
+      return "HI-EN";
+    case "en-IN":
+      return "EN";
+    default:
+      return lang.slice(0, 5).toUpperCase();
   }
 }
 
@@ -81,19 +153,355 @@ export function getPlainSenderLabel(sender: "buyer" | "seller" | "third_party"):
   }
 }
 
+export type ArtifactBadgeType = "IMG" | "PDF" | "MIC" | "TXT";
+
+export interface ParsedArtifactFact {
+  label: string;
+  value: string;
+}
+
+export interface ParsedArtifactSummary {
+  badgeType: ArtifactBadgeType;
+  statusTone: "ok" | "warn" | "danger";
+  statusLabel: string;
+  facts: ParsedArtifactFact[];
+}
+
+function abbreviatePersonName(raw: string): string {
+  const cleaned = raw.replace(/\s*\([^)]*\)/g, "").trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2 && cleaned.length >= 14) {
+    return `${parts[0][0]}. ${parts.slice(1).join(" ")}`;
+  }
+  return cleaned;
+}
+
+function compactBankLabel(raw: string): string {
+  const cleaned = raw.replace(/\(\s*ACTIVE\s*\)/gi, "").trim();
+  const match = cleaned.match(/^([A-Za-z]+)(?:\s+BANK)?(?:\s+LTD\.?)?/i);
+  if (match) {
+    const bank = match[1].toUpperCase();
+    return /LTD/i.test(cleaned) ? `${bank} Ltd` : bank;
+  }
+  return cleaned.slice(0, 18);
+}
+
+/**
+ * Deterministically extracts structured 2–4 key-value facts, type badge, and verification status
+ * from raw OCR / PDF / UPI / voice-note / WhatsApp text so Sent Papers cards stay scannable.
+ */
+export function parseArtifactFacts(artifact: IncomingArtifact): ParsedArtifactSummary {
+  const raw = artifact.rawContent || "";
+  const badgeType: ArtifactBadgeType =
+    artifact.format === "pdf_doc"
+      ? "PDF"
+      : artifact.format === "voice_note"
+      ? "MIC"
+      : artifact.format === "whatsapp_text"
+      ? "TXT"
+      : "IMG";
+
+  // 1. Blocked / abusive WhatsApp draft
+  if (
+    artifact.format === "whatsapp_text" &&
+    /\b(fraud|dhokhebaaz|police|fir|cheater|jail|dhamki)\b/i.test(raw)
+  ) {
+    return {
+      badgeType,
+      statusTone: "danger",
+      statusLabel: "Blocked",
+      facts: [
+        { label: "Risk", value: "Threat / Abuse" },
+        { label: "Action", value: "Rewritten Safely" },
+      ],
+    };
+  }
+
+  // 2. RC Smart Card Photo / RC OCR
+  if (/REG\s*NO\s*:/i.test(raw) && /CHASSIS\s*:/i.test(raw)) {
+    const regMatch = raw.match(/REG\s*NO\s*:\s*([A-Z0-9-]+)/i);
+    const chassisMatch = raw.match(/CHASSIS\s*:\s*([A-Z0-9]+)/i);
+    const ownerMatch = raw.match(/OWNER\s*:\s*([^|]+)/i);
+    const hypMatch = raw.match(/HYPOTHECATION\s*:\s*([^|]+)/i);
+
+    const activeLoan = Boolean(hypMatch && /\bACTIVE\b/i.test(hypMatch[1]));
+    const facts: ParsedArtifactFact[] = [];
+    if (chassisMatch) {
+      facts.push({ label: "Chassis", value: `…${chassisMatch[1].slice(-5)}` });
+    }
+    if (ownerMatch) {
+      facts.push({ label: "Owner", value: abbreviatePersonName(ownerMatch[1]) });
+    }
+    if (hypMatch) {
+      facts.push({
+        label: "Bank",
+        value: activeLoan
+          ? `${compactBankLabel(hypMatch[1])} (Active)`
+          : compactBankLabel(hypMatch[1]),
+      });
+    }
+    if (regMatch) {
+      facts.push({ label: "Reg No", value: formatIndianPlate(regMatch[1]) });
+    }
+
+    return {
+      badgeType,
+      statusTone: activeLoan ? "danger" : "ok",
+      statusLabel: activeLoan ? "Active Loan" : "Matched",
+      facts: facts.slice(0, 4),
+    };
+  }
+
+  // 3. Bank Form 35 NOC PDF
+  if (/FORM\s*35/i.test(raw) || /TERMINATION\s+OF\s+.*HYPOTHECATION/i.test(raw)) {
+    const isNegated = /\b(NOT\s+CLOSED|NOT\s+SETTLED|PENDING|REJECTED|DENIED)\b/i.test(raw);
+    const isClosed = !isNegated && /\b(CLOSED|SETTLED|TERMINATED|NO\s+DUES)\b/i.test(raw);
+    const loanAcMatch = raw.match(/Loan\s*A\/C\s*([A-Z0-9-]+)/i);
+    const chassisMatch = raw.match(/Chassis(?:\s+ending)?\s*[:#]?\s*([A-Z0-9]{5,17})/i);
+    const regMatch = raw.match(/\b([A-Z]{2}\d{1,2}[A-Z]{1,3}\d{3,4})\b/i);
+    const bankMatch = raw.match(/\b(HDFC|ICICI|SBI|AXIS|KOTAK|BAJAJ)\s+BANK(?:\s+LTD)?/i);
+
+    const facts: ParsedArtifactFact[] = [
+      { label: "Status", value: isClosed ? "Closed" : "Unverified" },
+    ];
+    if (loanAcMatch) {
+      facts.push({ label: "Loan A/C", value: loanAcMatch[1] });
+    } else if (bankMatch) {
+      facts.push({ label: "Bank", value: `${bankMatch[1].toUpperCase()} Ltd` });
+    }
+    if (chassisMatch) {
+      facts.push({ label: "Chassis", value: `…${chassisMatch[1].slice(-5)}` });
+    }
+    if (regMatch) {
+      facts.push({ label: "Reg No", value: formatIndianPlate(regMatch[1]) });
+    }
+
+    return {
+      badgeType,
+      statusTone: isClosed ? "ok" : "warn",
+      statusLabel: isClosed ? "Matched" : "Check",
+      facts: facts.slice(0, 4),
+    };
+  }
+
+  // 4. Parivahan e-Challan Report
+  if (/challan/i.test(raw) && artifact.format === "pdf_doc") {
+    const zeroPending = /Pending\s+Challans\s*=\s*0/i.test(raw) || /Amount\s+Due\s*=\s*(?:INR|₹)?\s*0\b/i.test(raw);
+    const regMatch = raw.match(/\b([A-Z]{2}\d{1,2}[A-Z]{1,3}\d{3,4})\b/i);
+
+    if (zeroPending) {
+      const facts: ParsedArtifactFact[] = [
+        { label: "Challans", value: "0 Pending" },
+        { label: "Amount Due", value: "₹0" },
+      ];
+      if (regMatch) {
+        facts.push({ label: "Reg No", value: formatIndianPlate(regMatch[1]) });
+      }
+      return {
+        badgeType,
+        statusTone: "ok",
+        statusLabel: "Matched",
+        facts,
+      };
+    }
+
+    const challanNoMatch = raw.match(/#([A-Z0-9]+)/i);
+    const amtMatch = raw.match(/₹\s*([\d,]+)/);
+    const offenceMatch = raw.match(/\(([^-)]+)/);
+    const facts: ParsedArtifactFact[] = [];
+    if (challanNoMatch) facts.push({ label: "Challan", value: `#${challanNoMatch[1]}` });
+    if (amtMatch) facts.push({ label: "Amount", value: `₹${amtMatch[1]}` });
+    if (offenceMatch) facts.push({ label: "Offence", value: offenceMatch[1].trim() });
+    if (regMatch) facts.push({ label: "Reg No", value: formatIndianPlate(regMatch[1]) });
+
+    return {
+      badgeType,
+      statusTone: "warn",
+      statusLabel: "Unpaid Fine",
+      facts: facts.slice(0, 4),
+    };
+  }
+
+  // 5. UPI Token Receipt Screenshot
+  if (artifact.format === "upi_screenshot") {
+    const amtMatch = raw.match(/₹\s*([\d,]+)/);
+    const utrMatch = raw.match(/UTR\s*:\s*([A-Z0-9]+)/i);
+    const senderMatch = raw.match(/Sender\s*:\s*([^|]+)/i);
+    const toMatch = raw.match(/to\s+([^|]+)/i);
+    const noteMatch = raw.match(/Note\s*:\s*['"]?([^|'"]+)['"]?/i);
+
+    const facts: ParsedArtifactFact[] = [];
+    if (amtMatch) facts.push({ label: "Amount", value: `₹${amtMatch[1]}` });
+    if (utrMatch) facts.push({ label: "UTR", value: utrMatch[1] });
+    if (senderMatch) facts.push({ label: "Sender", value: abbreviatePersonName(senderMatch[1]) });
+    if (toMatch) {
+      const target = toMatch[1].trim().replace(/^GaadiClear\s+Escrow$/i, "GC Escrow");
+      facts.push({ label: "Paid To", value: target });
+    } else if (noteMatch) {
+      facts.push({ label: "Note", value: noteMatch[1].trim() });
+    }
+
+    const unmatched = artifact.sender === "third_party";
+    return {
+      badgeType,
+      statusTone: unmatched ? "warn" : "ok",
+      statusLabel: unmatched ? "Unmatched" : "Matched",
+      facts: facts.slice(0, 4),
+    };
+  }
+
+  // 6. Blurry / smudged slip
+  if (/smudged|blurry/i.test(raw) || /blurry/i.test(artifact.label)) {
+    const nums = raw.match(/(\d{3,5})\s*\/\s*(\d{3,5})/);
+    const facts: ParsedArtifactFact[] = [
+      {
+        label: "Challan",
+        value: nums ? `₹${nums[1]} / ₹${nums[2]}?` : "Unreadable",
+      },
+      {
+        label: "Split",
+        value: /fifty-fifty|50/i.test(raw) ? "50-50 Unclear" : "Confirm Needed",
+      },
+    ];
+    return {
+      badgeType,
+      statusTone: "warn",
+      statusLabel: "Blurry",
+      facts,
+    };
+  }
+
+  // 7. Handwritten Bech-Nama slip
+  if (/bech-?nama/i.test(raw)) {
+    const totalMatch = raw.match(/Total\s*([\d.]+)\s*L/i);
+    const tokenMatch = raw.match(/Token\s*([\d,]+)/i);
+    const challanMatch = raw.match(/Challan\s*([\d,]+)/i);
+    const carMatch = raw.match(/Bech-?nama\s*:\s*([^|]+)/i);
+
+    const facts: ParsedArtifactFact[] = [];
+    if (totalMatch) {
+      const lakhVal = Math.round(parseFloat(totalMatch[1]) * 100000);
+      facts.push({ label: "Deal Total", value: formatInr(lakhVal) });
+    }
+    if (tokenMatch) facts.push({ label: "Token", value: `₹${tokenMatch[1]}` });
+    if (challanMatch) {
+      facts.push({
+        label: "Challan",
+        value: /seller/i.test(raw) ? `₹${challanMatch[1]} Seller` : `₹${challanMatch[1]}`,
+      });
+    }
+    if (carMatch) facts.push({ label: "Vehicle", value: carMatch[1].trim() });
+
+    return {
+      badgeType,
+      statusTone: "ok",
+      statusLabel: "Matched",
+      facts: facts.slice(0, 4),
+    };
+  }
+
+  // 8. Voice notes (Marathi / Hindi)
+  if (artifact.format === "voice_note") {
+    if (/noc/i.test(raw) && /(agle hafte|next week|baad mein|send later)/i.test(raw)) {
+      return {
+        badgeType,
+        statusTone: "danger",
+        statusLabel: "No NOC",
+        facts: [
+          { label: "Claim", value: "Loan Closed" },
+          { label: "Form 35 NOC", value: "Missing" },
+        ],
+      };
+    }
+
+    const facts: ParsedArtifactFact[] = [];
+    const lakhMatch = raw.match(/(\d+)\s*lakh\s*(\d+)/i);
+    if (lakhMatch) {
+      const total = parseInt(lakhMatch[1], 10) * 100000 + parseInt(lakhMatch[2], 10) * 1000;
+      facts.push({ label: "Deal Total", value: formatInr(total) });
+    }
+    const challanMatch = raw.match(/(\d{3,5})\s*challan/i);
+    if (challanMatch) {
+      facts.push({ label: "Challan", value: `₹${Number(challanMatch[1]).toLocaleString("en-IN")} Seller` });
+    }
+    const rtoMatch = raw.match(/\b([A-Z]{2}-\d{2})\b/i);
+    if (rtoMatch) {
+      facts.push({ label: "RTO", value: rtoMatch[1].toUpperCase() });
+    }
+    if (/city/i.test(raw)) {
+      facts.push({ label: "Vehicle", value: "2021 Silver City" });
+    }
+    if (facts.length === 0) {
+      facts.push({ label: "Transcript", value: "Parsed" });
+      facts.push({ label: "Language", value: getPlainLanguageLabel(artifact.language) });
+    }
+
+    return {
+      badgeType,
+      statusTone: "ok",
+      statusLabel: "Matched",
+      facts: facts.slice(0, 4),
+    };
+  }
+
+  // 9. WhatsApp confirmation with ₹ amounts
+  const rupeeMatches = Array.from(raw.matchAll(/₹\s*([\d,]+)/g)).map((m) => `₹${m[1]}`);
+  if (rupeeMatches.length >= 1) {
+    const facts: ParsedArtifactFact[] = [];
+    if (rupeeMatches[0]) facts.push({ label: "Deal Price", value: rupeeMatches[0] });
+    if (rupeeMatches[1]) facts.push({ label: "Balance", value: rupeeMatches[1] });
+    facts.push({ label: "Intent", value: /final|release|clear/i.test(raw) ? "Confirmed" : "Noted" });
+    return {
+      badgeType,
+      statusTone: "ok",
+      statusLabel: "Matched",
+      facts: facts.slice(0, 4),
+    };
+  }
+
+  // 10. Generic structured pipe-separated fallback for any uploaded document
+  const pipeParts = raw
+    .split("|")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const genericFacts: ParsedArtifactFact[] = [];
+  for (const part of pipeParts) {
+    const kv = part.match(/^([A-Za-z0-9 /#-]{2,18})\s*:\s*(.+)$/);
+    if (kv) {
+      genericFacts.push({
+        label: kv[1].trim(),
+        value: kv[2].trim().slice(0, 26),
+      });
+    }
+    if (genericFacts.length >= 4) break;
+  }
+
+  if (genericFacts.length === 0) {
+    genericFacts.push({ label: "Type", value: getPlainFormatLabel(artifact.format) });
+    genericFacts.push({ label: "Status", value: "Extracted" });
+  }
+
+  return {
+    badgeType,
+    statusTone: "ok",
+    statusLabel: "Matched",
+    facts: genericFacts,
+  };
+}
+
 export function getPlainStatusMeta(status: DealStatus): {
   label: string;
   tone: "emerald" | "amber" | "rose";
 } {
   switch (status) {
     case "READY_FOR_APPROVAL":
-      return { label: "Ready to Pay", tone: "emerald" };
+      return { label: "Safe", tone: "emerald" };
     case "NEEDS_CLARIFICATION":
-      return { label: "Needs Your Confirmation", tone: "amber" };
+      return { label: "Check First", tone: "amber" };
     case "HOLD_RULE_VIOLATION":
-      return { label: "Payout Locked", tone: "rose" };
+      return { label: "Locked", tone: "rose" };
     case "GUARDRAIL_BLOCKED_REWRITTEN":
-      return { label: "Rude Draft Rewritten", tone: "amber" };
+      return { label: "Reply Fixed", tone: "amber" };
   }
 }
 
@@ -105,9 +513,17 @@ export interface MandatoryCheckItem {
   explanation: string;
 }
 
+function shortenBankName(name: string | null | undefined, fallback: string): string {
+  if (!name) return fallback;
+  return name
+    .replace(/\b(Bank\s+Ltd\.?|Ltd\.?|Limited|Finance\s+Ltd\.?)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim() || name;
+}
+
 /**
- * Builds the 3 mandatory plain-language checks displayed before releasing money,
- * localized in English, Hindi, or Marathi and derived directly from the server-verified DealAnalysisResult.
+ * Builds the 3 concise verification rows displayed before releasing money,
+ * localized in English, Hindi, or Marathi without duplicating plate, chassis, or token figures.
  */
 export function buildThreeMandatoryChecks(
   analysis: DealAnalysisResult,
@@ -116,7 +532,10 @@ export function buildThreeMandatoryChecks(
   const { vehicle_match, extracted_records, rule_evaluations } = analysis;
   const { hypothecation, pending_echallans } = extracted_records;
 
-  // 1. Car & Chassis Match
+  const rtoLookup = lookupRtoRegistration(vehicle_match.registration_number);
+  const rtoOffice = rtoLookup.ok && rtoLookup.record ? rtoLookup.record.rtoOffice : "RTO";
+
+  // 1. Chassis & RC
   const chassisRule = rule_evaluations.find((r) => r.rule_id === "CHASSIS_CROSS_MATCH");
   const senderRule = rule_evaluations.find((r) => r.rule_id === "SENDER_IDENTITY_VERIFIED");
   const confidencePct = Math.round(vehicle_match.match_confidence * 100);
@@ -139,50 +558,49 @@ export function buildThreeMandatoryChecks(
 
   const titles = {
     en: {
-      car: "1. Car & Chassis Match",
-      loan: "2. Bank Loan NOC",
-      fines: "3. Fines & UPI",
+      car: "Chassis & RC",
+      loan: "Loan NOC",
+      fines: "Fines & UPI",
     },
     hi: {
-      car: "1. गाड़ी और चेसिस मिलान",
-      loan: "2. बैंक लोन NOC",
-      fines: "3. चालान और UPI",
+      car: "चेसिस व RC",
+      loan: "लोन NOC",
+      fines: "चालान व UPI",
     },
     mr: {
-      car: "1. गाडी व चेसिस जुळणी",
-      loan: "2. बँक कर्ज NOC",
-      fines: "3. चलन व UPI",
+      car: "चेसिस व RC",
+      loan: "कर्ज NOC",
+      fines: "चलन व UPI",
     },
   }[language];
 
-  const reg = vehicle_match.registration_number;
-  const chassis5 = vehicle_match.chassis_last_5;
-  const bankName =
-    hypothecation.financier ||
-    (language === "hi" ? "बैंक" : language === "mr" ? "बँक" : "bank");
+  const shortBank = shortenBankName(
+    hypothecation.financier,
+    language === "hi" ? "बैंक" : language === "mr" ? "बँक" : "Bank"
+  );
 
   let carExplanation: string;
   if (carCheckPassed) {
     carExplanation =
       language === "hi"
-        ? `${reg} (चेसिस ...${chassis5}) का मिलान सही है (${confidencePct}%)।`
+        ? `${confidencePct}% मिलान · ${rtoOffice}`
         : language === "mr"
-        ? `${reg} (चेसिस ...${chassis5}) जुळणी बरोबर आहे (${confidencePct}%).`
-        : `${reg} (chassis ...${chassis5}) matched (${confidencePct}%).`;
+        ? `${confidencePct}% जुळणी · ${rtoOffice}`
+        : `${confidencePct}% match · ${rtoOffice}`;
   } else if (chassisMismatch) {
     carExplanation =
       language === "hi"
-        ? `अपलोड किए गए कागज़ का गाड़ी नंबर या चेसिस ${reg} (...${chassis5}) से मेल नहीं खाता। पेमेंट लॉक है।`
+        ? "दस्तावेज़ और RC का चेसिस अलग · पेमेंट लॉक"
         : language === "mr"
-        ? `अपलोड केलेल्या कागदातील गाडी क्रमांक किंवा चेसिस ${reg} (...${chassis5}) शी जुळत नाही. पेमेंट लॉक आहे.`
-        : `Uploaded document vehicle number or chassis conflicts with ${reg} (...${chassis5}). Payout locked.`;
+        ? "कागद व RC चेसिस वेगळे · पेमेंट लॉक"
+        : "Document conflicts with RC · Payout locked";
   } else {
     carExplanation =
       language === "hi"
-        ? `${reg} का मिलान कम (${confidencePct}%) है। पहले विवरण की पुष्टि करें।`
+        ? `${confidencePct}% मिलान · पहले विवरण जांचें`
         : language === "mr"
-        ? `${reg} ची जुळणी कमी (${confidencePct}%) आहे. आधी तपशील निश्चित करा.`
-        : `Low match (${confidencePct}%) for ${reg}. Confirm details first.`;
+        ? `${confidencePct}% जुळणी · आधी तपशील तपासा`
+        : `${confidencePct}% match · Confirm details first`;
   }
 
   const carCheck: MandatoryCheckItem = {
@@ -193,31 +611,31 @@ export function buildThreeMandatoryChecks(
     explanation: carExplanation,
   };
 
-  // 2. Bank Loan & Form 35 NOC Check
+  // 2. Loan NOC
   const loanBlocked = hypothecation.active_on_rc && !hypothecation.form_35_noc_verified;
   const loanState: "passed" | "blocked" = loanBlocked ? "blocked" : "passed";
   let loanExplanation: string;
   if (loanBlocked) {
     loanExplanation =
       language === "hi"
-        ? `RC पर ${bankName} का लोन चालू है। विक्रेता को Form 35 NOC भेजना होगा।`
+        ? `${shortBank} लोन चालू · Form 35 NOC ज़रूरी`
         : language === "mr"
-        ? `RC वर ${bankName} चे कर्ज सुरू आहे. विक्रेत्याने Form 35 NOC पाठवणे गरजेचे आहे.`
-        : `Active ${bankName} loan on RC. Seller must send Form 35 NOC.`;
+        ? `${shortBank} कर्ज सुरू · Form 35 NOC हवे`
+        : `${shortBank} loan active · Form 35 NOC needed`;
   } else if (hypothecation.active_on_rc) {
     loanExplanation =
       language === "hi"
-        ? `${bankName} का लोन बंद है और Form 35 NOC सत्यापित हो गया है।`
+        ? `${shortBank} लोन बंद (Form 35)`
         : language === "mr"
-        ? `${bankName} चे कर्ज बंद असून Form 35 NOC तपासले गेले आहे.`
-        : `${bankName} loan closed with verified Form 35 NOC.`;
+        ? `${shortBank} कर्ज बंद (Form 35)`
+        : `${shortBank} cleared (Form 35)`;
   } else {
     loanExplanation =
       language === "hi"
-        ? "RC पर कोई बैंक लोन नहीं है।"
+        ? "RC पर कोई बैंक लोन नहीं"
         : language === "mr"
-        ? "RC वर कोणतेही बँक कर्ज नाही."
-        : "No active bank loan on RC.";
+        ? "RC वर कोणतेही बँक कर्ज नाही"
+        : "No bank loan on RC";
   }
 
   const loanCheck: MandatoryCheckItem = {
@@ -228,44 +646,46 @@ export function buildThreeMandatoryChecks(
     explanation: loanExplanation,
   };
 
-  // 3. Traffic Fines & Payment Sender Check
+  // 3. Fines & UPI
   const challanRule = rule_evaluations.find((r) => r.rule_id === "CHALLAN_RECONCILED");
   const senderFailed = senderRule ? !senderRule.passed : false;
   const unpaidCount = pending_echallans.filter((c) => c.status === "UNPAID").length;
   const deductions = analysis.escrow_calculation.deductions_inr;
-  const formattedDeduction = `₹${Math.max(0, Math.round(deductions)).toLocaleString("en-IN")}`;
+  const cleanSender = extracted_records.upi_sender_name
+    .replace(/\s*\(Unmatched Third Party\)/i, "")
+    .trim();
 
   let finesState: "passed" | "warning" | "blocked" = "passed";
   let finesExplanation =
     language === "hi"
-      ? "कोई बकाया चालान नहीं। UPI टोकन सत्यापित है।"
+      ? "0 चालान · UPI सत्यापित"
       : language === "mr"
-      ? "कोणतेही थकीत चलन नाही. UPI टोकन तपासले आहे."
-      : "No unpaid fines. UPI token verified.";
+      ? "0 चलन · UPI तपासले"
+      : "0 challans · UPI verified";
 
   if (senderFailed) {
     finesState = "warning";
     finesExplanation =
       language === "hi"
-        ? `UPI भेजने वाला (${extracted_records.upi_sender_name}) अंजान है और चालान का हिस्सा स्पष्ट नहीं है।`
+        ? `अंजान UPI (${cleanSender}) · चालान हिस्सा बाकी`
         : language === "mr"
-        ? `UPI पाठवणारा (${extracted_records.upi_sender_name}) अनोळखी आहे आणि चलनाची वाटणी स्पष्ट नाही.`
-        : `UPI sender (${extracted_records.upi_sender_name}) is unknown and fine split is unclear.`;
+        ? `अनोळखी UPI (${cleanSender}) · चलन वाटणी बाकी`
+        : `Unknown UPI (${cleanSender}) · Split unclear`;
   } else if (challanRule && !challanRule.passed) {
     finesState = "blocked";
     finesExplanation =
       language === "hi"
-        ? "बकाया ट्रैफिक चालान की कटौती पर अभी सहमति नहीं हुई है।"
+        ? `${unpaidCount} चालान कटौती पर सहमति बाकी`
         : language === "mr"
-        ? "थकीत ट्रॅफिक चलन वजा करण्यावर अजून सहमती झालेली नाही."
-        : challanRule.reason;
+        ? `${unpaidCount} चलन वजावटीवर सहमती बाकी`
+        : `${unpaidCount} unpaid challan · Split not agreed`;
   } else if (unpaidCount > 0 && deductions > 0) {
     finesExplanation =
       language === "hi"
-        ? `अंतिम पेमेंट में से ${formattedDeduction} बकाया चालान घटाया गया है।`
+        ? `${unpaidCount} चालान कटा · UPI सत्यापित`
         : language === "mr"
-        ? `अंतिम रकमेतून ${formattedDeduction} थकीत चलन वजा केले आहे.`
-        : `${formattedDeduction} unpaid fine cut from final payment.`;
+        ? `${unpaidCount} चलन वजा · UPI तपासले`
+        : `${unpaidCount} challan${unpaidCount > 1 ? "s" : ""} deducted · UPI verified`;
   }
 
   const finesCheck: MandatoryCheckItem = {
@@ -279,9 +699,6 @@ export function buildThreeMandatoryChecks(
   return [carCheck, loanCheck, finesCheck];
 }
 
-/**
- * Maps internal SIE trace step names/models into simple everyday English labels.
- */
 export function getPlainTraceLabel(trace: SieTraceStep): string {
   const combined = `${trace.step} ${trace.model}`.toLowerCase();
   if (combined.includes("guard") || combined.includes("safety") || combined.includes("rewrite")) {
@@ -306,5 +723,10 @@ export function getPlainTraceLabel(trace: SieTraceStep): string {
 }
 
 export function formatInr(amount: number): string {
-  return `₹${Math.max(0, Math.round(amount)).toLocaleString("en-IN")}`;
+  const safe = Math.max(0, Number.isFinite(amount) ? amount : 0);
+  const hasPaise = Math.abs(safe - Math.round(safe)) >= 0.005;
+  return `₹${safe.toLocaleString("en-IN", {
+    minimumFractionDigits: hasPaise ? 2 : 0,
+    maximumFractionDigits: hasPaise ? 2 : 0,
+  })}`;
 }

@@ -22,7 +22,6 @@ interface WhatsAppReplyBoxProps {
 export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
   analysis,
   language,
-  isStepRoot = false,
   customDraft = "",
   loading = false,
   onDraftChange,
@@ -86,75 +85,101 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
   };
 
   return (
-    <div className={isStepRoot ? "space-y-4" : "pt-4 sm:pt-5 border-t border-[var(--ax-border)]"}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-2.5 sm:mb-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold text-[var(--ax-text-primary)]">
-            {dict.whatsappReplyTitle}
-          </h3>
-          <span className="text-xs text-[var(--ax-text-muted)]" aria-hidden="true">
-            ·
-          </span>
-          <span className="text-xs text-[var(--ax-text-secondary)]">{languageLabel}</span>
-          <span className="text-xs text-[var(--ax-text-muted)]" aria-hidden="true">
-            ·
-          </span>
+    <div className="space-y-3">
+      {/* Flat Reply Card directly on canvas */}
+      <section
+        aria-label={dict.whatsappReplyTitle}
+        className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden"
+      >
+        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-[14px] font-semibold text-[var(--ink-primary)]">
+              {dict.whatsappReplyTitle}
+            </h2>
+            <span className="text-[12px] text-[var(--ink-muted)]" aria-hidden="true">
+              ·
+            </span>
+            <span className="text-[12px] text-[var(--ink-secondary)]">{languageLabel}</span>
+          </div>
+
           <span
-            className={`text-xs font-semibold ${
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] font-medium shrink-0 ${
               outgoing_message.guardrail_passed
-                ? "text-[var(--ax-positive)]"
-                : "text-[var(--ax-warning)]"
+                ? "bg-[var(--ok-bg)] text-[var(--ok-ink)]"
+                : "bg-[var(--warn-bg)] text-[var(--warn-ink)]"
             }`}
           >
-            {outgoing_message.guardrail_passed ? dict.safetyPassed : dict.rudeBlocked}
+            {outgoing_message.guardrail_passed && (
+              <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} aria-hidden="true" />
+            )}
+            <span>{outgoing_message.guardrail_passed ? dict.safetyPassed : dict.rudeBlocked}</span>
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <AstryxButton
-            variant="ghost"
-            onClick={handleToggleSpeak}
-            className="min-h-[40px] sm:min-h-[34px] px-2.5 py-1 text-xs"
-            aria-label={speaking ? dict.stopListening : dict.listenReply}
-          >
-            {speaking ? (
-              <>
-                <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{dict.stopListening}</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{dict.listenReply}</span>
-              </>
-            )}
-          </AstryxButton>
+        <div className="p-4 space-y-3">
+          {outgoing_message.blocked_original_draft && (
+            <div className="px-3 py-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] border-l-[3px] border-l-[var(--danger-ink)]">
+              <div className="text-[11.5px] font-semibold text-[var(--danger-ink)] mb-0.5">
+                {dict.blockedDraftLabel}
+              </div>
+              <p className="text-[12px] text-[var(--ink-secondary)] line-through leading-relaxed">
+                {outgoing_message.blocked_original_draft}
+              </p>
+            </div>
+          )}
 
-          <AstryxButton
-            variant="secondary"
-            onClick={handleCopy}
-            className="min-h-[40px] sm:min-h-[34px] px-2.5 py-1 text-xs"
-            aria-label={dict.copyReply}
-          >
-            {copied ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-[var(--ax-positive)]" aria-hidden="true" />
-                <span>{dict.copiedReply}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{dict.copyReply}</span>
-              </>
-            )}
-          </AstryxButton>
+          <p className="text-[13.5px] text-[var(--ink-primary)] leading-relaxed">
+            {outgoing_message.text}
+          </p>
+        </div>
+
+        <div className="px-4 py-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <AstryxButton
+              variant="secondary"
+              onClick={handleToggleSpeak}
+              className="min-h-[38px] px-3 py-1.5 text-xs"
+              aria-label={speaking ? dict.stopListening : dict.listenReply}
+            >
+              {speaking ? (
+                <>
+                  <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{dict.stopListening}</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{dict.listenReply}</span>
+                </>
+              )}
+            </AstryxButton>
+
+            <AstryxButton
+              variant="secondary"
+              onClick={handleCopy}
+              className="min-h-[38px] px-3 py-1.5 text-xs"
+              aria-label={dict.copyReply}
+            >
+              {copied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[var(--ok-ink)]" aria-hidden="true" />
+                  <span>{dict.copiedReply}</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{dict.copyReply}</span>
+                </>
+              )}
+            </AstryxButton>
+          </div>
 
           {canDispatchOnWhatsApp ? (
             <a
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3.5 py-1 rounded-xl text-xs font-bold bg-gradient-to-b from-emerald-500 to-emerald-600 text-white border border-emerald-300/35 shadow-[0_6px_16px_-6px_rgba(16,185,129,0.55),inset_0_1px_0_rgba(255,255,255,0.3)] hover:brightness-105 hover:-translate-y-[0.5px] active:scale-[0.985] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-[10px] text-xs font-medium bg-[var(--cta-bg)] text-[var(--cta-ink)] gc-hover-cta transition-opacity"
             >
               <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{dict.sendOnWhatsapp}</span>
@@ -164,37 +189,24 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
               type="button"
               disabled
               aria-disabled="true"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold bg-[var(--ax-surface-subtle)] text-[var(--ax-text-muted)] border border-[var(--ax-border)] opacity-55 cursor-not-allowed"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-[10px] text-xs font-medium bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border)] opacity-55 cursor-not-allowed"
             >
               <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{dict.sendOnWhatsapp}</span>
             </button>
           )}
         </div>
-      </div>
+      </section>
 
-      <div className="p-3.5 sm:p-4 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] space-y-2.5 sm:space-y-3">
-        {outgoing_message.blocked_original_draft && (
-          <div className="p-2.5 sm:p-3 rounded-lg bg-[var(--ax-danger-subtle)] border border-[var(--ax-border)]">
-            <div className="text-xs font-semibold text-[var(--ax-danger)] mb-1">
-              {dict.blockedDraftLabel}
-            </div>
-            <p className="text-xs text-[var(--ax-text-secondary)] line-through leading-relaxed">
-              {outgoing_message.blocked_original_draft}
-            </p>
-          </div>
-        )}
-
-        <p className="text-xs sm:text-sm text-[var(--ax-text-primary)] leading-relaxed">
-          {outgoing_message.text}
-        </p>
-      </div>
-
+      {/* Flat Guardrail Live Tester Card directly on canvas */}
       {onDraftChange && onSubmitDraft && (
-        <form onSubmit={onSubmitDraft} className="pt-4 border-t border-[var(--ax-border)] space-y-2">
+        <form
+          onSubmit={onSubmitDraft}
+          className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-4 space-y-2"
+        >
           <label
             htmlFor="custom-buyer-message"
-            className="block text-sm font-semibold text-[var(--ax-text-primary)]"
+            className="block text-[13px] font-semibold text-[var(--ink-primary)]"
           >
             {dict.safetyCheckTitle}
           </label>
@@ -205,7 +217,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
               value={customDraft}
               onChange={(e) => onDraftChange(e.target.value)}
               placeholder={dict.safetyInputPlaceholder}
-              className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] rounded-xl px-3.5 py-2 text-sm text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
+              className="flex-1 min-w-0 min-h-[44px] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[10px] px-3.5 py-2 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
             />
             <AstryxButton
               type="submit"

@@ -2,7 +2,7 @@
 
 import React from "react";
 import { DealAnalysisResult } from "@/types/deal";
-import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { AlertTriangle, Check, X } from "lucide-react";
 import { buildThreeMandatoryChecks } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 
@@ -28,60 +28,58 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
   };
 
   return (
-    <div className="pt-4 sm:pt-5 border-t border-[var(--ax-border)]">
-      <h3 className="text-sm font-semibold text-[var(--ax-text-primary)] mb-2 sm:mb-3">
-        {dict.mandatoryChecksTitle}
-      </h3>
+    <section
+      aria-label="Verification checklist"
+      className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] divide-y divide-[var(--border)]"
+    >
+      {checks.map((item) => {
+        const detailColor =
+          item.state === "blocked"
+            ? "text-[var(--danger-ink)]"
+            : item.state === "warning"
+            ? "text-[var(--warn-ink)]"
+            : "text-[var(--ink-secondary)]";
 
-      <div className="divide-y divide-[var(--ax-border)]">
-        {checks.map((item) => {
-          const stateColor =
-            item.state === "passed"
-              ? "text-[var(--ax-positive)]"
-              : item.state === "warning"
-              ? "text-[var(--ax-warning)]"
-              : "text-[var(--ax-danger)]";
-
-          const localizedState = dict.checkStates[item.state];
-
-          return (
-            <div key={item.id} className="py-2.5 sm:py-3 first:pt-1 last:pb-1 flex items-start gap-2.5 sm:gap-3">
+        return (
+          <div
+            key={item.id}
+            className="px-4 py-3 flex items-start sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2.5 shrink-0">
               {item.state === "passed" && (
-                <CheckCircle2
-                  className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--ax-positive)] shrink-0 mt-0.5"
+                <Check
+                  className="w-4 h-4 text-[var(--ok-ink)] shrink-0"
+                  strokeWidth={2.25}
                   aria-hidden="true"
                 />
               )}
               {item.state === "warning" && (
                 <AlertTriangle
-                  className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--ax-warning)] shrink-0 mt-0.5"
+                  className="w-4 h-4 text-[var(--warn-ink)] shrink-0"
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               )}
               {item.state === "blocked" && (
-                <XCircle
-                  className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--ax-danger)] shrink-0 mt-0.5"
+                <X
+                  className="w-4 h-4 text-[var(--danger-ink)] shrink-0"
+                  strokeWidth={2.25}
                   aria-hidden="true"
                 />
               )}
-
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs sm:text-sm font-semibold text-[var(--ax-text-primary)]">
-                    {titleById[item.id] || item.title}
-                  </span>
-                  <span className={`text-xs font-semibold shrink-0 ${stateColor}`}>
-                    {localizedState}
-                  </span>
-                </div>
-                <p className="text-xs sm:text-sm text-[var(--ax-text-secondary)] mt-0.5 leading-snug sm:leading-relaxed">
-                  {item.explanation}
-                </p>
-              </div>
+              <span className="text-[13px] font-semibold text-[var(--ink-primary)] whitespace-nowrap">
+                {titleById[item.id] || item.title}
+              </span>
             </div>
-          );
-        })}
-      </div>
-    </div>
+
+            <span
+              className={`text-[12px] text-right leading-snug tabular-nums ${detailColor}`}
+            >
+              {item.explanation}
+            </span>
+          </div>
+        );
+      })}
+    </section>
   );
 });
