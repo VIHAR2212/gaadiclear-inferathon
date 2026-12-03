@@ -289,11 +289,11 @@ export const ApprovalGate = React.memo(function ApprovalGate({
       </div>
 
       {/* Optional Razorpay Test UPI Escrow Funding Step */}
-      <div className="p-3 sm:p-3.5 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] space-y-2.5">
+      <div className="p-3.5 sm:p-4 rounded-xl bg-[var(--ax-surface-subtle)]/90 border border-[var(--ax-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] space-y-2.5">
         {escrowFunding ? (
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--ax-positive-subtle)] border border-[var(--ax-border)] text-xs font-semibold text-[var(--ax-positive)]"
+            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--ax-positive-subtle)] border border-emerald-500/30 text-xs font-semibold text-[var(--ax-positive)]"
           >
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -307,7 +307,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             </span>
           </div>
         ) : (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="min-w-0">
               <p className="text-xs text-[var(--ax-text-secondary)] leading-snug">
                 {dict.escrowFunding.hintText}
@@ -317,9 +317,9 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               variant="secondary"
               disabled={fundingLoading || submittingAction !== null}
               onClick={handleLockEscrowFunds}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-4 py-1.5 text-xs font-bold shrink-0 border-emerald-500/30 hover:border-emerald-400/60 hover:shadow-[0_6px_18px_-6px_rgba(16,185,129,0.3)]"
             >
-              <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <Lock className="w-3.5 h-3.5 shrink-0 text-[var(--ax-accent)]" aria-hidden="true" />
               <span>
                 {fundingLoading
                   ? dict.escrowFunding.loadingLabel

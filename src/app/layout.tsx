@@ -9,8 +9,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F7F5F0" },
-    { media: "(prefers-color-scheme: dark)", color: "#111214" },
+    { media: "(prefers-color-scheme: light)", color: "#F7F8FA" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
   ],
 };
 
@@ -31,13 +31,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-ax-theme="ledger" data-ax-mode="light" suppressHydrationWarning>
+    <html lang="en" data-ax-theme="obsidian" data-ax-mode="dark" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
         />
         <link
           rel="stylesheet"
@@ -45,12 +45,12 @@ export default function RootLayout({
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var m=localStorage.getItem("gaadiclear.astryx.mode.v3");if(m==="light"||m==="dark"){document.documentElement.dataset.axMode=m;document.documentElement.style.colorScheme=m;}}catch(e){}})();`,
+            __html: `(function(){try{var m=localStorage.getItem("gaadiclear.astryx.mode.v4");if(m==="light"||m==="dark"){document.documentElement.dataset.axMode=m;document.documentElement.style.colorScheme=m;}}catch(e){}})();`,
           }}
         />
       </head>
       <body className="font-sans antialiased min-h-screen bg-[var(--ax-canvas)] text-[var(--ax-text-primary)] selection:bg-[var(--ax-accent)] selection:text-[var(--ax-accent-fg)]">
-        <AstryxThemeProvider defaultTheme="ledger" defaultMode="light">
+        <AstryxThemeProvider defaultTheme="obsidian" defaultMode="dark">
           <ToastProvider>{children}</ToastProvider>
         </AstryxThemeProvider>
         <Script

@@ -49,6 +49,12 @@ import {
 import { POST as approvePost } from "../app/api/approve/route";
 import { POST as analyzePost } from "../app/api/analyze/route";
 import { POST as uploadPost } from "../app/api/upload/route";
+import {
+  buildCustomCasePreset,
+  createCustomCaseRecord,
+  DEMO_CASE_PARTIES,
+  parseCustomCaseRecord,
+} from "./cases/custom-cases";
 import { evaluateCustomCarDeal } from "./calculator/deal-calculator";
 import {
   ASTRYX_THEME_LIST,
@@ -1122,6 +1128,109 @@ test("Full Vahan Car Kundli: flexible Indian plates generate deterministic profi
   });
   assert.equal(ownLoanUnlocked.status, "VERIFIED");
 });
+
+test("Cases Overview & Custom Cases: built-in party names, custom-* validation, and end-to-end analyze + approve", async () => {
+  // 1. Verify exact Seller & Buyer names for all 5 built-in demo cases
+  assert.deepEqual(DEMO_CASE_PARTIES["case-1"], {
+    vehicleNumber: "MH12AB4589",
+    carName: "Hyundai i20 Asta 2021",
+    sellerName: "Rohan Deshmukh",
+    buyerName: "Aditya Joshi",
+  });
+  assert.deepEqual(DEMO_CASE_PARTIES["case-2"], {
+    vehicleNumber: "MH14JK7721",
+    carName: "Honda City V MT Silver (2021)",
+    sellerName: "Santosh Shinde",
+    buyerName: "Pratik Kulkarni",
+  });
+  assert.deepEqual(DEMO_CASE_PARTIES["case-3"], {
+    vehicleNumber: "MH01DR3310",
+    carName: "Maruti Swift ZXI 2020",
+    sellerName: "Imran Shaikh",
+    buyerName: "Ramesh Kulkarni",
+  });
+  assert.deepEqual(DEMO_CASE_PARTIES["case-4"], {
+    vehicleNumber: "MH02EX9012",
+    carName: "Tata Nexon XZ+ 2022",
+    sellerName: "Vivek Nair",
+    buyerName: "Rohit Sharma",
+  });
+  assert.deepEqual(DEMO_CASE_PARTIES["case-5"], {
+    vehicleNumber: "MH02EX9012",
+    carName: "Tata Nexon XZ+ 2022",
+    sellerName: "Vivek Nair",
+    buyerName: "Rohit Sharma",
+  });
+
+  // 2. Custom case parser must reject attempts to spoof built-in case IDs
+  const spoofed = parseCustomCaseRecord({
+    id: "case-1",
+    caseNumber: 1,
+    vehicleNumber: "MH03B2651",
+    carName: "Tata Punch Creative 2023",
+    sellerName: "Vikram Kulkarni",
+    buyerName: "Vihar Makwana",
+    agreedPriceInr: 650000,
+    tokenPaidInr: 50000,
+  });
+  assert.equal(spoofed, null);
+
+  // 3. Create custom Case 6 for a clean (no active loan) plate KA01MJ4420 and run /api/analyze + /api/approve
+  const created = createCustomCaseRecord(
+    {
+      vehicleNumber: "KA01MJ4420",
+      carName: "Maruti Baleno Zeta (2022)",
+      sellerName: "Karthik Rao",
+      buyerName: "Vihar Makwana",
+      agreedPriceInr: 650000,
+      tokenPaidInr: 50000,
+      sellerNote: "All original RC and insurance ready at handover.",
+    },
+    []
+  );
+  assert.ok(created);
+  assert.equal(created.id, "custom-6");
+  assert.equal(created.caseNumber, 6);
+
+  const preset = buildCustomCasePreset(created);
+  assert.equal(preset.id, "custom-6");
+  assert.equal(preset.expectedResult.escrow_calculation.net_payable_on_clearance_inr, 600000);
+  assert.equal(preset.expectedResult.escrow_calculation.payout_unlocked, true);
+
+  const analyzeReq = new NextRequest("http://localhost:3000/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      caseId: created.id,
+      customCase: created,
+    }),
+  });
+  const analyzeRes = await analyzePost(analyzeReq);
+  assert.equal(analyzeRes.status, 200);
+  const analyzeData = await analyzeRes.json();
+  assert.equal(analyzeData.ok, true);
+  assert.equal(analyzeData.result.vehicle_match.registration_number, "KA01MJ4420");
+  assert.equal(typeof analyzeData.dealStateToken, "string");
+
+  // Approve custom case payout using the issued stateless HMAC token
+  const approveReq = new NextRequest("http://localhost:3000/api/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dealId: analyzeData.result.deal_id,
+      caseId: created.id,
+      action: "RELEASE_ESCROW",
+      expectedNetPayableInr: 600000,
+      dealStateToken: analyzeData.dealStateToken,
+    }),
+  });
+  const approveRes = await approvePost(approveReq);
+  assert.equal(approveRes.status, 200);
+  const approveData = await approveRes.json();
+  assert.equal(approveData.ok, true);
+  assert.equal(approveData.receipt.net_payable_inr, 600000);
+});
+
 
 
 

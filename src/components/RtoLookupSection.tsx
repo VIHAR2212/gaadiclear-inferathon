@@ -18,6 +18,7 @@ import {
 import { formatInr } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { AstryxButton, AstryxSurface } from "@/design-system/astryx/primitives";
+import { HsrpPlateBadge } from "@/components/HsrpPlateBadge";
 import { useToast } from "@/components/ToastProvider";
 
 interface RtoLookupSectionProps {
@@ -175,20 +176,22 @@ export function RtoLookupSection({ language, activeAnalysis }: RtoLookupSectionP
           className="mt-4 pt-4 border-t border-[var(--ax-border)] space-y-4"
         >
           {/* Official Vahan Car Kundli Card */}
-          <div className="rounded-xl bg-[var(--ax-canvas)] border border-[var(--ax-border)] p-4 sm:p-5 space-y-4">
+          <div className="rounded-xl bg-[var(--ax-surface-subtle)]/80 border border-[var(--ax-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--ax-border)]">
               <div className="min-w-0">
                 <div className="text-xs font-medium text-[var(--ax-text-muted)]">
                   Official Vahan Car Kundli · {kundli.rtoOffice} · {kundli.state}
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-1">
-                  <span className="text-lg font-bold font-mono tracking-tight text-[var(--ax-text-primary)]">
-                    {kundli.formattedRegistration}
-                  </span>
-                  <span className="text-sm font-semibold text-[var(--ax-text-primary)]">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-2">
+                  <HsrpPlateBadge
+                    registrationNumber={kundli.registrationNumber}
+                    size="md"
+                    format="spaced"
+                  />
+                  <span className="text-sm sm:text-base font-semibold text-[var(--ax-text-primary)]">
                     {kundli.carModel}
                   </span>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[var(--ax-surface-subtle)] border border-[var(--ax-border-strong)] text-[var(--ax-text-primary)]">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[var(--ax-surface)] border border-[var(--ax-border-strong)] text-[var(--ax-text-primary)]">
                     {kundli.ownershipSerial}
                   </span>
                 </div>

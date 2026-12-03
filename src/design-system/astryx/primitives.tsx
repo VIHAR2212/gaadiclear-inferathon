@@ -19,7 +19,7 @@ export function AstryxSurface({
 }) {
   return (
     <Component
-      className={`bg-[var(--ax-surface)] border border-[var(--ax-border)] rounded-xl shadow-[0_1px_2px_rgba(23,25,28,0.04)] ${className}`}
+      className={`gc-glass-surface border rounded-2xl ${className}`}
       {...rest}
     >
       {children}
@@ -40,11 +40,11 @@ export function AstryxButton({
 }) {
   const variantClasses: Record<AstryxButtonVariant, string> = {
     primary:
-      "bg-[var(--ax-accent)] text-[var(--ax-accent-fg)] hover:bg-[var(--ax-accent-hover)] border border-transparent",
+      "bg-gradient-to-b from-emerald-400 via-emerald-500 to-emerald-600 text-[#021810] border border-emerald-300/35 shadow-[0_6px_18px_-6px_rgba(16,185,129,0.5),inset_0_1px_0_rgba(255,255,255,0.4)] hover:brightness-105 hover:-translate-y-[0.5px]",
     secondary:
-      "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] hover:bg-[var(--ax-surface-hover)] border border-[var(--ax-border)]",
+      "bg-[var(--ax-surface-subtle)] text-[var(--ax-text-primary)] hover:bg-[var(--ax-surface-hover)] border border-[var(--ax-border-strong)]/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:border-emerald-500/35",
     positive:
-      "bg-[var(--ax-positive)] text-white hover:opacity-90 border border-transparent",
+      "bg-gradient-to-b from-emerald-500 to-teal-600 text-white border border-emerald-300/30 shadow-[0_8px_22px_-6px_rgba(16,185,129,0.55),inset_0_1px_0_rgba(255,255,255,0.3)] hover:brightness-105 hover:-translate-y-[0.5px]",
     ghost:
       "bg-transparent text-[var(--ax-text-secondary)] hover:text-[var(--ax-text-primary)] hover:bg-[var(--ax-surface-subtle)] border border-transparent",
   };
@@ -52,7 +52,7 @@ export function AstryxButton({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-[background-color,color,opacity,transform] duration-150 active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ax-canvas)] ${variantClasses[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.985] disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ax-canvas)] ${variantClasses[variant]} ${className}`}
       {...props}
     >
       {children}
@@ -101,9 +101,9 @@ export function AstryxSegmentedControl<T extends string>({
               size === "xs"
                 ? "min-h-[34px] px-2.5 py-1 text-xs"
                 : "min-h-[40px] sm:min-h-[36px] px-3 py-1.5 text-xs sm:text-sm"
-            } inline-flex items-center rounded-lg font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
+            } inline-flex items-center rounded-lg font-semibold whitespace-nowrap shrink-0 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
               active
-                ? "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] shadow-sm border border-[var(--ax-border)]"
+                ? "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] shadow-[0_1px_3px_rgba(0,0,0,0.25),inset_0_1px_0_rgba(255,255,255,0.08)] border border-[var(--ax-border-strong)]"
                 : "text-[var(--ax-text-secondary)] hover:text-[var(--ax-text-primary)] border border-transparent"
             }`}
           >
@@ -173,88 +173,68 @@ export interface StepperItem {
   state: "complete" | "current" | "blocked" | "upcoming";
 }
 
-export function AstryxStepper({
-  steps,
-  activeStepId,
-  onStepSelect,
-}: {
-  steps: readonly StepperItem[];
-  activeStepId?: string;
-  onStepSelect?: (stepId: string) => void;
-}) {
+export function AstryxStepper({ steps }: { steps: readonly StepperItem[] }) {
   return (
     <ol
-      className="grid grid-cols-2 sm:grid-cols-4 gap-x-2.5 gap-y-2 sm:gap-3"
+      className="grid grid-cols-2 sm:flex sm:items-center gap-3 sm:gap-0"
       aria-label="Deal progress"
     >
       {steps.map((step, index) => {
-        const isActive = activeStepId ? step.id === activeStepId : false;
+        const isLast = index === steps.length - 1;
+        const nodeClass =
+          step.state === "complete"
+            ? "bg-emerald-500 text-[#021810] border-emerald-400 shadow-[0_0_14px_rgba(16,185,129,0.55)]"
+            : step.state === "blocked"
+            ? "bg-rose-500/20 text-rose-400 border-rose-500/80 shadow-[0_0_12px_rgba(244,63,94,0.4)]"
+            : step.state === "current"
+            ? "bg-emerald-500/15 text-[var(--ax-accent)] border-emerald-400/75 shadow-[0_0_12px_rgba(16,185,129,0.3)]"
+            : "bg-[var(--ax-surface-subtle)] text-[var(--ax-text-muted)] border-[var(--ax-border-strong)]";
 
-        const indicatorColor = isActive
-          ? "text-[var(--ax-text-primary)]"
-          : step.state === "complete"
-          ? "text-[var(--ax-positive)]"
-          : step.state === "blocked"
-          ? "text-[var(--ax-danger)]"
-          : step.state === "current"
-          ? "text-[var(--ax-text-primary)]"
-          : "text-[var(--ax-text-muted)]";
+        const labelClass =
+          step.state === "complete"
+            ? "text-[var(--ax-positive)]"
+            : step.state === "blocked"
+            ? "text-[var(--ax-danger)]"
+            : step.state === "current"
+            ? "text-[var(--ax-text-primary)]"
+            : "text-[var(--ax-text-muted)]";
 
-        const barColor = isActive
-          ? step.state === "blocked"
-            ? "bg-[var(--ax-danger)]"
-            : "bg-[var(--ax-accent)]"
-          : step.state === "complete"
-          ? "bg-[var(--ax-positive)]"
-          : step.state === "blocked"
-          ? "bg-[var(--ax-danger)]"
-          : step.state === "current"
-          ? "bg-[var(--ax-text-primary)]"
-          : "bg-[var(--ax-border)]";
-
-        const inner = (
-          <>
-            <div
-              className={`h-[3px] w-full rounded-full mb-1.5 transition-colors ${barColor} ${
-                isActive ? "opacity-100" : "opacity-80"
-              }`}
-            />
-            <div
-              className={`flex items-center gap-1.5 text-xs ${
-                isActive ? "font-bold" : "font-semibold"
-              } ${indicatorColor}`}
-            >
-              {step.state === "complete" ? (
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[var(--ax-positive)]" aria-hidden="true" />
-              ) : step.state === "blocked" ? (
-                <XCircle className="w-3.5 h-3.5 shrink-0 text-[var(--ax-danger)]" aria-hidden="true" />
-              ) : (
-                <span className="font-mono text-[11px] opacity-80 shrink-0 tabular-nums">
-                  {index + 1}.
-                </span>
-              )}
-              <span className="truncate">{step.label}</span>
-            </div>
-          </>
-        );
+        const connectorClass =
+          step.state === "complete"
+            ? "bg-gradient-to-r from-emerald-400 to-emerald-500/70 shadow-[0_0_8px_rgba(16,185,129,0.4)]"
+            : step.state === "blocked"
+            ? "bg-gradient-to-r from-rose-500/70 to-[var(--ax-border)]"
+            : "bg-[var(--ax-border)]";
 
         return (
-          <li key={step.id} className="min-w-0">
-            {onStepSelect ? (
-              <button
-                type="button"
-                aria-current={isActive ? "step" : undefined}
-                onClick={() => onStepSelect(step.id)}
-                className={`w-full text-left rounded-lg px-2 py-1.5 -mx-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
-                  isActive
-                    ? "bg-[var(--ax-surface-subtle)]"
-                    : "hover:bg-[var(--ax-surface-subtle)]"
-                }`}
+          <li
+            key={step.id}
+            className={`min-w-0 flex items-center ${isLast ? "sm:shrink-0" : "sm:flex-1"}`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`inline-flex items-center justify-center w-6 h-6 rounded-full border text-[11px] font-mono font-bold tabular-nums shrink-0 transition-all duration-200 ${nodeClass}`}
               >
-                {inner}
-              </button>
-            ) : (
-              inner
+                {step.state === "complete" ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                ) : step.state === "blocked" ? (
+                  <XCircle className="w-3.5 h-3.5 stroke-[2.25]" aria-hidden="true" />
+                ) : (
+                  index + 1
+                )}
+              </span>
+              <span
+                className={`text-xs font-semibold truncate whitespace-nowrap transition-colors ${labelClass}`}
+              >
+                {step.label}
+              </span>
+            </div>
+
+            {!isLast && (
+              <div
+                aria-hidden="true"
+                className={`hidden sm:block h-[2px] flex-1 mx-2.5 rounded-full transition-all duration-200 ${connectorClass}`}
+              />
             )}
           </li>
         );

@@ -14,6 +14,11 @@ import {
   saveVerifiedDealState,
 } from "@/lib/audit/store";
 import { getPresetOrDefault } from "@/lib/data/presets";
+import {
+  buildCustomCasePreset,
+  isCustomCaseId,
+  parseCustomCaseRecord,
+} from "@/lib/cases/custom-cases";
 
 export const maxDuration = 60;
 
@@ -25,10 +30,29 @@ export async function POST(req: NextRequest) {
     const fileEntry = formData.get("file");
     const caseIdRaw = formData.get("caseId");
     const demoSampleRaw = formData.get("demoSample");
+    const customCaseRaw = formData.get("customCase");
     const caseId = typeof caseIdRaw === "string" ? caseIdRaw.trim() : "";
     const demoSample = typeof demoSampleRaw === "string" ? demoSampleRaw.trim() : "";
 
-    const selected = getPresetOrDefault(caseId);
+    let selected = getPresetOrDefault(caseId);
+    if (isCustomCaseId(caseId)) {
+      let parsedJson: unknown = null;
+      if (typeof customCaseRaw === "string" && customCaseRaw.trim()) {
+        try {
+          parsedJson = JSON.parse(customCaseRaw);
+        } catch {
+          parsedJson = null;
+        }
+      }
+      const parsedCustom = parseCustomCaseRecord(parsedJson);
+      if (!parsedCustom || parsedCustom.id !== caseId) {
+        return NextResponse.json(
+          { ok: false, error: "Invalid custom case details." },
+          { status: 400 }
+        );
+      }
+      selected = buildCustomCasePreset(parsedCustom);
+    }
 
     // HIGH-1: Verified server-side Form 35 PDF fixture for the interactive "Try Sample NOC" button
     if (demoSample === "form35_noc_pdf") {

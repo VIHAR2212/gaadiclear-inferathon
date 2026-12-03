@@ -34,13 +34,17 @@ export const ScenarioSelector = React.memo(function ScenarioSelector({
       <div
         role="tablist"
         aria-label={dict.stepPickScenario}
-        className="flex md:grid md:grid-cols-5 gap-2 sm:gap-2.5 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar pb-1 md:pb-0 -mx-1 px-1 md:mx-0 md:px-0"
+        className={`flex gap-2 sm:gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1 -mx-1 px-1 md:mx-0 md:px-0 ${
+          presets.length <= 5
+            ? "md:grid md:grid-cols-5 md:overflow-visible md:pb-0"
+            : "md:flex md:flex-wrap md:overflow-visible md:pb-0"
+        }`}
       >
         {presets.map((preset, idx) => {
           const active = preset.id === selectedId;
           const meta = dict.scenarios[preset.id] || {
-            caseNumber: `Case ${idx + 1}`,
-            title: preset.title,
+            caseNumber: preset.badge || `Case ${idx + 1}`,
+            title: preset.expectedResult.vehicle_match.registration_number || preset.title,
           };
           return (
             <button
@@ -49,16 +53,18 @@ export const ScenarioSelector = React.memo(function ScenarioSelector({
               role="tab"
               aria-selected={active}
               onClick={() => onSelect(preset)}
-              className={`relative snap-start shrink-0 min-w-[152px] md:min-w-0 min-h-[54px] text-left px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
+              className={`relative snap-start shrink-0 min-w-[152px] ${
+                presets.length <= 5 ? "md:min-w-0" : "md:min-w-[168px] md:flex-1"
+              } min-h-[56px] text-left px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-xl border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)] ${
                 active
-                  ? "bg-[var(--ax-surface)] text-[var(--ax-text-primary)] border-[var(--ax-border-strong)] shadow-[0_1px_2px_rgba(23,25,28,0.06)]"
-                  : "bg-[var(--ax-surface-subtle)] text-[var(--ax-text-secondary)] border-[var(--ax-border)] hover:bg-[var(--ax-surface)] hover:text-[var(--ax-text-primary)]"
+                  ? "gc-glass-surface text-[var(--ax-text-primary)] border-emerald-500/45 shadow-[0_8px_24px_-12px_rgba(16,185,129,0.32),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                  : "bg-[var(--ax-surface-subtle)]/75 text-[var(--ax-text-secondary)] border-[var(--ax-border)] hover:bg-[var(--ax-surface)] hover:border-emerald-500/30 hover:text-[var(--ax-text-primary)]"
               }`}
             >
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-3 bottom-0 h-[2.5px] rounded-t-full bg-[var(--ax-accent)]"
+                  className="absolute inset-x-3.5 bottom-0 h-[2px] rounded-t-full bg-gradient-to-r from-emerald-400 via-emerald-500 to-teal-400 shadow-[0_0_8px_rgba(16,185,129,0.7)]"
                 />
               )}
               <div

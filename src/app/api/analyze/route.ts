@@ -12,6 +12,11 @@ import {
   saveVerifiedDealState,
 } from "@/lib/audit/store";
 import { getPresetOrDefault } from "@/lib/data/presets";
+import {
+  buildCustomCasePreset,
+  isCustomCaseId,
+  parseCustomCaseRecord,
+} from "@/lib/cases/custom-cases";
 
 export const maxDuration = 60;
 
@@ -53,7 +58,18 @@ export async function POST(req: NextRequest) {
     const preserveUploads = body?.preserveUploads === true;
     const clarificationReply = parseClarificationReply(body?.clarificationReply);
 
-    const selected = getPresetOrDefault(caseId);
+    let selected = getPresetOrDefault(caseId);
+    if (isCustomCaseId(caseId)) {
+      const parsedCustom = parseCustomCaseRecord(body?.customCase);
+      if (!parsedCustom || parsedCustom.id !== caseId) {
+        return NextResponse.json(
+          { ok: false, error: "Invalid custom case details." },
+          { status: 400 }
+        );
+      }
+      selected = buildCustomCasePreset(parsedCustom);
+    }
+
     if (!preserveUploads) {
       clearUploadedArtifactsForCase(selected.id);
     }

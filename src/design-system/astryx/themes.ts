@@ -1,4 +1,4 @@
-export type AstryxThemeId = "ledger" | "highway" | "indigo" | "graphite";
+export type AstryxThemeId = "obsidian" | "ledger" | "highway" | "indigo" | "graphite";
 export type AstryxColorMode = "light" | "dark";
 
 /**
@@ -44,10 +44,39 @@ export function defineTheme(def: AstryxThemeDefinition): AstryxThemeDefinition {
 
 export const ASTRYX_THEMES: Record<AstryxThemeId, AstryxThemeDefinition> = {
   /**
-   * Default Theme: Kagaz & Rupee Ink
-   * Inspired by Indian bank passbooks, Zerodha's restraint, and archival bond paper.
-   * Warm daylight paper (#F7F5F0), crisp white sheets, deep RBI forest green (#0E5A47),
-   * and warm espresso-graphite dark mode (#111214) — zero generic Tailwind blue/slate.
+   * Flagship Theme: Obsidian CarPlay
+   * Pure #000000 pitch-black canvas, layered obsidian glass surfaces (#090B0E),
+   * and luminous emerald (#10B981) accents inspired by CRED, Linear, and Apple CarPlay.
+   */
+  obsidian: defineTheme({
+    id: "obsidian",
+    label: "Obsidian Pitch",
+    swatch: ["#059669", "#10B981"],
+    tokens: {
+      "--ax-canvas": ["#F7F8FA", "#000000"],
+      "--ax-surface": ["#FFFFFF", "#090B0E"],
+      "--ax-surface-subtle": ["#F1F3F6", "#111418"],
+      "--ax-surface-hover": ["#E7EBF0", "#161A20"],
+      "--ax-border": ["#E2E6EC", "#1D2128"],
+      "--ax-border-strong": ["#C7CDD7", "#2F3540"],
+      "--ax-text-primary": ["#0E1116", "#F8FAFC"],
+      "--ax-text-secondary": ["#454D59", "#B4BCC8"],
+      "--ax-text-muted": ["#697382", "#7C8594"],
+      "--ax-accent": ["#059669", "#10B981"],
+      "--ax-accent-hover": ["#047857", "#34D399"],
+      "--ax-accent-fg": ["#FFFFFF", "#021810"],
+      "--ax-accent-subtle": ["#ECFDF5", "#072219"],
+      "--ax-positive": ["#059669", "#34D399"],
+      "--ax-positive-subtle": ["#ECFDF5", "#062118"],
+      "--ax-warning": ["#B45309", "#F59E0B"],
+      "--ax-warning-subtle": ["#FFFBEB", "#261A06"],
+      "--ax-danger": ["#BE123C", "#FB7185"],
+      "--ax-danger-subtle": ["#FFF1F2", "#280D14"],
+      "--ax-focus-ring": ["#059669", "#10B981"],
+    },
+  }),
+  /**
+   * Kagaz & Rupee Ink (preserved for archival light/espresso mode compatibility)
    */
   ledger: defineTheme({
     id: "ledger",
@@ -186,7 +215,7 @@ export function resolveThemeTokens(
   themeId: AstryxThemeId,
   mode: AstryxColorMode
 ): Record<string, string> {
-  const theme = ASTRYX_THEMES[themeId] || ASTRYX_THEMES.ledger;
+  const theme = ASTRYX_THEMES[themeId] || ASTRYX_THEMES.obsidian;
   const idx = mode === "dark" ? 1 : 0;
   const resolved: Record<string, string> = {};
   for (const [key, tuple] of Object.entries(theme.tokens)) {

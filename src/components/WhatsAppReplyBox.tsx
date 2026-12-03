@@ -154,7 +154,7 @@ export const WhatsAppReplyBox = React.memo(function WhatsAppReplyBox({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold bg-[var(--ax-positive)] text-white hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3.5 py-1 rounded-xl text-xs font-bold bg-gradient-to-b from-emerald-500 to-emerald-600 text-white border border-emerald-300/35 shadow-[0_6px_16px_-6px_rgba(16,185,129,0.55),inset_0_1px_0_rgba(255,255,255,0.3)] hover:brightness-105 hover:-translate-y-[0.5px] active:scale-[0.985] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
             >
               <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{dict.sendOnWhatsapp}</span>

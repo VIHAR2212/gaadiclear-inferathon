@@ -1,0 +1,378 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { Loader2, Search, X } from "lucide-react";
+import { AstryxButton } from "@/design-system/astryx/primitives";
+import { NewCustomCaseInput } from "@/lib/cases/custom-cases";
+import { parseFlexibleIndianPlate } from "@/lib/rto/kundli";
+
+interface AddCaseModalProps {
+  open: boolean;
+  nextCaseNumber: number;
+  onClose: () => void;
+  onSubmit: (input: NewCustomCaseInput) => void;
+}
+
+export function AddCaseModal({
+  open,
+  nextCaseNumber,
+  onClose,
+  onSubmit,
+}: AddCaseModalProps) {
+  const [vehicleNumber, setVehicleNumber] = useState("");
+  const [carName, setCarName] = useState("");
+  const [sellerName, setSellerName] = useState("");
+  const [buyerName, setBuyerName] = useState("");
+  const [agreedPriceInr, setAgreedPriceInr] = useState("");
+  const [tokenPaidInr, setTokenPaidInr] = useState("0");
+  const [sellerNote, setSellerNote] = useState("");
+  const [fetchingRto, setFetchingRto] = useState(false);
+  const [rtoInfoNote, setRtoInfoNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setRtoInfoNote(null);
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleFetchCarInfo = async () => {
+    const cleaned = vehicleNumber.trim().toUpperCase();
+    const parsed = parseFlexibleIndianPlate(cleaned);
+    if (!parsed.valid || !parsed.canonical) {
+      setError(parsed.error || "Enter a valid Indian vehicle number like MH03B2651.");
+      setRtoInfoNote(null);
+      return;
+    }
+
+    setError(null);
+    setFetchingRto(true);
+    setRtoInfoNote(null);
+    try {
+      const res = await fetch(
+        `/api/rto-lookup?reg=${encodeURIComponent(parsed.canonical)}`
+      );
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.kundli) {
+        setError(data.error || "Could not fetch Vahan details for that vehicle number.");
+        return;
+      }
+
+      setVehicleNumber(data.kundli.registrationNumber || parsed.canonical);
+      if (data.kundli.carModel) {
+        setCarName(data.kundli.carModel);
+      }
+      if (data.kundli.ownerName) {
+        setSellerName(data.kundli.ownerName);
+      }
+      const loanPart = data.kundli.loanActive
+        ? `Active loan: ${data.kundli.hypothecationBank}`
+        : "No active bank loan";
+      setRtoInfoNote(
+        `Auto-filled from ${data.kundli.rtoOffice} · ${data.kundli.ownershipSerial} · ${loanPart}`
+      );
+    } catch {
+      setError("Network error while fetching Vahan car info. You can still type details manually.");
+    } finally {
+      setFetchingRto(false);
+    }
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedPlate = parseFlexibleIndianPlate(vehicleNumber);
+    if (!parsedPlate.valid || !parsedPlate.canonical) {
+      setError(parsedPlate.error || "Enter a valid Indian vehicle number like MH03B2651.");
+      return;
+    }
+    if (!carName.trim()) {
+      setError("Please enter the Car Name & Year.");
+      return;
+    }
+    if (!sellerName.trim()) {
+      setError("Please enter the Seller Name.");
+      return;
+    }
+    if (!buyerName.trim()) {
+      setError("Please enter the Buyer Name.");
+      return;
+    }
+
+    const price = Number(agreedPriceInr);
+    const token = Number(tokenPaidInr || 0);
+    if (!Number.isFinite(price) || price < 1000 || price > 100_000_000) {
+      setError("Enter a valid Agreed Car Price in INR (e.g. 650000).");
+      return;
+    }
+    if (!Number.isFinite(token) || token < 0 || token > price) {
+      setError("Token Paid must be ₹0 or less than the Agreed Car Price.");
+      return;
+    }
+
+    setError(null);
+    onSubmit({
+      vehicleNumber: parsedPlate.canonical,
+      carName: carName.trim(),
+      sellerName: sellerName.trim(),
+      buyerName: buyerName.trim(),
+      agreedPriceInr: Math.round(price),
+      tokenPaidInr: Math.round(token),
+      sellerNote: sellerNote.trim(),
+    });
+
+    // Reset form for next use
+    setVehicleNumber("");
+    setCarName("");
+    setSellerName("");
+    setBuyerName("");
+    setAgreedPriceInr("");
+    setTokenPaidInr("0");
+    setSellerNote("");
+    setRtoInfoNote(null);
+  };
+
+  const inputClass =
+    "w-full min-h-[42px] px-3 py-2 rounded-lg bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] text-sm text-[var(--ax-text-primary)] placeholder:text-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-accent)] focus:ring-2 focus:ring-[var(--ax-focus-ring)]";
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-case-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl bg-[var(--ax-surface)] border border-[var(--ax-border-strong)] shadow-2xl p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-4 pb-4 mb-4 border-b border-[var(--ax-border)]">
+          <div>
+            <p className="text-xs font-mono font-semibold text-[var(--ax-accent)]">
+              Case {nextCaseNumber}
+            </p>
+            <h2
+              id="add-case-modal-title"
+              className="font-display text-lg sm:text-xl font-bold text-[var(--ax-text-primary)] mt-0.5"
+            >
+              Add New Deal Case
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="p-1.5 rounded-lg text-[var(--ax-text-muted)] hover:text-[var(--ax-text-primary)] hover:bg-[var(--ax-surface-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form onSubmit={handleFormSubmit} className="space-y-4">
+          {/* Vehicle Number + Fetch Car Info */}
+          <div>
+            <label
+              htmlFor="new-case-vehicle-number"
+              className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+            >
+              Vehicle Number
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="new-case-vehicle-number"
+                type="text"
+                value={vehicleNumber}
+                onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                placeholder="MH03B2651"
+                required
+                className={`${inputClass} font-mono uppercase sm:flex-1`}
+              />
+              <AstryxButton
+                type="button"
+                variant="secondary"
+                disabled={fetchingRto}
+                onClick={handleFetchCarInfo}
+                className="min-h-[42px] px-3.5 text-xs sm:text-sm whitespace-nowrap shrink-0"
+              >
+                {fetchingRto ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    <span>Fetching...</span>
+                  </>
+                ) : (
+                  <>
+                    <Search className="w-4 h-4" aria-hidden="true" />
+                    <span>Fetch Car Info</span>
+                  </>
+                )}
+              </AstryxButton>
+            </div>
+            {rtoInfoNote && (
+              <p className="mt-1.5 text-xs text-[var(--ax-positive)] font-medium">
+                {rtoInfoNote}
+              </p>
+            )}
+          </div>
+
+          {/* Car Name & Year */}
+          <div>
+            <label
+              htmlFor="new-case-car-name"
+              className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+            >
+              Car Name &amp; Year
+            </label>
+            <input
+              id="new-case-car-name"
+              type="text"
+              value={carName}
+              onChange={(e) => setCarName(e.target.value)}
+              placeholder="Tata Punch Creative 2023"
+              required
+              className={inputClass}
+            />
+          </div>
+
+          {/* Seller Name & Buyer Name */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label
+                htmlFor="new-case-seller-name"
+                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+              >
+                Seller Name
+              </label>
+              <input
+                id="new-case-seller-name"
+                type="text"
+                value={sellerName}
+                onChange={(e) => setSellerName(e.target.value)}
+                placeholder="Vikram Kulkarni"
+                required
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="new-case-buyer-name"
+                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+              >
+                Buyer Name
+              </label>
+              <input
+                id="new-case-buyer-name"
+                type="text"
+                value={buyerName}
+                onChange={(e) => setBuyerName(e.target.value)}
+                placeholder="Vihar Makwana"
+                required
+                className={inputClass}
+              />
+            </div>
+          </div>
+
+          {/* Agreed Car Price & Token Paid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label
+                htmlFor="new-case-price"
+                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+              >
+                Agreed Car Price (INR)
+              </label>
+              <input
+                id="new-case-price"
+                type="number"
+                min={1000}
+                max={100000000}
+                step={1}
+                value={agreedPriceInr}
+                onChange={(e) => setAgreedPriceInr(e.target.value)}
+                placeholder="650000"
+                required
+                className={`${inputClass} tabular-nums`}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="new-case-token"
+                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+              >
+                Token Paid (INR)
+              </label>
+              <input
+                id="new-case-token"
+                type="number"
+                min={0}
+                max={100000000}
+                step={1}
+                value={tokenPaidInr}
+                onChange={(e) => setTokenPaidInr(e.target.value)}
+                placeholder="50000"
+                className={`${inputClass} tabular-nums`}
+              />
+            </div>
+          </div>
+
+          {/* Optional Seller WhatsApp Note */}
+          <div>
+            <label
+              htmlFor="new-case-seller-note"
+              className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+            >
+              Seller WhatsApp Note or Deal Summary{" "}
+              <span className="font-normal text-[var(--ax-text-muted)]">(Optional)</span>
+            </label>
+            <textarea
+              id="new-case-seller-note"
+              rows={2}
+              value={sellerNote}
+              onChange={(e) => setSellerNote(e.target.value)}
+              placeholder="e.g. RC photo shared, bank NOC ready on delivery day..."
+              className={`${inputClass} min-h-[72px] resize-y`}
+            />
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg bg-[var(--ax-danger-bg)] border border-[var(--ax-danger-border)] px-3.5 py-2.5 text-xs font-medium text-[var(--ax-danger)]"
+            >
+              {error}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[var(--ax-border)]">
+            <AstryxButton
+              type="button"
+              variant="secondary"
+              onClick={onClose}
+              className="min-h-[40px] px-4 text-sm"
+            >
+              Cancel
+            </AstryxButton>
+            <AstryxButton
+              type="submit"
+              variant="primary"
+              className="min-h-[40px] px-4 text-sm font-semibold"
+            >
+              Create &amp; Open Case
+            </AstryxButton>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
