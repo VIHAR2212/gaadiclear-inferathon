@@ -1,18 +1,20 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
-  Building2,
   CheckCircle2,
   Search,
   ShieldAlert,
+  ShieldCheck,
   X,
 } from "lucide-react";
+import { DealAnalysisResult } from "@/types/deal";
+import { QUICK_SAMPLE_REGISTRATIONS } from "@/lib/rto/lookup";
 import {
-  QUICK_SAMPLE_REGISTRATIONS,
-  RtoVehicleRecord,
-} from "@/lib/rto/lookup";
+  compareDealWithVahanKundli,
+  VahanCarKundli,
+} from "@/lib/rto/kundli";
 import { formatInr } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { AstryxButton, AstryxSurface } from "@/design-system/astryx/primitives";
@@ -20,21 +22,27 @@ import { useToast } from "@/components/ToastProvider";
 
 interface RtoLookupSectionProps {
   language: UiLanguage;
+  activeAnalysis?: DealAnalysisResult | null;
 }
 
-export function RtoLookupSection({ language }: RtoLookupSectionProps) {
+const KUNDLI_QUICK_CHIPS = [
+  ...QUICK_SAMPLE_REGISTRATIONS,
+  "MH03B2651",
+] as const;
+
+export function RtoLookupSection({ language, activeAnalysis }: RtoLookupSectionProps) {
   const dict = getDictionary(language);
   const t = dict.rtoLookup;
   const toast = useToast();
 
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [record, setRecord] = useState<RtoVehicleRecord | null>(null);
+  const [kundli, setKundli] = useState<VahanCarKundli | null>(null);
 
   const performLookup = async (rawReg: string) => {
     const trimmed = rawReg.trim();
     if (!trimmed) {
-      setRecord(null);
+      setKundli(null);
       toast.error(dict.toasts.rtoLookupFailedTitle, t.emptyError);
       return;
     }
@@ -44,14 +52,14 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
     try {
       const res = await fetch(`/api/rto-lookup?reg=${encodeURIComponent(trimmed)}`);
       const data = await res.json();
-      if (!res.ok || !data.ok || !data.record) {
-        setRecord(null);
+      if (!res.ok || !data.ok || !data.kundli) {
+        setKundli(null);
         toast.error(dict.toasts.rtoLookupFailedTitle, data.error || t.emptyError);
         return;
       }
-      setRecord(data.record as RtoVehicleRecord);
+      setKundli(data.kundli as VahanCarKundli);
     } catch {
-      setRecord(null);
+      setKundli(null);
       toast.error(dict.toasts.rtoLookupFailedTitle, "Lookup failed. Please try again.");
     } finally {
       setLoading(false);
@@ -70,34 +78,36 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
 
   const handleClear = () => {
     setQuery("");
-    setRecord(null);
+    setKundli(null);
   };
 
-  const statusMeta = record
-    ? record.status === "CLEAR"
-      ? {
-          label: t.statusClear,
-          toneClass: "text-[var(--ax-positive)]",
-          Icon: CheckCircle2,
-        }
-      : record.status === "LOAN_ACTIVE"
-      ? {
-          label: t.statusLoanActive,
-          toneClass: "text-[var(--ax-danger)]",
-          Icon: ShieldAlert,
-        }
-      : record.status === "FINES_PENDING"
-      ? {
-          label: t.statusFinesPending,
-          toneClass: "text-[var(--ax-warning)]",
-          Icon: AlertTriangle,
-        }
-      : {
-          label: t.statusOfficeMatched,
-          toneClass: "text-[var(--ax-text-secondary)]",
-          Icon: Building2,
-        }
-    : null;
+  const statusMeta = useMemo(() => {
+    if (!kundli) return null;
+    if (kundli.loanActive) {
+      return {
+        label: t.statusLoanActive,
+        toneClass: "text-[var(--ax-danger)]",
+        Icon: ShieldAlert,
+      };
+    }
+    if (kundli.pendingChallanAmountInr > 0) {
+      return {
+        label: t.statusFinesPending,
+        toneClass: "text-[var(--ax-warning)]",
+        Icon: AlertTriangle,
+      };
+    }
+    return {
+      label: t.statusClear,
+      toneClass: "text-[var(--ax-positive)]",
+      Icon: CheckCircle2,
+    };
+  }, [kundli, t.statusClear, t.statusFinesPending, t.statusLoanActive]);
+
+  const twoFactorResult = useMemo(
+    () => (kundli ? compareDealWithVahanKundli(kundli, activeAnalysis) : null),
+    [kundli, activeAnalysis]
+  );
 
   return (
     <AstryxSurface
@@ -115,7 +125,7 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
           </h2>
 
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-            {QUICK_SAMPLE_REGISTRATIONS.map((sample) => (
+            {KUNDLI_QUICK_CHIPS.map((sample) => (
               <button
                 key={sample}
                 type="button"
@@ -137,7 +147,7 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
             aria-label={t.heading}
             value={query}
             onChange={(e) => setQuery(e.target.value.toUpperCase())}
-            placeholder={t.placeholder}
+            placeholder="E.g. MH03B2651 or MH12AB4589"
             maxLength={15}
             className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] font-mono text-xs sm:text-sm uppercase text-[var(--ax-text-primary)] placeholder-[var(--ax-text-muted)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
           />
@@ -145,7 +155,7 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
             <Search className="w-4 h-4" aria-hidden="true" />
             <span>{loading ? t.searching : t.searchBtn}</span>
           </AstryxButton>
-          {record && (
+          {kundli && (
             <AstryxButton
               type="button"
               variant="ghost"
@@ -159,118 +169,148 @@ export function RtoLookupSection({ language }: RtoLookupSectionProps) {
         </form>
       </div>
 
-      {record && statusMeta && (
-        <div className="mt-5 pt-5 border-t border-[var(--ax-border)]">
-          <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--ax-border)]">
-            <div>
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="text-lg font-bold font-mono tracking-tight text-[var(--ax-text-primary)]">
-                  {record.formattedRegistration}
-                </span>
-                {record.modelName && (
-                  <span className="text-sm font-semibold text-[var(--ax-text-secondary)]">
-                    {record.modelName}
+      {kundli && statusMeta && twoFactorResult && (
+        <div
+          data-testid="vahan-kundli-card"
+          className="mt-4 pt-4 border-t border-[var(--ax-border)] space-y-4"
+        >
+          {/* Official Vahan Car Kundli Card */}
+          <div className="rounded-xl bg-[var(--ax-canvas)] border border-[var(--ax-border)] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--ax-border)]">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-[var(--ax-text-muted)]">
+                  Official Vahan Car Kundli · {kundli.rtoOffice} · {kundli.state}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-1">
+                  <span className="text-lg font-bold font-mono tracking-tight text-[var(--ax-text-primary)]">
+                    {kundli.formattedRegistration}
                   </span>
-                )}
+                  <span className="text-sm font-semibold text-[var(--ax-text-primary)]">
+                    {kundli.carModel}
+                  </span>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[var(--ax-surface-subtle)] border border-[var(--ax-border-strong)] text-[var(--ax-text-primary)]">
+                    {kundli.ownershipSerial}
+                  </span>
+                </div>
               </div>
-              <div className="text-xs text-[var(--ax-text-muted)] mt-1">
-                {record.rtoOffice} · {record.stateName}
+
+              <div
+                className={`inline-flex items-center gap-1.5 text-sm font-semibold shrink-0 ${statusMeta.toneClass}`}
+              >
+                <statusMeta.Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{statusMeta.label}</span>
               </div>
             </div>
 
-            <div className={`inline-flex items-center gap-1.5 text-sm font-semibold shrink-0 ${statusMeta.toneClass}`}>
-              <statusMeta.Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{statusMeta.label}</span>
-            </div>
-          </div>
-
-          {record.matchedInRegistry ? (
-            <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-4 pt-4">
+            <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-5 gap-y-4">
               <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">{t.ownerLabel}</dt>
+                <dt className="text-xs text-[var(--ax-text-muted)]">Registered Owner</dt>
                 <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
-                  {record.ownerMasked}
+                  {kundli.ownerName}
                 </dd>
               </div>
 
               <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">{t.fuelColorLabel}</dt>
-                <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
-                  {record.fuelType} · {record.color}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">{t.chassisLabel}</dt>
-                <dd className="text-sm font-semibold font-mono text-[var(--ax-text-primary)] mt-1">
-                  ...{record.chassisLast5}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">{t.loanLabel}</dt>
+                <dt className="text-xs text-[var(--ax-text-muted)]">Bank Loan Status</dt>
                 <dd
                   className={`text-sm font-semibold mt-1 ${
-                    record.bankLoan?.active
+                    kundli.loanActive
                       ? "text-[var(--ax-danger)]"
                       : "text-[var(--ax-positive)]"
                   }`}
                 >
-                  {record.bankLoan?.active
-                    ? `${record.bankLoan.financier} (${t.loanActiveShort})`
-                    : record.bankLoan?.financier
-                    ? `${record.bankLoan.financier} (${t.loanClosedShort})`
-                    : t.noLoanShort}
+                  {kundli.loanActive
+                    ? `${kundli.hypothecationBank} (Active)`
+                    : kundli.hypothecationBank}
                 </dd>
               </div>
 
               <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">{t.finesLabel}</dt>
+                <dt className="text-xs text-[var(--ax-text-muted)]">Pending e-Challans</dt>
                 <dd
                   className={`text-sm font-semibold font-mono tabular-nums mt-1 ${
-                    (record.unpaidChallanInr || 0) > 0
+                    kundli.pendingChallanAmountInr > 0
                       ? "text-[var(--ax-warning)]"
                       : "text-[var(--ax-positive)]"
                   }`}
                 >
-                  {formatInr(record.unpaidChallanInr || 0)}
+                  {kundli.pendingChallanCount} · {formatInr(kundli.pendingChallanAmountInr)}
                 </dd>
               </div>
 
               <div>
-                <dt className="text-xs text-[var(--ax-text-muted)]">{t.rcValidLabel}</dt>
+                <dt className="text-xs text-[var(--ax-text-muted)]">Insurance Status</dt>
                 <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
-                  {record.rcValidUpto}
+                  {kundli.insuranceValidTill}
+                </dd>
+              </div>
+
+              <div>
+                <dt className="text-xs text-[var(--ax-text-muted)]">PUC &amp; Blacklist</dt>
+                <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
+                  {kundli.pucValidTill} ·{" "}
+                  <span className="text-[var(--ax-positive)]">{kundli.blacklistStatus}</span>
                 </dd>
               </div>
             </dl>
-          ) : (
-            <div className="pt-4 space-y-3">
-              <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-3">
-                <div>
-                  <dt className="text-xs text-[var(--ax-text-muted)]">{t.rtoOfficeLabel}</dt>
-                  <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
-                    {record.rtoOffice}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-[var(--ax-text-muted)]">{t.stateLabel}</dt>
-                  <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
-                    {record.stateName}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-[var(--ax-text-muted)]">{t.seriesLabel}</dt>
-                  <dd className="text-sm font-semibold text-[var(--ax-text-primary)] mt-1">
-                    {record.seriesType}
-                  </dd>
-                </div>
-              </dl>
-              {record.note && (
-                <p className="text-xs text-[var(--ax-text-secondary)]">{record.note}</p>
+          </div>
+
+          {/* 2FA Verification Banner: Factor 1 (Seller WhatsApp Docs) vs Factor 2 (Official Vahan Kundli) */}
+          <div
+            data-testid="vahan-2fa-banner"
+            role="status"
+            className={`rounded-xl border p-3.5 sm:p-4 space-y-2.5 ${
+              twoFactorResult.status === "VERIFIED"
+                ? "bg-[var(--ax-positive-subtle)] border-[var(--ax-positive)]/40"
+                : "bg-[var(--ax-danger-subtle)] border-[var(--ax-danger)]/40"
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              {twoFactorResult.status === "VERIFIED" ? (
+                <ShieldCheck
+                  className="w-4 h-4 shrink-0 text-[var(--ax-positive)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ShieldAlert
+                  className="w-4 h-4 shrink-0 text-[var(--ax-danger)]"
+                  aria-hidden="true"
+                />
               )}
+              <span
+                className={`text-sm font-semibold ${
+                  twoFactorResult.status === "VERIFIED"
+                    ? "text-[var(--ax-positive)]"
+                    : "text-[var(--ax-danger)]"
+                }`}
+              >
+                {twoFactorResult.headline}
+              </span>
             </div>
-          )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              <div className="rounded-lg bg-[var(--ax-canvas)]/70 border border-[var(--ax-border)] px-3 py-2">
+                <div className="text-[var(--ax-text-muted)] font-medium">
+                  {twoFactorResult.factor1Label}
+                </div>
+                <div className="text-[var(--ax-text-primary)] font-medium mt-0.5">
+                  {twoFactorResult.factor1Detail}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[var(--ax-canvas)]/70 border border-[var(--ax-border)] px-3 py-2">
+                <div className="text-[var(--ax-text-muted)] font-medium">
+                  {twoFactorResult.factor2Label}
+                </div>
+                <div className="text-[var(--ax-text-primary)] font-medium mt-0.5">
+                  {twoFactorResult.factor2Detail}
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-[var(--ax-text-secondary)] leading-relaxed">
+              {twoFactorResult.reason}
+            </p>
+          </div>
         </div>
       )}
     </AstryxSurface>

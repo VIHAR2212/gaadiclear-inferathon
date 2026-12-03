@@ -1,8 +1,23 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Check, Copy, RotateCcw, ShieldAlert, ShieldCheck } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Loader2,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
 import { CustomDealInput, evaluateCustomCarDeal } from "@/lib/calculator/deal-calculator";
+import {
+  evaluateOwnCar2FA,
+  normalizeIndianPlate,
+  parseFlexibleIndianPlate,
+  VahanCarKundli,
+} from "@/lib/rto/kundli";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { formatInr } from "@/lib/ui/plain-labels";
 import {
@@ -30,7 +45,108 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
   const [form, setForm] = useState<CustomDealInput>(DEFAULT_INPUT);
   const [copied, setCopied] = useState(false);
 
+  const [kundli, setKundli] = useState<VahanCarKundli | null>(null);
+  const [fetchingKundli, setFetchingKundli] = useState(false);
+  const [kundliError, setKundliError] = useState<string | null>(null);
+
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const lastFetchedPlateRef = useRef<string>("");
+
   const evaluation = useMemo(() => evaluateCustomCarDeal(form, language), [form, language]);
+  const own2FA = useMemo(
+    () => (kundli ? evaluateOwnCar2FA(kundli, form) : null),
+    [kundli, form]
+  );
+
+  const fetchCarKundli = useCallback(async (rawReg: string, explicit = false) => {
+    const normalized = normalizeIndianPlate(rawReg);
+    if (!normalized) {
+      if (explicit) {
+        setKundliError("Enter a valid Indian car number like MH03B2651 or MH12AB4589.");
+      }
+      return;
+    }
+
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
+    setFetchingKundli(true);
+    setKundliError(null);
+
+    try {
+      const res = await fetch(`/api/rto-lookup?reg=${encodeURIComponent(normalized)}`, {
+        signal: controller.signal,
+      });
+      const data = await res.json();
+      if (controller.signal.aborted) return;
+
+      if (!res.ok || !data.ok || !data.kundli) {
+        setKundli(null);
+        if (explicit) {
+          setKundliError(data.error || "Could not fetch Vahan Kundli for that car number.");
+        }
+        return;
+      }
+
+      const fetched = data.kundli as VahanCarKundli;
+      lastFetchedPlateRef.current = fetched.registrationNumber;
+      setKundli(fetched);
+      setKundliError(null);
+
+      // Auto-populate Car Model, Pending Fines, Active Bank Loan, and Bank Name from Vahan Kundli
+      setForm((prev) => ({
+        ...prev,
+        modelName: fetched.carModel,
+        unpaidChallanInr: fetched.pendingChallanAmountInr,
+        hasActiveBankLoan: fetched.loanActive,
+        bankName: fetched.loanActive ? fetched.hypothecationBank : "",
+        hasForm35Noc: !fetched.loanActive,
+      }));
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      if (explicit) {
+        setKundliError("Network error while fetching Official Vahan Kundli.");
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setFetchingKundli(false);
+      }
+    }
+  }, []);
+
+  // Auto-fetch Full Car Kundli 600ms after user stops typing any valid Indian plate
+  useEffect(() => {
+    const parsed = parseFlexibleIndianPlate(form.registrationNumber);
+    if (!parsed.valid || !parsed.canonical) {
+      return;
+    }
+    if (parsed.canonical === lastFetchedPlateRef.current) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      fetchCarKundli(parsed.canonical!, false);
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [form.registrationNumber, fetchCarKundli]);
+
+  useEffect(() => {
+    return () => {
+      activeAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleReset = () => {
+    activeAbortRef.current?.abort();
+    lastFetchedPlateRef.current = "";
+    setKundli(null);
+    setKundliError(null);
+    setForm(DEFAULT_INPUT);
+  };
 
   const handleCopy = async () => {
     try {
@@ -49,18 +165,14 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
           <h2 id="calc-heading" className="text-lg font-semibold text-[var(--ax-text-primary)]">
             {c.heading}
           </h2>
-          <AstryxButton
-            variant="ghost"
-            onClick={() => setForm(DEFAULT_INPUT)}
-            aria-label={c.resetBtn}
-          >
+          <AstryxButton variant="ghost" onClick={handleReset} aria-label={c.resetBtn}>
             <RotateCcw className="w-4 h-4" aria-hidden="true" />
             {c.resetBtn}
           </AstryxButton>
         </div>
 
         <div className="mt-5 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-4">
             <div>
               <label
                 htmlFor="own-reg"
@@ -68,16 +180,46 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
               >
                 {c.regLabel}
               </label>
-              <input
-                id="own-reg"
-                type="text"
-                value={form.registrationNumber}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, registrationNumber: e.target.value }))
-                }
-                placeholder="MH12DE1433"
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-lg bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] text-sm font-mono text-[var(--ax-text-primary)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="own-reg"
+                  type="text"
+                  value={form.registrationNumber}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      registrationNumber: e.target.value.toUpperCase(),
+                    }))
+                  }
+                  placeholder="E.g. MH03B2651 or MH12AB4589"
+                  maxLength={15}
+                  className="flex-1 min-w-0 min-h-[42px] px-3.5 py-2 rounded-lg bg-[var(--ax-surface-subtle)] border border-[var(--ax-border)] text-sm font-mono uppercase text-[var(--ax-text-primary)] focus:outline-none focus:border-[var(--ax-focus-ring)]"
+                />
+                <AstryxButton
+                  type="button"
+                  variant="secondary"
+                  disabled={fetchingKundli}
+                  onClick={() => fetchCarKundli(form.registrationNumber, true)}
+                  className="min-h-[42px] px-3.5 text-xs shrink-0"
+                >
+                  {fetchingKundli ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      <span>Fetching...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Fetch Kundli</span>
+                    </>
+                  )}
+                </AstryxButton>
+              </div>
+              {kundliError && (
+                <p className="text-xs text-[var(--ax-danger)] mt-1.5" role="alert">
+                  {kundliError}
+                </p>
+              )}
             </div>
 
             <div>
@@ -249,6 +391,78 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
             </span>
           </div>
         </div>
+
+        {/* Compact #000000 Official Vahan Kundli & 2FA Status Strip */}
+        {kundli && own2FA && (
+          <div
+            data-testid="calculator-kundli-strip"
+            className="rounded-xl bg-[var(--ax-canvas)] border border-[var(--ax-border)] p-4 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--ax-border)]">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="text-xs font-semibold text-[var(--ax-text-primary)]">
+                  Official Vahan Kundli
+                </span>
+                <span className="text-xs text-[var(--ax-text-muted)]" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-xs text-[var(--ax-text-secondary)]">
+                  {kundli.rtoOffice}
+                </span>
+              </div>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[var(--ax-surface-subtle)] border border-[var(--ax-border-strong)] text-[var(--ax-text-primary)]">
+                {kundli.ownershipSerial}
+              </span>
+            </div>
+
+            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-xs">
+              <div>
+                <dt className="text-[var(--ax-text-muted)]">Registered Owner</dt>
+                <dd className="font-semibold text-[var(--ax-text-primary)] mt-0.5">
+                  {kundli.ownerName}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--ax-text-muted)]">Insurance</dt>
+                <dd className="font-semibold text-[var(--ax-text-primary)] mt-0.5">
+                  {kundli.insuranceValidTill}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--ax-text-muted)]">PUC &amp; Blacklist</dt>
+                <dd className="font-semibold text-[var(--ax-text-primary)] mt-0.5">
+                  {kundli.pucValidTill} ·{" "}
+                  <span className="text-[var(--ax-positive)]">{kundli.blacklistStatus}</span>
+                </dd>
+              </div>
+            </dl>
+
+            <div
+              role="status"
+              className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${
+                own2FA.status === "VERIFIED"
+                  ? "bg-[var(--ax-positive-subtle)] border-[var(--ax-positive)]/40 text-[var(--ax-positive)]"
+                  : own2FA.status === "LOCKED_CHALLAN"
+                  ? "bg-[var(--ax-warning-subtle)] border-[var(--ax-warning)]/40 text-[var(--ax-warning)]"
+                  : "bg-[var(--ax-danger-subtle)] border-[var(--ax-danger)]/40 text-[var(--ax-danger)]"
+              }`}
+            >
+              {own2FA.status === "VERIFIED" ? (
+                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : own2FA.status === "LOCKED_CHALLAN" ? (
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <div className="min-w-0">
+                <div className="font-semibold">{own2FA.headline}</div>
+                <div className="text-[var(--ax-text-secondary)] mt-0.5 leading-relaxed">
+                  {own2FA.detail}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-1">
           <div>

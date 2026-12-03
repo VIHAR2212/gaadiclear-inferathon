@@ -55,6 +55,11 @@ import {
   resolveThemeTokens,
 } from "../design-system/astryx/themes";
 import { lookupRtoRegistration } from "./rto/lookup";
+import {
+  compareDealWithVahanKundli,
+  evaluateOwnCar2FA,
+  generateVahanCarKundli,
+} from "./rto/kundli";
 import { GET as rtoLookupGet } from "../app/api/rto-lookup/route";
 import { buildThreeMandatoryChecks } from "./ui/plain-labels";
 import { POST as escrowOrderPost } from "../app/api/escrow/order/route";
@@ -1024,5 +1029,99 @@ test("Audit Summary PDF: generates valid PDF binary with verified vehicle, escro
   assert.ok(case4Data.lockReason && case4Data.lockReason.length > 0);
   assert.equal(case4Data.documents.length, case4.artifacts.length);
 });
+
+test("Full Vahan Car Kundli: flexible Indian plates generate deterministic profiles while 5 demo cars keep canonical records", async () => {
+  // 1. Flexible Indian plates (single & double series letters, Goa, Delhi, Karnataka, BH)
+  for (const plate of ["MH03B2651", "GA08AB1234", "DL01C4421", "KA05MN8890", "23BH4590AB"]) {
+    const res1 = generateVahanCarKundli(plate);
+    const res2 = generateVahanCarKundli(plate);
+    assert.equal(res1.ok, true, `Expected valid plate: ${plate}`);
+    assert.deepEqual(res1.kundli, res2.kundli, `Expected deterministic Kundli for ${plate}`);
+    assert.ok(res1.kundli?.carModel.length);
+    assert.ok(res1.kundli?.ownerName.length);
+    assert.ok(
+      res1.kundli?.ownershipSerial === "1st Owner" ||
+        res1.kundli?.ownershipSerial === "2nd Owner"
+    );
+    assert.equal(res1.kundli?.blacklistStatus, "Clear");
+  }
+
+  // 2. Demo cars remain 100% canonical
+  const case1Kundli = generateVahanCarKundli("MH12AB4589");
+  assert.equal(case1Kundli.ok, true);
+  assert.equal(case1Kundli.kundli?.carModel, "Hyundai i20 Asta (2021)");
+  assert.equal(case1Kundli.kundli?.loanActive, false);
+  assert.equal(case1Kundli.kundli?.pendingChallanAmountInr, 0);
+
+  const case4Kundli = generateVahanCarKundli("MH02EX9012");
+  assert.equal(case4Kundli.ok, true);
+  assert.equal(case4Kundli.kundli?.carModel, "Tata Nexon XZ+ (2022)");
+  assert.equal(case4Kundli.kundli?.loanActive, true);
+  assert.equal(case4Kundli.kundli?.hypothecationBank, "ICICI Bank Ltd");
+
+  // 3. API /api/rto-lookup?reg=MH03B2651 returns all structured Kundli fields + backward-compatible record
+  const req = new NextRequest("http://localhost:3000/api/rto-lookup?reg=MH03B2651");
+  const res = await rtoLookupGet(req);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.registrationNumber, "MH03B2651");
+  assert.equal(body.rtoOffice, "Mumbai East (Wadala) RTO");
+  assert.equal(body.state, "Maharashtra");
+  assert.equal(typeof body.carModel, "string");
+  assert.equal(typeof body.ownerName, "string");
+  assert.ok(body.ownershipSerial === "1st Owner" || body.ownershipSerial === "2nd Owner");
+  assert.equal(typeof body.hypothecationBank, "string");
+  assert.equal(typeof body.loanActive, "boolean");
+  assert.equal(typeof body.pendingChallanCount, "number");
+  assert.equal(typeof body.pendingChallanAmountInr, "number");
+  assert.match(body.insuranceValidTill, /^Valid till /);
+  assert.match(body.pucValidTill, /^Valid till /);
+  assert.equal(body.blacklistStatus, "Clear");
+  assert.equal(body.record.registrationNumber, "MH03B2651");
+
+  // 4. 2FA Verification comparison (Deal Check + Own Car Calculator)
+  const case1Deal = getPresetById("case-1")!.expectedResult;
+  const case4Deal = getPresetById("case-4")!.expectedResult;
+
+  const verified2FA = compareDealWithVahanKundli(case1Kundli.kundli!, case1Deal);
+  assert.equal(verified2FA.status, "VERIFIED");
+  assert.equal(verified2FA.headline, "2FA Verified: Seller Docs Match Official Vahan Kundli");
+
+  const loanMismatch2FA = compareDealWithVahanKundli(case4Kundli.kundli!, case4Deal);
+  assert.equal(loanMismatch2FA.status, "MISMATCH");
+  assert.equal(loanMismatch2FA.headline, "2FA Mismatch Detected — Escrow Protected");
+
+  const otherCarKundli = generateVahanCarKundli("MH03B2651").kundli!;
+  const plateMismatch2FA = compareDealWithVahanKundli(otherCarKundli, case1Deal);
+  assert.equal(plateMismatch2FA.status, "MISMATCH");
+  assert.equal(plateMismatch2FA.headline, "2FA Mismatch Detected — Escrow Protected");
+
+  // Own Car Calculator 2FA helper locks active loan without Form 35 NOC
+  const ownLoanLocked = evaluateOwnCar2FA(case4Kundli.kundli!, {
+    registrationNumber: "MH02EX9012",
+    modelName: case4Kundli.kundli!.carModel,
+    agreedPriceInr: 650000,
+    tokenPaidInr: 50000,
+    unpaidChallanInr: 0,
+    hasActiveBankLoan: true,
+    bankName: "ICICI Bank Ltd",
+    hasForm35Noc: false,
+  });
+  assert.equal(ownLoanLocked.status, "LOCKED_LOAN");
+
+  const ownLoanUnlocked = evaluateOwnCar2FA(case4Kundli.kundli!, {
+    registrationNumber: "MH02EX9012",
+    modelName: case4Kundli.kundli!.carModel,
+    agreedPriceInr: 650000,
+    tokenPaidInr: 50000,
+    unpaidChallanInr: 0,
+    hasActiveBankLoan: true,
+    bankName: "ICICI Bank Ltd",
+    hasForm35Noc: true,
+  });
+  assert.equal(ownLoanUnlocked.status, "VERIFIED");
+});
+
 
 

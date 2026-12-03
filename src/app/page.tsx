@@ -508,7 +508,7 @@ export default function GaadiClearDashboard() {
 
           {activeTab === "deals" && (
             <>
-              <RtoLookupSection language={language} />
+              <RtoLookupSection language={language} activeAnalysis={analysis} />
 
               <ScenarioSelector
                 presets={ALL_PRESETS}
