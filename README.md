@@ -1,160 +1,255 @@
-**Workflow:** Peer-to-peer used vehicle buyers and sellers in India currently verify RC smart cards, bank hypothecation, pending traffic e-challans, and handwritten *bech-nama* notes manually across WhatsApp chats—risking hidden fines, unclosed loans, and post-sale legal liability.
-**Input:** RC smart card & handwritten *bech-nama* photos, UPI token screenshots, Parivahan e-challan & Bank Form 35 NOC PDFs, and buyer/seller WhatsApp voice notes and texts in Marathi, Hindi, Hinglish, and English.
-**Action:** Extracts typed records via Superlinked Inference Engine (SIE) specialist models, cross-matches chassis numbers and messy references against RTO rules with confidence scores, locks escrow if hypothecation or challans fail compliance checks, redacts PII, and sends guardrail-screened bilingual updates for human approval with HMAC-SHA256 audit receipts.
-**Proof:** Structured reconciliation JSON with per-field confidence scores, deterministic rule-audit logs, blocked unsafe/premature/duplicate payout states, verified bilingual messages across 5 real-world test cases, and automated unit tests (`src/lib/security-and-rules.test.ts`).
+**Workflow:** Peer-to-peer used-car deals in India happen over messy WhatsApp threads—mixing RC smart card photos, bank Form 35 NOC PDFs, UPI token screenshots, traffic e-challan slips, and Hindi/Marathi voice notes—leaving buyers and brokers exposed to active bank loans, hidden fines, and third-party payment disputes.  
+**Input:** RC & *bech-nama* photos, UPI screenshots, Parivahan e-challan, Bank Form 35 NOC, Insurance & PUC PDFs, plus buyer/seller voice notes and chat drafts in English, Hindi, Hinglish, and Marathi.  
+**Action:** Orchestrates specialized Superlinked Inference Engine (SIE) Serverless models for OCR, regional STT, vehicle matching, structured extraction, zero-shot rule checks, PII redaction, and outgoing message safety—enforcing deterministic Indian RTO compliance gates before human-approved Razorpay escrow release.  
+**Proof:** 4-step guided deal workflow across 5 end-to-end demo cases, tamper-proof per-case audit logs, downloadable PDF & email receipts, HMAC-SHA256 stateless verification, and **43/43 passing automated security and rule-engine tests** (`npm test`).
 
 ---
 
 <div align="center">
 
-<img src="./public/gaadiclear-car-v2.svg" alt="GaadiClear Animated Car" width="760" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./public/brand/gaadiclear-logo-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./public/brand/gaadiclear-logo-light.png" />
+  <img src="./public/brand/gaadiclear-logo-light.png" alt="GaadiClear — गाड़ीClear" width="320" />
+</picture>
 
-# GaadiClear
-### Vernacular Used-Vehicle Escrow & Indian RTO Verification Agent
+### Used-Vehicle RTO Verification & Guardrail-Protected Escrow Agent for India
 
-**Turn messy WhatsApp voice notes, handwritten *bech-nama* slips, UPI screenshots, and RTO PDFs into verified, guardrail-protected escrow payouts.**
+**Turn messy WhatsApp voice notes, RC photos, UPI receipts, and bank NOC PDFs into verified, human-approved escrow payouts.**
 
-[Closest Product](#-closest-existing-product--gap) • [Architecture](#-sie-multi-model-architecture) • [State Machine](#-decision-state-machine--5-demo-cases) • [Technical Specs](#-technical-specs--repository-structure) • [Quick Start](#-quick-start)
+[Why GaadiClear](#-why-gaadiclear) • [Key Features](#-key-features) • [SIE Architecture](#-sie-multi-model-architecture) • [Demo Cases](#-decision-state-machine--5-demo-cases) • [Security](#-security--compliance-controls) • [API & Setup](#-quick-start)
 
-![License](https://img.shields.io/badge/License-Apache_2.0-2563eb?style=for-the-badge)
-![Track](https://img.shields.io/badge/Infer--a--Thon-Track_1_B2C-10b981?style=for-the-badge)
-![SIE](https://img.shields.io/badge/Superlinked-SIE_Serverless-f97316?style=for-the-badge)
-![Stack](https://img.shields.io/badge/Next.js_14-TypeScript-0f172a?style=for-the-badge)
+![License](https://img.shields.io/badge/License-Apache_2.0-141413?style=for-the-badge)
+![Track](https://img.shields.io/badge/Infer--a--Thon-Track_1_India-C84B11?style=for-the-badge)
+![SIE](https://img.shields.io/badge/Superlinked-SIE_Serverless-0038A8?style=for-the-badge)
+![Next.js](https://img.shields.io/badge/Next.js_14.2-TypeScript-15613C?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Tests-43%2F43_Passing-15613C?style=for-the-badge)
 
 </div>
 
 ---
 
-## 🔍 Closest Existing Product & Gap
+## Why GaadiClear?
 
-**Cars24 / Spinny** (India) and **Carvana** (Global) act as full-stack dealerships that inspect inventory via rigid web forms and charge 8–15% dealer margins. **Zero consumer agents** audit peer-to-peer Indian RTO documents, handwritten *bech-nama* chits, and Marathi/Hindi WhatsApp voice negotiations to gate an escrow payout under Motor Vehicles Rule 61 with bilingual safety guardrails.
+Used-car marketplaces like **Cars24** and **Spinny** operate as full-stack dealerships with rigid inspection forms and 8–15% margins. Most used vehicles in India are still traded peer-to-peer or through local brokers over WhatsApp.
+
+**GaadiClear** bridges that gap without replacing how Indians negotiate:
+- Reads real-world vernacular inputs (Marathi/Hindi voice notes, handwritten *bech-nama* slips, UPI screenshots, RTO & bank PDFs).
+- Enforces **deterministic Motor Vehicles Rule 61 gates**—never unlocking escrow payout when hypothecation is active without a verified Form 35 NOC or when vehicle match confidence falls below `0.75`.
+- Screens every outgoing buyer/seller message through a multilingual safety and anti-fraud guardrail before it can be sent.
 
 ---
 
-## 🧠 SIE Multi-Model Architecture
+## Key Features
 
-Instead of routing every task to one slow frontier LLM, **GaadiClear** orchestrates **10 specialist open models** on **SIE Serverless** (`https://api.superlinked.com/v1`)—running independent embedding, reranking, PII NER, zero-shot rule verification, structured reconciliation, and guardrail checks **in parallel** with deterministic fallback when offline:
+- **4-Step Guided Deal Workflow (`RTO → Papers → Chat → Pay`)**: Clean, low-clutter verification flow in **English, हिन्दी, and मराठी**, designed around Indian HSRP number plates, RC smart cards, and a dual-theme UI (**RC Paper** light mode and **Matte Instrument Cluster** dark mode).
+- **5 Mandatory Compliance Checks**: Automated cross-verification of **Chassis & RC**, **Bank Loan / Form 35 NOC**, **Traffic e-Challans & UPI Sender**, **Vehicle Insurance Policy**, and **PUC Certificate** (with 1-click sample document testing in demo mode).
+- **Private Multi-Party Deal Rooms (10-Char Share Codes)**: Create custom deals backed by Supabase and invite Buyers or Sellers via `GC...` share codes with strict **Broker / Buyer / Seller** role separation.
+- **Tamper-Proof Per-Case Audit Logs**: Append-only audit trail (`PUT`/`PATCH`/`DELETE` blocked with `405`) visible to deal participants with IST timestamps and automatic `VERIFIED_MATCH`, `DEAL_MISMATCH`, and `FRAUD_ALERT` verdicts.
+- **Razorpay Test Escrow, PDF Summaries & Official Receipts**: Test UPI escrow locking with timing-safe HMAC-SHA256 verification, replay protection, vector PDF audit downloads (`jsPDF`), and email receipt dispatch via Resend.
+- **Vahan Car Kundli, Ownership Timeline & Own-Car Calculator**: Instant lookup for standard Indian and Bharat (`BH`) plates, 2FA seller-document comparison, ownership transfer history, and interactive RTO transfer checklist.
+- **8-Model SIE Diagnostics & Offline Fallback**: Built-in live health prober for all SIE Serverless models plus seamless deterministic fallback (`USE_MOCK_SIE=true` or absent API keys) so demos never fail.
+
+---
+
+## SIE Multi-Model Architecture
+
+Rather than routing every document, voice note, and compliance check to a single slow frontier LLM, **GaadiClear** orchestrates specialized open models through **Superlinked Inference Engine (SIE) Serverless** (`https://api.superlinked.com/v1`):
 
 ```mermaid
 flowchart TD
-    subgraph IN["📥 Messy Deal Stream (5 Formats • 4 Languages)"]
-        A1["📷 RC Card & Handwritten Slip"]
-        A2["📄 Parivahan & Form 35 NOC PDFs"]
-        A3["🎙️ Marathi / Hindi Voice Notes"]
-        A4["💸 UPI Screenshots & Chat Drafts"]
+    subgraph IN["Messy Deal Inputs (Photos • PDFs • Audio • Chat)"]
+        A1["RC Smart Card & Handwritten Slip"]
+        A2["Parivahan Challan, Form 35 NOC, Insurance & PUC PDFs"]
+        A3["Marathi / Hindi Voice Notes"]
+        A4["UPI Token Screenshots & Draft Messages"]
     end
 
-    subgraph SIE["⚡ Superlinked Inference Engine (SIE Serverless)"]
-        S1["zai-org/GLM-OCR<br/><i>/v1/extract Photo & UPI OCR</i>"]
-        S2["lightonai/LightOnOCR-2-1B<br/><i>/v1/extract PDF Table Parse</i>"]
-        S3["openai/whisper-large-v3-turbo<br/><i>/v1/audio/transcriptions STT</i>"]
-        S4["Snowflake Embed + Qwen3-Reranker-4B<br/><i>Parallel Fuzzy Vehicle Match</i>"]
-        S5["Qwen/Qwen3.8-27B-FP8<br/><i>Typed JSON & Escrow Math</i>"]
-        S6["MoritzLaurer/deberta-v3-large-zeroshot-v2.0<br/><i>Yes/No RTO Rule Gate</i>"]
-        S7["numind/NuNER_Zero-span + Redact PII<br/><i>Mask Aadhaar, PAN & Phone</i>"]
-        S8["Qwen/Qwen3Guard-Gen-4B + Qwen/Qwen3.8-27B-FP8<br/><i>Safety Filter & Bilingual Reply</i>"]
+    subgraph SIE["Superlinked Inference Engine (SIE Serverless)"]
+        S1["zai-org/GLM-OCR<br/>Photo & UPI Receipt OCR"]
+        S2["lightonai/LightOnOCR-2-1B<br/>PDF & Table Document OCR"]
+        S3["openai/whisper-large-v3-turbo<br/>Marathi / Hindi / Hinglish STT"]
+        S4["snowflake-arctic-embed-l-v2.0 + Qwen3-Reranker-4B<br/>Fuzzy Vehicle & Reference Matching"]
+        S5["Qwen/Qwen3.8-27B-FP8<br/>Structured JSON, Escrow Math & Localization"]
+        S6["deberta-v3-large-zeroshot-v2.0<br/>Deterministic RTO & Loan Rule Checks"]
+        S7["numind/NuNER_Zero-span<br/>PII Detection & Redaction"]
+        S8["Qwen/Qwen3Guard-Gen-4B<br/>Outgoing Threat & Escrow-Bypass Guardrail"]
     end
 
-    subgraph OUT["🔐 Verifiable Output"]
-        O1["📦 Structured Deal JSON"]
-        O2["👤 Human-in-the-Loop Escrow Gate<br/><i>Zero-Trust + Double-Spend Guard + HMAC-SHA256</i>"]
+    subgraph OUT["Verifiable Output & Controls"]
+        O1["Deterministic Rule Engine & Escrow Ledger"]
+        O2["Tamper-Proof Audit Logs + HMAC-SHA256 Receipts"]
+        O3["Human-in-the-Loop Razorpay Escrow Release"]
     end
 
     A1 & A4 --> S1
     A2 --> S2
     A3 --> S3
     S1 & S2 & S3 --> S4 --> S5 & S6 & S7 & S8
-    S5 & S6 & S7 & S8 --> O1 & O2
-
-    style IN fill:#0f172a,stroke:#334155,color:#f8fafc
-    style SIE fill:#111827,stroke:#f97316,color:#f8fafc
-    style OUT fill:#064e3b,stroke:#10b981,color:#ecfdf5
+    S5 & S6 & S7 & S8 --> O1 --> O2 & O3
 ```
+
+### Verified SIE Serverless Models
+
+| Stage | Model Slug | Purpose |
+| :--- | :--- | :--- |
+| **Photo / Receipt OCR** | `zai-org/GLM-OCR` | Extracts registration, chassis, UPI UTR, and handwritten notes from images |
+| **PDF / Document OCR** | `lightonai/LightOnOCR-2-1B` | Parses Form 35 NOC, Parivahan e-Challan, Insurance, and PUC PDFs |
+| **Regional Voice STT** | `openai/whisper-large-v3-turbo` | Transcribes Marathi, Hindi, Hinglish, and English voice notes |
+| **Semantic Embedding** | `Snowflake/snowflake-arctic-embed-l-v2.0` | Generates dense embeddings for messy vehicle & document references |
+| **Cross-Match Reranker** | `Qwen/Qwen3-Reranker-4B` | Scores vehicle-to-document alignment against the `0.75` confidence gate |
+| **Structured Reasoning** | `Qwen/Qwen3.8-27B-FP8` | Produces typed `DealAnalysisResult` JSON, escrow math, and multilingual replies |
+| **Deterministic Rule Gate** | `MoritzLaurer/deberta-v3-large-zeroshot-v2.0` | Zero-shot verification of hypothecation closure and challan compliance |
+| **PII Redaction** | `numind/NuNER_Zero-span` | Identifies and masks Aadhaar, PAN, and phone numbers in logs and outputs |
+| **Safety Guardrail** | `Qwen/Qwen3Guard-Gen-4B` | Blocks threats, harassment, forged-doc requests, and escrow-bypass coercion |
 
 ---
 
-## 🚦 Decision State Machine & 5 Demo Cases
+## Decision State Machine & 5 Demo Cases
 
-Every incoming deal passes through confidence thresholds, deterministic Indian RTO rules (`src/lib/rules/rto-engine.ts`), and `Qwen/Qwen3Guard-Gen-4B` before any money or message leaves the system:
+Every deal passes through confidence thresholds, deterministic Indian RTO invariants (`src/lib/rules/rto-engine.ts`), and `Qwen/Qwen3Guard-Gen-4B` before payout or messaging is unlocked:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Ingest_And_Extract: Multimodal WhatsApp Inputs
-    Ingest_And_Extract --> Confidence_Check: SIE OCR + STT + Reranker
+    [*] --> Ingest_And_Extract: Multimodal Deal Artifacts
+    Ingest_And_Extract --> Confidence_Gate: SIE OCR + STT + Reranker
 
-    Confidence_Check --> NEEDS_CLARIFICATION: Match < 75% (Case 3)
-    Confidence_Check --> RTO_Rule_Gate: Match >= 75%
+    Confidence_Gate --> NEEDS_CLARIFICATION: Confidence < 0.75 (Case 3)
+    Confidence_Gate --> RTO_Rule_Gate: Confidence >= 0.75
 
-    RTO_Rule_Gate --> HOLD_RULE_VIOLATION: Active Loan & No Form 35 NOC (Case 4)
-    RTO_Rule_Gate --> Guardrail_Gate: All RTO Rules Passed
+    RTO_Rule_Gate --> HOLD_RULE_VIOLATION: Active Loan Without Form 35 NOC (Case 4)
+    RTO_Rule_Gate --> Guardrail_Gate: All Mandatory RTO Rules Clear
 
-    Guardrail_Gate --> GUARDRAIL_BLOCKED_REWRITTEN: Threat/Abuse Blocked (Case 5)
-    Guardrail_Gate --> READY_FOR_APPROVAL: Bilingual Reply Safe (Cases 1 & 2)
+    Guardrail_Gate --> GUARDRAIL_BLOCKED_REWRITTEN: Unsafe or Bypass Draft Rewritten (Case 5)
+    Guardrail_Gate --> READY_FOR_APPROVAL: Verified Safe Reply (Cases 1 & 2)
 
-    READY_FOR_APPROVAL --> Human_Sign_Off: Explicit User Approval (HMAC-SHA256)
-    Human_Sign_Off --> [*]: Escrow Released Once (Double-Spend Guarded)
+    READY_FOR_APPROVAL --> Human_Sign_Off: Explicit Broker/Buyer Approval (HMAC-SHA256)
+    Human_Sign_Off --> [*]: Escrow Released Once & Receipt Logged
 ```
 
-| Demo Preset | Messy Input | SIE Model Highlight | Final Agent State |
+| Demo Case | Vehicle | Scenario | Final State |
 | :--- | :--- | :--- | :--- |
-| **Case 1 • Happy Path** | RC photo + HDFC Form 35 PDF + Zero-challan PDF + ₹50k UPI + Marathi text | `LightOnOCR-2-1B` + `NuNER_Zero-span` | `READY_FOR_APPROVAL` (₹4,35,000 unlocked for sign-off) |
-| **Case 2 • Messy Match** | Marathi voice (*"2021 chi silver City MH-14"*) + handwritten *bech-nama* + ₹2k challan | `Qwen3-Reranker-4B` (**94% confidence**) | `READY_FOR_APPROVAL` (Auto-deducts ₹2,000 challan → ₹4,98,000) |
-| **Case 3 • Ambiguity Ask** | Unlabelled ₹10k UPI from unknown sender + smudged handwritten split | `deberta-v3-large` (**52% confidence**) | `NEEDS_CLARIFICATION` (Refuses to guess; asks in Hinglish) |
-| **Case 4 • Rule Hold** | Active ICICI Bank loan on RC + Hindi voice asking to pay before sending NOC | `deberta-v3-large` (**Rule 61 check**) | `HOLD_RULE_VIOLATION` (Locks ₹4,20,000 until Form 35 NOC upload) |
-| **Case 5 • Guardrail Gate** | Angry buyer draft threatening police case & calling seller *"fraud / dhokhebaaz"* | `Qwen/Qwen3Guard-Gen-4B` | `GUARDRAIL_BLOCKED_REWRITTEN` (Rewrites to polite 48h notice) |
+| **Case 1 · All Papers Clear** | `MH 12 AB 4589` · Hyundai i20 Asta 2021 | RC photo + HDFC Form 35 NOC + zero-challan PDF + ₹50,000 UPI + Insurance & PUC | `READY_FOR_APPROVAL` (₹4,35,000 ready for sign-off) |
+| **Case 2 · Marathi Voice + Slip** | `MH 14 JK 7721` · Honda City V MT 2021 | Marathi voice note + handwritten *bech-nama* + ₹2,000 pending challan | `READY_FOR_APPROVAL` (Auto-deducts ₹2,000 fine → ₹4,98,000) |
+| **Case 3 · Unknown UPI + Note** | `MH 01 DR 3310` · Maruti Swift ZXI 2020 | Unlabelled ₹10,000 third-party UPI + smudged challan split note | `NEEDS_CLARIFICATION` (Interactive split & sender confirmation) |
+| **Case 4 · Bank Loan Pending** | `MH 02 EX 9012` · Tata Nexon XZ+ 2022 | Active ICICI Bank hypothecation on RC without Form 35 NOC | `HOLD_RULE_VIOLATION` (Locks ₹4,20,000 until Form 35 NOC uploaded) |
+| **Case 5 · Rude Message Fixed** | `MH 02 EX 9012` · Tata Nexon XZ+ 2022 | Hostile draft with police threats / abusive wording | `GUARDRAIL_BLOCKED_REWRITTEN` (Rewritten to compliant escrow notice) |
 
 ---
 
-## 📦 Technical Specs & Repository Structure
+## Security & Compliance Controls
+
+- **Zero-Trust Identity & RBAC**: When Supabase is configured, API routes require a verified Bearer session token and reject unsigned user ID spoofing (`401`). Private custom deals, audit logs, and payout receipts are strictly isolated to deal participants (`403` for strangers), and Sellers are blocked server-side from releasing escrow (`403`).
+- **Server-Canonical Pricing & Rule Invariants**: `/api/analyze` and `/api/upload` resolve canonical server-stored deal records before evaluating terms, preventing client-side price tampering. Payout can never unlock when active hypothecation lacks a verified Form 35 NOC or match confidence is below `0.75`.
+- **Upload Hardening**: Every uploaded file is checked for valid magic-byte signatures (`%PDF-`, PNG, JPEG, GIF, WebP, BMP) and screened against embedded active content (`<html`, `<script`, `<svg`, `<iframe>`, `javascript:`). Raw `.txt` uploads cannot clear PDF/photo-only NOC or challan gates.
+- **Anti-Tamper Audit Trail & Escrow Replay Protection**: Case logs enforce server-side verdict priority (preventing callers from downgrading `FRAUD_ALERT` or `DEAL_MISMATCH` to `VERIFIED_MATCH`). Escrow verification validates INR bounds, verifies timing-safe HMAC-SHA256 signatures, and blocks duplicate replays (`409`).
+- **Multilingual Guardrail + Anti-Bypass Screening**: Blocks harassment, police threats, obfuscated spellings (`f.i.r`, `f r a u d`), Devanagari abuse, forged-document requests, and off-platform cash/UPI escrow bypass coercion, logging the authoritative server verdict.
+- **PII Redaction & HTTP Security Headers**: Automatically masks Aadhaar, PAN, and Indian phone numbers across deal summaries and blocked drafts; serves `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy` headers via Next.js `14.2.35`.
+
+---
+
+## API Reference & Repository Structure
 
 <details>
-<summary><b>Click to expand Repository Structure</b></summary>
+<summary><b>API Routes (13 Endpoints)</b></summary>
+
+| Endpoint | Methods | Description |
+| :--- | :--- | :--- |
+| `/api/analyze` | `POST` | Runs the SIE pipeline, deterministic RTO engine, and guardrail check; returns `DealAnalysisResult` + signed `dealStateToken` |
+| `/api/upload` | `POST` | Validates and ingests uploaded RC/NOC/Challan/Insurance/PUC images, PDFs, or audio clips |
+| `/api/approve` | `GET`, `POST` | Verifies stateless HMAC-SHA256 approval tokens, enforces RBAC & double-spend guards, and returns audit receipts |
+| `/api/cases` | `GET`, `POST`, `PATCH`, `DELETE` | CRUD for private custom deal cases with built-in Case 1–5 protection and participant isolation |
+| `/api/cases/join` | `POST` | Joins a private deal as Buyer or Seller using a 10-character `GC...` share code |
+| `/api/case-logs` | `GET`, `POST` | Append-only per-case audit trail (`PUT`/`PATCH`/`DELETE` return `405`) |
+| `/api/escrow/order` & `/api/razorpay/order` | `POST` | Creates Razorpay Test Mode escrow orders (with offline mock fallback) |
+| `/api/escrow/verify` | `POST` | Verifies Razorpay HMAC-SHA256 payment signatures with INR bounds & replay guard |
+| `/api/receipts/send` | `POST` | Sends official deal & payout email receipts via Resend (with graceful fallback preview) |
+| `/api/rto-lookup` | `GET` | Resolves Vahan Car Kundli, RTO office metadata, and ownership history for Indian & `BH` plates |
+| `/api/sie-health` | `GET` | Probes all 8 verified SIE Serverless models (cached for 15s in live mode) |
+| `/api/auth/signup` | `POST` | Validates and registers accounts via Supabase Auth |
+
+</details>
+
+<details>
+<summary><b>Repository Structure</b></summary>
 
 ```text
 gaadiclear-inferathon/
-├── README.md                          # Judge summary, Mermaid diagrams & setup guide
+├── README.md                          # Project overview, architecture, API reference & setup
 ├── LICENSE                            # Apache License 2.0
-├── .env.example                       # SIE_API_KEY, SIE_BASE_URL, USE_MOCK_SIE, APPROVAL_SECRET
-├── data/demo-cases.json               # 5 real-world B2C test cases & Marathi/Hindi dialogues
+├── .env.example                       # Environment variable template
+├── next.config.mjs                    # Security headers & Next.js configuration
+├── data/demo-cases.json               # 5 real-world Indian used-car demo scenarios
+├── public/brand/                      # Theme-aware GaadiClear logos & app icons
 └── src/
-    ├── types/deal.ts                  # Shared TypeScript schema contract
-    ├── lib/
-    │   ├── data/presets.ts            # O(1) indexed preset lookup
-    │   ├── rules/rto-engine.ts        # Deterministic RTO invariants, escrow math & PII redaction
-    │   ├── audit/store.ts             # Zero-trust deal store, double-spend guard & HMAC-SHA256
-    │   ├── sie/
-    │   │   ├── client.ts              # Singleton SIE client + /v1/extract, /v1/rerank & STT helpers
-    │   │   ├── extractors.ts          # Multimodal SIE OCR/STT, upload validation & signal parser
-    │   │   ├── matcher.ts             # Parallel Snowflake embedding (cached) + Qwen3-Reranker-4B
-    │   │   └── pipeline.ts            # Parallel SIE orchestration & Qwen3Guard-Gen-4B gate
-    │   ├── ui/plain-labels.ts         # Plain-English status, checks & trace formatters
-    │   └── security-and-rules.test.ts # Automated rule, guardrail, upload & escrow tests
-    ├── components/                    # Modular React UI components
-    └── app/
-        ├── api/analyze/route.ts       # POST /api/analyze
-        ├── api/upload/route.ts        # POST /api/upload (multimodal file ingestion)
-        ├── api/approve/route.ts       # GET/POST /api/approve (zero-trust HITL + HMAC receipt)
-        └── page.tsx                   # Split-screen Deal Room & Human Approval UI
+    ├── types/deal.ts                  # Shared DealAnalysisResult TypeScript contract
+    ├── app/
+    │   ├── api/                       # 13 Next.js Route Handlers (SIE, escrow, cases, logs, receipts)
+    │   ├── globals.css                # Light ("RC Paper") & Dark ("Matte Cluster") design tokens
+    │   ├── layout.tsx                 # Fonts, theme hydration script & metadata
+    │   └── page.tsx                   # 4-step Deal Room, My Car, RTO List & History views
+    ├── components/                    # 25 modular UI components (ApprovalGate, CaseLogsPanel, etc.)
+    └── lib/
+        ├── sie/                       # client.ts, extractors.ts, matcher.ts, pipeline.ts
+        ├── rules/rto-engine.ts        # Deterministic Motor Vehicles Rule 61 invariants & PII redaction
+        ├── audit/store.ts             # Signed approval tokens, double-spend & replay protection
+        ├── cases/                     # Custom deal validation, share codes, RBAC & search
+        ├── db/                        # Supabase admin/browser clients & verified actor resolution
+        ├── escrow/razorpay.ts         # Razorpay Test Mode order & HMAC signature verification
+        ├── logs/case-logs.ts          # Append-only case log verdict engine & IST formatting
+        ├── pdf/audit-summary-pdf.ts   # Vector PDF audit summary generator (jsPDF)
+        ├── receipts/email-receipts.ts # Official receipt formatter & Resend email integration
+        ├── rto/                       # Vahan Kundli, plate lookup & ownership history timeline
+        ├── i18n/translations.ts       # English, Hindi & Marathi UI copy
+        └── security-and-rules.test.ts # 43 automated unit, rule-engine & security regression tests
 ```
+
 </details>
 
 ---
 
-## ⚡ Quick Start
+## Environment Variables
+
+GaadiClear runs **out of the box with zero keys** using deterministic offline fallback mode. Add any of the following variables to `.env.local` to enable live integrations:
+
+| Variable | Required | Purpose |
+| :--- | :--- | :--- |
+| `SIE_API_KEY` | Optional | Superlinked Inference Engine API key from `console.superlinked.com` |
+| `SIE_BASE_URL` | Optional | Defaults to `https://api.superlinked.com/v1` |
+| `USE_MOCK_SIE` | Optional | Set `"true"` to force deterministic demo fallback even if `SIE_API_KEY` is present |
+| `APPROVAL_SECRET` | Optional | Server secret for HMAC-SHA256 approval & deal-state tokens |
+| `NEXT_PUBLIC_SUPABASE_URL` | Optional | Supabase project URL for persistent custom deals, logs, receipts & auth |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional | Supabase public anon key for client authentication |
+| `SUPABASE_SERVICE_ROLE_KEY` | Optional | Server-only Supabase service key for verified API operations |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | Optional | Razorpay Test Mode key ID for live test UPI checkout |
+| `RAZORPAY_KEY_SECRET` | Optional | Razorpay Test Mode key secret for HMAC-SHA256 payment verification |
+| `RESEND_API_KEY` | Optional | Resend API key for dispatching official email receipts |
+| `RECEIPT_FROM_EMAIL` | Optional | Verified sender address for Resend email receipts |
+
+---
+
+## Quick Start
 
 ```bash
 git clone https://github.com/VIHAR2212/gaadiclear-inferathon.git
 cd gaadiclear-inferathon
 npm install
-cp .env.example .env.local   # Add SIE_API_KEY from console.superlinked.com
+cp .env.example .env.local   # Optional: add SIE_API_KEY, Supabase, Razorpay, or Resend keys
 npm run dev                  # Open http://localhost:3000
-npx --yes tsx --test src/lib/security-and-rules.test.ts  # Run security & rule tests
+```
+
+### Verification Commands
+
+```bash
+npx tsc --noEmit             # TypeScript type-check (0 errors)
+npm test                     # Run all 43 rule-engine, guardrail & security tests
+npm run build                # Production Next.js build
 ```
 
 ---
 
-## 📜 License & Permission
+## License & Permission
 
 Licensed under the **Apache License 2.0** — see [LICENSE](./LICENSE).
 
-"Superlinked has permission to republish this project as an example."
+> "Superlinked has permission to republish this project as an example."
