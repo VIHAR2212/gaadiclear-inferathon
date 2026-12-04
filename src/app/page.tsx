@@ -1304,14 +1304,32 @@ export default function GaadiClearDashboard() {
           <div className="flex items-center gap-2 shrink-0">
             <a
               href="#top"
+              aria-label="GaadiClear"
               onClick={(e) => {
                 e.preventDefault();
                 setActiveTab("deals");
                 handleBackToCases();
               }}
-              className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)] whitespace-nowrap shrink-0 rounded"
+              className="inline-flex items-center shrink-0 rounded py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              GaadiClear
+              <img
+                src="/brand/gaadiclear-logo-light.png"
+                alt="GaadiClear"
+                width={555}
+                height={180}
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="h-[30px] sm:h-[34px] w-auto object-contain select-none block [html[data-ax-mode='dark']_&]:hidden"
+              />
+              <img
+                src="/brand/gaadiclear-logo-dark.png"
+                alt="GaadiClear"
+                width={555}
+                height={180}
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="h-[30px] sm:h-[34px] w-auto object-contain select-none hidden [html[data-ax-mode='dark']_&]:block"
+              />
             </a>
 
             {supabaseConnected && (

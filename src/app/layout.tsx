@@ -18,6 +18,16 @@ export const metadata: Metadata = {
   title: "GaadiClear | Used-Car Document Check & Safe Escrow Payouts",
   description:
     "Check Indian used-car papers, bank loans, traffic fines, and WhatsApp voice notes before safely paying the seller.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/brand/gaadiclear-icon.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [
+      { url: "/brand/gaadiclear-icon.png", type: "image/png", sizes: "180x180" },
+    ],
+    shortcut: "/favicon.ico",
+  },
   openGraph: {
     title: "GaadiClear | Used-Car Document Check & Safe Escrow Payouts",
     description:
