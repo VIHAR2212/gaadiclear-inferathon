@@ -2371,3 +2371,150 @@ test("High-Value Razorpay Escrow Cap, Multi-Party Email Receipt Routing, HTML Es
   }
 });
 
+test("Form 35 NOC, Insurance & PUC Upload Sync: binary PDF uploads immediately verify paper card, unlock Loan NOC, and persist analysis_json", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevMockSie = process.env.USE_MOCK_SIE;
+  try {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.USE_MOCK_SIE = "true";
+
+    const case4 = getPresetById("case-4")!;
+    const minimalPdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF", "latin1");
+
+    // 1. Upload genuine PDF under Paper Type "form35_noc" on Case 4
+    const nocFd = new FormData();
+    nocFd.append("caseId", "case-4");
+    nocFd.append("docCategory", "form35_noc");
+    nocFd.append(
+      "file",
+      new File([minimalPdfBytes], "icici_form35_noc.pdf", { type: "application/pdf" })
+    );
+    const nocRes = await uploadPost(
+      new NextRequest("http://localhost:3000/api/upload", {
+        method: "POST",
+        body: nocFd,
+      })
+    );
+    assert.equal(nocRes.status, 200);
+    const nocData = await nocRes.json();
+    assert.equal(nocData.ok, true);
+    assert.equal(nocData.effectiveCategory, "form35_noc");
+    assert.equal(nocData.loanActive, false);
+    assert.equal(nocData.result.extracted_records.hypothecation.form_35_noc_verified, true);
+    assert.equal(nocData.result.status, "READY_FOR_APPROVAL");
+    assert.equal(nocData.result.escrow_calculation.payout_unlocked, true);
+
+    // Paper card must render Verified emerald badge & Verified — Hypothecation Terminated (never Unverified/Check)
+    const parsedNocCard = parseArtifactFacts(nocData.artifact);
+    assert.equal(parsedNocCard.statusTone, "ok");
+    assert.equal(parsedNocCard.statusLabel, "Verified");
+    assert.equal(parsedNocCard.facts[0]?.value, "Verified — Hypothecation Terminated");
+
+    // 2. Upload genuine PDFs for Vehicle Insurance & PUC Certificate -> Rows 4 & 5 flip to OK immediately
+    const insFd = new FormData();
+    insFd.append("caseId", "case-4");
+    insFd.append("docCategory", "insurance");
+    insFd.append(
+      "file",
+      new File([minimalPdfBytes], "motor_insurance_policy.pdf", { type: "application/pdf" })
+    );
+    const insRes = await uploadPost(
+      new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: insFd })
+    );
+    assert.equal(insRes.status, 200);
+    const insData = await insRes.json();
+    assert.equal(insData.ok, true);
+
+    const pucFd = new FormData();
+    pucFd.append("caseId", "case-4");
+    pucFd.append("docCategory", "puc");
+    pucFd.append(
+      "file",
+      new File([minimalPdfBytes], "vehicle_puc_cert.pdf", { type: "application/pdf" })
+    );
+    const pucRes = await uploadPost(
+      new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: pucFd })
+    );
+    assert.equal(pucRes.status, 200);
+    const pucData = await pucRes.json();
+    assert.equal(pucData.ok, true);
+
+    const checksAfterAll = buildFiveMandatoryChecks(
+      pucData.result,
+      [...case4.artifacts, nocData.artifact, insData.artifact, pucData.artifact],
+      "en"
+    );
+    const rowLoan = checksAfterAll.find((c) => c.id === "check-loan");
+    const rowIns = checksAfterAll.find((c) => c.id === "check-insurance");
+    const rowPuc = checksAfterAll.find((c) => c.id === "check-puc");
+    assert.equal(rowLoan?.state, "passed");
+    assert.equal(rowLoan?.stateLabel, "OK");
+    assert.ok(rowLoan?.explanation.includes("Form 35 Bank NOC verified"));
+    assert.equal(rowIns?.state, "passed");
+    assert.equal(rowIns?.stateLabel, "OK");
+    assert.equal(rowPuc?.state, "passed");
+    assert.equal(rowPuc?.stateLabel, "OK");
+
+    // 3. Persist updated analysis_json to PATCH /api/cases and confirm reload keeps Loan NOC unlocked
+    const createRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "MH 02 EX 9012",
+          carName: "Tata Nexon XZ+ 2022",
+          sellerName: "Vivek Nair",
+          buyerName: "Rohit Sharma",
+          agreedPriceInr: 950000,
+          tokenPaidInr: 50000,
+          userId: "user-noc-persist",
+        }),
+      })
+    );
+    assert.equal(createRes.status, 201);
+    const createdPayload = await createRes.json();
+
+    const patchRes = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: createdPayload.case.id,
+          userId: "user-noc-persist",
+          loanCleared: true,
+          analysisJson: nocData.result,
+          uploadedArtifacts: [nocData.artifact, insData.artifact, pucData.artifact],
+        }),
+      })
+    );
+    assert.equal(patchRes.status, 200);
+    const patchedPayload = await patchRes.json();
+    assert.equal(patchedPayload.case.loanCleared, true);
+
+    const rebuiltPreset = buildCustomCasePreset(patchedPayload.case);
+    assert.equal(rebuiltPreset.expectedResult.extracted_records.hypothecation.form_35_noc_verified, true);
+    assert.equal(rebuiltPreset.expectedResult.escrow_calculation.payout_unlocked, true);
+    assert.equal(rebuiltPreset.expectedResult.status, "READY_FOR_APPROVAL");
+
+    await casesDelete(
+      new NextRequest(
+        `http://localhost:3000/api/cases?id=${encodeURIComponent(createdPayload.case.id)}&userId=user-noc-persist`,
+        { method: "DELETE" }
+      )
+    );
+
+    // Restore clean Case 4 seeded state
+    saveVerifiedDealState("case-4", case4.expectedResult);
+  } finally {
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (prevMockSie !== undefined) process.env.USE_MOCK_SIE = prevMockSie;
+    else delete process.env.USE_MOCK_SIE;
+  }
+});
+
+

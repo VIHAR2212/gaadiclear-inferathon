@@ -448,6 +448,19 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
+  const wantsAnalysisUpdate =
+    body?.analysisJson !== undefined ||
+    body?.analysis_json !== undefined ||
+    body?.uploadedArtifacts !== undefined ||
+    body?.loanCleared !== undefined;
+
+  if (wantsAnalysisUpdate && !canUserAccessDeal(existing, actor.userId || null)) {
+    return NextResponse.json(
+      { ok: false, error: "You do not have permission to update verification state on this deal." },
+      { status: 403 }
+    );
+  }
+
   const nextBuyerCanEdit =
     typeof body?.buyerCanEdit === "boolean"
       ? body.buyerCanEdit
@@ -493,6 +506,18 @@ export async function PATCH(req: NextRequest) {
       body?.brokerEmail !== undefined || body?.broker_email !== undefined
         ? String(body?.brokerEmail ?? body?.broker_email ?? "")
         : existing.brokerEmail || "",
+    loanCleared:
+      typeof body?.loanCleared === "boolean"
+        ? body.loanCleared
+        : existing.loanCleared,
+    analysisJson:
+      body?.analysisJson !== undefined || body?.analysis_json !== undefined
+        ? body?.analysisJson ?? body?.analysis_json
+        : existing.analysisJson,
+    uploadedArtifacts:
+      Array.isArray(body?.uploadedArtifacts)
+        ? body.uploadedArtifacts
+        : existing.uploadedArtifacts,
   });
 
   if (!updated) {

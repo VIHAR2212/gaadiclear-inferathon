@@ -85,6 +85,9 @@ export interface CustomCaseRecord {
   sellerUserId: string | null;
   buyerCanEdit: boolean;
   sellerCanEdit: boolean;
+  loanCleared?: boolean;
+  analysisJson?: DealAnalysisResult | null;
+  uploadedArtifacts?: IncomingArtifact[];
 }
 
 export interface NewCustomCaseInput {
@@ -402,6 +405,36 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     obj.brokerEmail ?? obj.broker_email ?? (creatorRole === "broker" ? userEmail : "")
   );
 
+  const loanCleared =
+    typeof obj.loanCleared === "boolean"
+      ? obj.loanCleared
+      : typeof obj.loan_cleared === "boolean"
+      ? obj.loan_cleared
+      : undefined;
+
+  const rawAnalysis = obj.analysisJson ?? obj.analysis_json;
+  const analysisJson =
+    rawAnalysis &&
+    typeof rawAnalysis === "object" &&
+    typeof (rawAnalysis as DealAnalysisResult).deal_id === "string" &&
+    (rawAnalysis as DealAnalysisResult).vehicle_match &&
+    (rawAnalysis as DealAnalysisResult).extracted_records
+      ? (rawAnalysis as DealAnalysisResult)
+      : undefined;
+
+  const rawUploaded = obj.uploadedArtifacts ?? obj.uploaded_artifacts;
+  const uploadedArtifacts = Array.isArray(rawUploaded)
+    ? (rawUploaded as IncomingArtifact[])
+        .filter(
+          (item) =>
+            item &&
+            typeof item === "object" &&
+            typeof item.id === "string" &&
+            typeof item.rawContent === "string"
+        )
+        .slice(-10)
+    : undefined;
+
   return {
     id,
     caseNumber,
@@ -425,6 +458,9 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     sellerUserId,
     buyerCanEdit,
     sellerCanEdit,
+    ...(loanCleared !== undefined ? { loanCleared } : {}),
+    ...(analysisJson ? { analysisJson } : {}),
+    ...(uploadedArtifacts && uploadedArtifacts.length > 0 ? { uploadedArtifacts } : {}),
   };
 }
 
@@ -553,8 +589,14 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
   const chassisLast5 = deterministicDigits(`${regNo}#chassis`, 5);
   const utrCode = `UTR${deterministicDigits(`${regNo}#${record.tokenPaidInr}`, 9)}`;
   const rtoOffice = kundli?.rtoOffice || "Regional Transport Office";
-  const loanActive = kundli ? kundli.loanActive : false;
-  const financier = loanActive && kundli ? kundli.hypothecationBank : null;
+  const kundliLoanActive = kundli ? kundli.loanActive : false;
+  const savedNocVerified = Boolean(
+    record.loanCleared ||
+      (record.analysisJson?.extracted_records?.hypothecation?.form_35_noc_verified &&
+        record.analysisJson?.vehicle_match?.registration_number?.toUpperCase() === regNo)
+  );
+  const loanActive = savedNocVerified ? false : kundliLoanActive;
+  const financier = kundliLoanActive && kundli ? kundli.hypothecationBank : null;
   const challanCount = kundli ? kundli.pendingChallanCount : 0;
   const challanTotal = kundli ? kundli.pendingChallanAmountInr : 0;
 
@@ -760,12 +802,30 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
     sie_trace: sieTrace,
   };
 
+  const mergedArtifacts =
+    record.uploadedArtifacts && record.uploadedArtifacts.length > 0
+      ? [...artifacts, ...record.uploadedArtifacts]
+      : artifacts;
+
+  const finalExpected =
+    record.analysisJson &&
+    record.analysisJson.vehicle_match?.registration_number?.toUpperCase() === regNo
+      ? enforceDealInvariants({
+          ...record.analysisJson,
+          extracted_records: {
+            ...record.analysisJson.extracted_records,
+            agreed_price_inr: record.agreedPriceInr,
+            token_paid_upi_inr: record.tokenPaidInr,
+          },
+        })
+      : enforceDealInvariants(baseAnalysis);
+
   return {
     id: record.id,
     badge: `Case ${record.caseNumber}`,
     title: record.title,
     subtitle: `${regNo} · ${record.carName}`,
-    artifacts,
-    expectedResult: enforceDealInvariants(baseAnalysis),
+    artifacts: mergedArtifacts,
+    expectedResult: finalExpected,
   };
 }

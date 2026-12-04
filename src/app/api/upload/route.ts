@@ -254,22 +254,42 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const dealReg = selected.expectedResult.vehicle_match.registration_number;
+    const dealChassis5 = selected.expectedResult.vehicle_match.chassis_last_5;
+    const dealFinancier = selected.expectedResult.extracted_records.hypothecation.financier;
+    const dealOwner =
+      canonicalCustomCase?.sellerName ||
+      generateVahanCarKundli(dealReg).kundli?.ownerName ||
+      undefined;
+
     const extracted = await extractUploadedArtifact({
       buffer,
       mimeType,
       rawFilename: fileEntry.name || "upload",
       sender,
       docCategory,
+      dealContext: {
+        registrationNumber: dealReg,
+        chassisLast5: dealChassis5,
+        financier: dealFinancier,
+        ownerName: dealOwner,
+      },
     });
 
     const allUploadedForCase = addUploadedArtifactForCase(selected.id, extracted.artifact);
     const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
     const verified = saveVerifiedDealState(selected.id, result);
     const dealStateToken = issueDealStateToken(selected.id, verified);
+    const loanActive = Boolean(
+      verified.extracted_records.hypothecation.active_on_rc &&
+        !verified.extracted_records.hypothecation.form_35_noc_verified
+    );
 
     return NextResponse.json({
       ok: true,
       sanitizedFilename: extracted.sanitizedFilename,
+      effectiveCategory: extracted.effectiveCategory,
+      loanActive,
       artifact: extracted.artifact,
       result: verified,
       dealStateToken,

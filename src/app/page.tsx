@@ -15,6 +15,7 @@ import {
   ScrollText,
   ShieldCheck,
   Sun,
+  Upload,
   User,
 } from "lucide-react";
 import { DealAnalysisResult, DemoCasePreset, IncomingArtifact } from "@/types/deal";
@@ -149,6 +150,8 @@ export default function GaadiClearDashboard() {
   const [customDraft, setCustomDraft] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
+  const [uploadingCategory, setUploadingCategory] = useState<UploadDocumentCategory | null>(null);
+  const bannerNocInputRef = useRef<HTMLInputElement | null>(null);
   const [submittingAction, setSubmittingAction] = useState<
     "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW" | null
   >(null);
@@ -1080,12 +1083,16 @@ export default function GaadiClearDashboard() {
   );
 
   const submitUploadForm = useCallback(
-    async (formData: FormData) => {
+    async (formData: FormData, categoryHint: UploadDocumentCategory | null = null) => {
       activeRequestRef.current?.abort();
       setLoading(false);
       setUploading(true);
+      setUploadingCategory(categoryHint);
       setWhatsappReceipt(null);
       setPayoutReceipt(null);
+      const wasLoanBlockedBefore =
+        analysis.extracted_records.hypothecation.active_on_rc &&
+        !analysis.extracted_records.hypothecation.form_35_noc_verified;
       try {
         const headers: HeadersInit = {};
         if (authUser?.accessToken) {
@@ -1107,14 +1114,77 @@ export default function GaadiClearDashboard() {
 
         const uploadedArt = data.artifact as IncomingArtifact | undefined;
         const updatedResult = data.result as DealAnalysisResult | undefined;
+        const effectiveCategory =
+          (data.effectiveCategory as UploadDocumentCategory | undefined) || categoryHint || "auto";
+
+        const nextUploadedList = uploadedArt
+          ? [...uploadedArtifacts, uploadedArt]
+          : uploadedArtifacts;
 
         if (uploadedArt) {
-          setUploadedArtifacts((prev) => [...prev, uploadedArt]);
+          setUploadedArtifacts(nextUploadedList);
         }
         if (updatedResult) {
           setAnalysis(updatedResult);
         }
         setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
+
+        const nocJustVerified = Boolean(
+          updatedResult &&
+            updatedResult.extracted_records.hypothecation.form_35_noc_verified &&
+            (wasLoanBlockedBefore || effectiveCategory === "form35_noc")
+        );
+
+        // Persist updated analysis_json & uploadedArtifacts for custom cases (Supabase + localStorage)
+        if (selectedPreset && updatedResult) {
+          const customRec = customCaseMap.get(selectedPreset.id);
+          if (customRec) {
+            const loanCleared = Boolean(
+              updatedResult.extracted_records.hypothecation.form_35_noc_verified
+            );
+            const locallyUpdated: CustomCaseRecord = {
+              ...customRec,
+              loanCleared,
+              analysisJson: updatedResult,
+              uploadedArtifacts: nextUploadedList.slice(-10),
+            };
+            setCustomCases((prev) =>
+              prev.map((item) => (item.id === locallyUpdated.id ? locallyUpdated : item))
+            );
+            upsertCaseInLocalStorage(locallyUpdated);
+
+            const patchHeaders: HeadersInit = { "Content-Type": "application/json" };
+            if (authUser?.accessToken) {
+              patchHeaders.Authorization = `Bearer ${authUser.accessToken}`;
+            }
+            void fetch("/api/cases", {
+              method: "PATCH",
+              headers: patchHeaders,
+              body: JSON.stringify({
+                id: customRec.id,
+                userId: authUser?.id || "",
+                loanCleared,
+                analysisJson: updatedResult,
+                uploadedArtifacts: nextUploadedList.slice(-10),
+              }),
+            })
+              .then((r) => r.json())
+              .then((patchData) => {
+                if (patchData?.ok && patchData.case) {
+                  const parsed = parseCustomCaseRecord(patchData.case);
+                  if (parsed) {
+                    setCustomCases((prev) =>
+                      prev.map((item) => (item.id === parsed.id ? parsed : item))
+                    );
+                    upsertCaseInLocalStorage(parsed);
+                  }
+                }
+              })
+              .catch(() => {
+                // Local state & localStorage already updated cleanly
+              });
+          }
+        }
 
         if (selectedPreset && uploadedArt) {
           const chassisMismatch = updatedResult
@@ -1126,9 +1196,18 @@ export default function GaadiClearDashboard() {
               !updatedResult.extracted_records.hypothecation.form_35_noc_verified &&
               /\b(closed|settled|no\s+dues)\b/i.test(uploadedArt.rawContent)
           );
+
+          const logAction = nocJustVerified
+            ? "Form 35 Bank NOC uploaded & verified — Loan NOC unlocked"
+            : effectiveCategory === "insurance"
+            ? "Vehicle Insurance Policy uploaded & verified"
+            : effectiveCategory === "puc"
+            ? "PUC Certificate uploaded & verified"
+            : `Uploaded Document: ${uploadedArt.label}`;
+
           void appendCaseLog({
             caseId: selectedPreset.id,
-            action: `Uploaded Document: ${uploadedArt.label}`,
+            action: logAction,
             details: uploadedArt.rawContent.slice(0, 220),
             chassisMismatch,
             falseLoanClosureClaim: falseLoanClaim,
@@ -1136,19 +1215,25 @@ export default function GaadiClearDashboard() {
         }
 
         toast.success(
-          dict.toasts.uploadSuccessTitle,
-          `${dict.errors.uploadSuccessPrefix} "${data.artifact?.label || "Uploaded File"}" ${dict.errors.uploadSuccessSuffix}`
+          nocJustVerified ? "Form 35 NOC Verified · Payout Unlocked" : dict.toasts.uploadSuccessTitle,
+          nocJustVerified
+            ? "Loan NOC cleared — Deal is now Safe and Step 4 Pay is unlocked."
+            : `${dict.errors.uploadSuccessPrefix} "${data.artifact?.label || "Uploaded File"}" ${dict.errors.uploadSuccessSuffix}`
         );
       } catch {
         toast.error(dict.toasts.uploadFailedTitle, dict.errors.uploadNetwork);
       } finally {
         setUploading(false);
+        setUploadingCategory(null);
       }
     },
     [
+      analysis.extracted_records.hypothecation.active_on_rc,
+      analysis.extracted_records.hypothecation.form_35_noc_verified,
       appendCaseLog,
       authUser?.accessToken,
       authUser?.id,
+      customCaseMap,
       dict.errors.uploadInvalid,
       dict.errors.uploadNetwork,
       dict.errors.uploadSuccessPrefix,
@@ -1157,6 +1242,7 @@ export default function GaadiClearDashboard() {
       dict.toasts.uploadSuccessTitle,
       selectedPreset,
       toast,
+      uploadedArtifacts,
     ]
   );
 
@@ -1172,7 +1258,7 @@ export default function GaadiClearDashboard() {
       if (customRecord) {
         formData.append("customCase", JSON.stringify(customRecord));
       }
-      await submitUploadForm(formData);
+      await submitUploadForm(formData, docCategory);
     },
     [activeDealRole, customCaseMap, selectedPreset, submitUploadForm]
   );
@@ -1186,7 +1272,7 @@ export default function GaadiClearDashboard() {
     if (customRecord) {
       formData.append("customCase", JSON.stringify(customRecord));
     }
-    submitUploadForm(formData);
+    submitUploadForm(formData, "form35_noc");
   }, [customCaseMap, selectedPreset, submitUploadForm]);
 
   const handleAddSampleInsurance = useCallback(() => {
@@ -1198,7 +1284,7 @@ export default function GaadiClearDashboard() {
     if (customRecord) {
       formData.append("customCase", JSON.stringify(customRecord));
     }
-    submitUploadForm(formData);
+    submitUploadForm(formData, "insurance");
   }, [customCaseMap, selectedPreset, submitUploadForm]);
 
   const handleAddSamplePuc = useCallback(() => {
@@ -1210,7 +1296,7 @@ export default function GaadiClearDashboard() {
     if (customRecord) {
       formData.append("customCase", JSON.stringify(customRecord));
     }
-    submitUploadForm(formData);
+    submitUploadForm(formData, "puc");
   }, [customCaseMap, selectedPreset, submitUploadForm]);
 
   const activePartySummary = useMemo(
@@ -1927,16 +2013,37 @@ export default function GaadiClearDashboard() {
                         analysis={analysis}
                         artifacts={combinedArtifacts}
                         language={language}
+                        uploading={uploading}
+                        uploadingCategory={uploadingCategory}
+                        onUploadCategoryFile={handleUploadFile}
                       />
 
                       {hasPendingLoanNoc && (
-                        <div className="px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] border-l-[3px] border-l-[var(--danger-ink)] flex flex-wrap items-center justify-between gap-2.5">
+                        <div
+                          data-testid="pending-noc-alert-banner"
+                          className="px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] border-l-[3px] border-l-[var(--danger-ink)] flex flex-wrap items-center justify-between gap-2.5"
+                        >
                           <span className="text-[12.5px] font-medium text-[var(--danger-ink)]">
                             {isSellerRole
-                              ? "Upload Form 35 NOC in Step 2 Papers to clear bank loan hold."
+                              ? "Upload Form 35 NOC to clear bank loan hold."
                               : "Upload Form 35 NOC to unlock payout."}
                           </span>
                           <div className="flex items-center gap-1.5">
+                            <input
+                              ref={bannerNocInputRef}
+                              type="file"
+                              accept="image/*,.pdf"
+                              aria-label="Upload Form 35 NOC file"
+                              data-testid="banner-noc-file-input"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  void handleUploadFile(file, "form35_noc");
+                                  e.target.value = "";
+                                }
+                              }}
+                              className="hidden"
+                            />
                             {canUseSampleNoc && (
                               <AstryxButton
                                 variant="secondary"
@@ -1952,11 +2059,23 @@ export default function GaadiClearDashboard() {
                               </AstryxButton>
                             )}
                             <AstryxButton
-                              variant="ghost"
-                              onClick={() => setDealStep("papers")}
-                              className="min-h-[36px] px-2.5 py-1 text-xs"
+                              variant="primary"
+                              disabled={uploading}
+                              data-testid="banner-upload-noc-btn"
+                              onClick={() => {
+                                if (bannerNocInputRef.current) {
+                                  bannerNocInputRef.current.value = "";
+                                  bannerNocInputRef.current.click();
+                                }
+                              }}
+                              className="min-h-[36px] px-3 py-1 text-xs"
                             >
-                              <span>{dict.chooseFile}</span>
+                              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>
+                                {uploading && uploadingCategory === "form35_noc"
+                                  ? "Reading..."
+                                  : "Upload"}
+                              </span>
                             </AstryxButton>
                           </div>
                         </div>

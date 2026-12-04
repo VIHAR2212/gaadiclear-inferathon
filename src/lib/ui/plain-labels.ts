@@ -320,34 +320,74 @@ export function parseArtifactFacts(artifact: IncomingArtifact): ParsedArtifactSu
     };
   }
 
-  // 3. Bank Form 35 NOC PDF
-  if (/FORM\s*35/i.test(raw) || /TERMINATION\s+OF\s+.*HYPOTHECATION/i.test(raw)) {
+  // 3. Bank Form 35 NOC PDF / Photo
+  if (
+    /FORM\s*35/i.test(raw) ||
+    /TERMINATION\s+OF\s+.*HYPOTHECATION/i.test(raw) ||
+    /FORM\s*35|\bNOC\b/i.test(artifact.label)
+  ) {
     const isNegated = /\b(NOT\s+CLOSED|NOT\s+SETTLED|PENDING|REJECTED|DENIED)\b/i.test(raw);
-    const isClosed = !isNegated && /\b(CLOSED|SETTLED|TERMINATED|NO\s+DUES)\b/i.test(raw);
+    const isClosed =
+      !isNegated && /\b(CLOSED|SETTLED|TERMINATED|NO\s+DUES|VERIFIED)\b/i.test(raw);
     const loanAcMatch = raw.match(/Loan\s*A\/C\s*([A-Z0-9-]+)/i);
+    const financierMatch = raw.match(/Financier\s*:\s*([^|]+)/i);
     const chassisMatch = raw.match(/Chassis(?:\s+ending)?\s*[:#]?\s*([A-Z0-9]{5,17})/i);
     const regMatch = raw.match(/\b([A-Z]{2}\d{1,2}[A-Z]{1,3}\d{3,4})\b/i);
-    const bankMatch = raw.match(/\b(HDFC|ICICI|SBI|AXIS|KOTAK|BAJAJ)\s+BANK(?:\s+LTD)?/i);
+    const bankMatch = raw.match(
+      /\b(HDFC|ICICI|SBI|AXIS|KOTAK|BAJAJ|IDFC|YES)\s+(?:BANK|FINANCE|MAHINDRA|FIRST)?(?:\s+LTD)?/i
+    );
+
+    const isUploadedNoc =
+      /HYPOTHECATION\s+TERMINATED/i.test(raw) ||
+      artifact.id.startsWith("upload-") ||
+      artifact.id.startsWith("demo-noc-");
 
     const facts: ParsedArtifactFact[] = [
-      { label: "Status", value: isClosed ? "Closed" : "Unverified" },
+      {
+        label: "Status",
+        value: isClosed
+          ? isUploadedNoc
+            ? "Verified — Hypothecation Terminated"
+            : "Closed"
+          : "Unverified",
+      },
     ];
-    if (loanAcMatch) {
-      facts.push({ label: "Loan A/C", value: loanAcMatch[1] });
-    } else if (bankMatch) {
-      facts.push({ label: "Bank", value: `${bankMatch[1].toUpperCase()} Ltd` });
-    }
-    if (chassisMatch) {
-      facts.push({ label: "Chassis", value: `…${chassisMatch[1].slice(-5)}` });
-    }
-    if (regMatch) {
-      facts.push({ label: "Reg No", value: formatIndianPlate(regMatch[1]) });
+    if (isUploadedNoc) {
+      if (financierMatch && financierMatch[1].trim()) {
+        facts.push({ label: "Financier", value: compactBankLabel(financierMatch[1].trim()) });
+      } else if (bankMatch) {
+        facts.push({ label: "Financier", value: compactBankLabel(bankMatch[0].trim()) });
+      }
+      if (loanAcMatch) {
+        facts.push({ label: "Loan A/C", value: loanAcMatch[1] });
+      } else if (isClosed) {
+        facts.push({ label: "Loan", value: "Loan Closed" });
+      }
+      if (regMatch) {
+        facts.push({ label: "Reg No", value: formatIndianPlate(regMatch[1]) });
+      } else if (chassisMatch) {
+        facts.push({ label: "Chassis", value: `…${chassisMatch[1].slice(-5)}` });
+      }
+    } else {
+      if (loanAcMatch) {
+        facts.push({ label: "Loan A/C", value: loanAcMatch[1] });
+      } else if (financierMatch && financierMatch[1].trim()) {
+        facts.push({ label: "Financier", value: compactBankLabel(financierMatch[1].trim()) });
+      } else if (bankMatch) {
+        facts.push({ label: "Bank", value: compactBankLabel(bankMatch[0].trim()) });
+      }
+      if (chassisMatch) {
+        facts.push({ label: "Chassis", value: `…${chassisMatch[1].slice(-5)}` });
+      }
+      if (regMatch) {
+        facts.push({ label: "Reg No", value: formatIndianPlate(regMatch[1]) });
+      }
     }
 
     return {
       badgeType,
       statusTone: isClosed ? "ok" : "warn",
-      statusLabel: isClosed ? "Matched" : "Check",
+      statusLabel: isClosed ? "Verified" : "Check",
       facts: facts.slice(0, 4),
     };
   }
@@ -745,13 +785,16 @@ export function buildThreeMandatoryChecks(
         : language === "mr"
         ? `${shortBank} कर्ज सुरू · Form 35 NOC हवे`
         : `${shortBank} loan active · Form 35 NOC needed`;
-  } else if (hypothecation.active_on_rc) {
+  } else if (
+    hypothecation.active_on_rc ||
+    (hypothecation.form_35_noc_verified && Boolean(hypothecation.financier))
+  ) {
     loanExplanation =
       language === "hi"
-        ? `${shortBank} लोन बंद (Form 35)`
+        ? "Form 35 बैंक NOC सत्यापित · लोन क्लियर"
         : language === "mr"
-        ? `${shortBank} कर्ज बंद (Form 35)`
-        : `${shortBank} cleared (Form 35)`;
+        ? "Form 35 बँक NOC तपासले · कर्ज क्लिअर"
+        : "Form 35 Bank NOC verified · Loan cleared";
   } else {
     loanExplanation =
       language === "hi"

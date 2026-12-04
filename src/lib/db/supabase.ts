@@ -28,6 +28,7 @@ export interface DealCaseDbRow {
   seller_user_id: string | null;
   buyer_can_edit: boolean;
   seller_can_edit: boolean;
+  analysis_json?: unknown;
 }
 
 export interface ApprovalReceiptDbRow {
@@ -368,6 +369,7 @@ export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
     seller_user_id: record.sellerUserId || null,
     buyer_can_edit: record.buyerCanEdit,
     seller_can_edit: record.sellerCanEdit,
+    ...(record.analysisJson ? { analysis_json: record.analysisJson } : {}),
   };
 }
 
@@ -424,6 +426,9 @@ export function buildAdaptiveDealCaseDbRow(
   assignFirstMatch(["seller_user_id"], canonical.seller_user_id);
   assignFirstMatch(["buyer_can_edit"], canonical.buyer_can_edit);
   assignFirstMatch(["seller_can_edit"], canonical.seller_can_edit);
+  if (record.analysisJson) {
+    assignFirstMatch(["analysis_json", "analysis"], record.analysisJson);
+  }
 
   // If the table also has a JSON/JSONB payload column, persist the full record there for zero data loss
   for (const jsonCol of ["payload", "deal_data", "case_data", "metadata", "data"]) {
@@ -520,5 +525,13 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
         : typeof nested?.sellerCanEdit === "boolean"
         ? nested.sellerCanEdit
         : false,
+    loanCleared:
+      typeof row.loan_cleared === "boolean"
+        ? row.loan_cleared
+        : typeof nested?.loanCleared === "boolean"
+        ? nested.loanCleared
+        : undefined,
+    analysisJson: row.analysis_json ?? row.analysis ?? nested?.analysisJson ?? undefined,
+    uploadedArtifacts: row.uploaded_artifacts ?? nested?.uploadedArtifacts ?? undefined,
   });
 }

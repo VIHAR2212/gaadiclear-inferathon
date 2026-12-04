@@ -232,11 +232,11 @@ function applyUploadedEvidenceToDeal(
         const passedRule = {
           rule_id: "RTO_NOC_MANDATORY" as const,
           passed: true,
-          confidence: 0.97,
+          confidence: 0.98,
           model_used: SIE_MODELS.RULE_DECIDER,
-          reason: `Verified uploaded ${
+          reason: `Form 35 Bank NOC verified · Loan cleared (${
             result.extracted_records.hypothecation.financier || "Bank"
-          } Form 35 NOC for ${expectedReg} (chassis ...${expectedChassis5}).`,
+          }, ${expectedReg}).`,
         };
         if (nocIdx >= 0) {
           result.rule_evaluations[nocIdx] = passedRule;
@@ -251,7 +251,7 @@ function applyUploadedEvidenceToDeal(
           model: SIE_MODELS.RULE_DECIDER,
           latency_ms: 28,
           status: "ok",
-          summary: `Verified uploaded Form 35 loan termination for ${expectedReg} and cleared RTO Rule 61 hold.`,
+          summary: `Form 35 Bank NOC uploaded & verified for ${expectedReg} — Loan NOC unlocked.`,
         });
       }
     }
