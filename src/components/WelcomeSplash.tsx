@@ -3,11 +3,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 const SESSION_KEY = "gaadiclear_welcomed";
-const AUTO_DISMISS_MS = 2800;
-const FADE_DURATION_MS = 700;
+const AUTO_DISMISS_MS = 2050;
+const EXIT_DURATION_MS = 460;
 
 interface WelcomeSplashProps {
-  /** Increment to replay the welcome splash on demand (e.g. for demo recordings). */
+  /** Increment to replay the intro sequence on demand (e.g. from Replay Intro). */
   replayCount?: number;
 }
 
@@ -46,7 +46,7 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
     unmountTimerRef.current = setTimeout(() => {
       setVisible(false);
       setFadingOut(false);
-    }, FADE_DURATION_MS);
+    }, EXIT_DURATION_MS);
   }, [clearTimers, markWelcomed]);
 
   const startSplashSequence = useCallback(() => {
@@ -55,9 +55,16 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
     setFadingOut(false);
     setVisible(true);
 
-    dismissTimerRef.current = setTimeout(() => {
-      dismissSplash();
-    }, AUTO_DISMISS_MS);
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+    dismissTimerRef.current = setTimeout(
+      () => {
+        dismissSplash();
+      },
+      prefersReduced ? 900 : AUTO_DISMISS_MS
+    );
   }, [clearTimers, dismissSplash]);
 
   // First-visit check strictly on client after hydration (zero SSR flicker)
@@ -89,7 +96,7 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
     }
   }, [replayCount, startSplashSequence]);
 
-  // Allow Escape key to skip cleanly while visible
+  // Silent Escape key dismissal (no visible Skip button)
   useEffect(() => {
     if (!visible) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -107,57 +114,109 @@ export function WelcomeSplash({ replayCount = 0 }: WelcomeSplashProps) {
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Welcome to GaadiClear"
+      role="status"
+      aria-live="polite"
+      aria-label="GaadiClear RTO Verification & Escrow"
       data-testid="welcome-splash"
-      className={`fixed inset-0 z-50 bg-[var(--ax-canvas)] flex flex-col items-center justify-center px-6 select-none transition-opacity duration-700 ease-out ${
-        fadingOut ? "opacity-0 pointer-events-none" : "opacity-100"
+      onClick={dismissSplash}
+      className={`fixed inset-0 z-50 bg-[var(--bg-canvas)] flex flex-col items-center justify-center px-6 select-none transition-all duration-[460ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        fadingOut
+          ? "opacity-0 -translate-y-2 scale-[0.992] pointer-events-none"
+          : "opacity-100 translate-y-0 scale-100"
       }`}
     >
       <div
         key={animRunId}
-        className="flex flex-col items-center justify-center text-center max-w-full"
+        className="w-full max-w-[420px] flex flex-col items-center text-center"
       >
-        <div className="relative inline-flex flex-col items-center">
-          <h1
-            style={{ fontFamily: "'Dancing Script', cursive" }}
-            className="gc-welcome-ink text-[2.25rem] sm:text-[4rem] md:text-[5rem] font-bold leading-[1.18] text-[var(--ax-text-primary)] whitespace-nowrap px-3"
-          >
-            Welcome to GaadiClear!
-          </h1>
-
-          {/* Synchronized calligraphic underline flourish in brand accent */}
-          <svg
-            viewBox="0 0 520 30"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-            className="w-[240px] sm:w-[410px] md:w-[500px] h-7 -mt-1 overflow-visible"
-          >
-            <path
-              d="M12 18 C 120 26, 265 6, 405 14 C 455 17, 488 12, 508 8"
-              stroke="var(--ax-accent)"
-              strokeWidth="2.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="gc-welcome-stroke"
-            />
-          </svg>
+        {/* Beat 1: Crisp Devanagari + English GaadiClear Brand Lockup */}
+        <div className="gc-splash-logo inline-flex items-center justify-center">
+          <img
+            src="/brand/gaadiclear-logo-light.png"
+            alt="GaadiClear"
+            width={555}
+            height={180}
+            draggable={false}
+            referrerPolicy="no-referrer"
+            className="h-[70px] sm:h-[90px] w-auto object-contain select-none block [html[data-ax-mode='dark']_&]:hidden"
+          />
+          <img
+            src="/brand/gaadiclear-logo-dark.png"
+            alt="GaadiClear"
+            width={555}
+            height={180}
+            draggable={false}
+            referrerPolicy="no-referrer"
+            className="h-[70px] sm:h-[90px] w-auto object-contain select-none hidden [html[data-ax-mode='dark']_&]:block"
+          />
         </div>
 
-        <p className="gc-welcome-subtitle mt-5 text-sm sm:text-base font-medium tracking-wide text-[var(--ax-text-secondary)]">
-          AI-Verified Used Car Escrow &amp; RTO Protection
+        {/* Hairline Signal Ochre Instrument Horizon */}
+        <div
+          aria-hidden="true"
+          className="gc-splash-rule mt-5 h-[2px] w-16 rounded-full bg-[var(--accent)]"
+        />
+
+        {/* Beat 2: Tactile Indian HSRP Verification Plate Lock */}
+        <div
+          aria-hidden="true"
+          className="gc-splash-plate relative mt-6 w-full h-[58px] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] flex items-stretch overflow-hidden"
+        >
+          {/* Official IND HSRP Strip */}
+          <div className="w-[36px] shrink-0 bg-[var(--hsrp-blue)] flex flex-col items-center justify-center gap-0.5 text-white">
+            <span className="w-2.5 h-2.5 rounded-full border border-white/75 flex items-center justify-center">
+              <span className="w-0.5 h-0.5 rounded-full bg-white/90" />
+            </span>
+            <span className="font-mono text-[8px] font-semibold tracking-[0.06em] leading-none">
+              IND
+            </span>
+          </div>
+
+          {/* Center Plate Verification Sequence */}
+          <div className="relative flex-1 flex items-center justify-center gap-3 px-3 overflow-hidden">
+            {/* Subtle optical verification sweep across plate */}
+            <div className="gc-splash-scan pointer-events-none absolute inset-y-0 left-0 w-20" />
+
+            <span className="gc-splash-token-1 font-mono text-[12.5px] sm:text-[13.5px] font-semibold tracking-[0.14em] text-[var(--ink-primary)] tabular-nums">
+              RC
+            </span>
+            <span className="text-[var(--ink-muted)] text-[11px]">·</span>
+            <span className="gc-splash-token-2 font-mono text-[12.5px] sm:text-[13.5px] font-semibold tracking-[0.14em] text-[var(--ink-primary)] tabular-nums">
+              NOC
+            </span>
+            <span className="text-[var(--ink-muted)] text-[11px]">·</span>
+            <span className="gc-splash-token-3 font-mono text-[12.5px] sm:text-[13.5px] font-semibold tracking-[0.14em] text-[var(--ink-primary)] tabular-nums">
+              ESCROW
+            </span>
+          </div>
+
+          {/* Verified Green Clearance Lock */}
+          <div className="gc-splash-stamp shrink-0 px-3.5 border-l border-[var(--border)] bg-[var(--ok-bg)] flex items-center gap-1.5">
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              className="w-3.5 h-3.5 text-[var(--ok-ink)] shrink-0"
+            >
+              <path
+                d="M3.2 8.4L6.5 11.6L12.8 4.8"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="gc-splash-check-path"
+              />
+            </svg>
+            <span className="font-mono text-[10.5px] font-semibold tracking-[0.12em] text-[var(--ok-ink)]">
+              CLEAR
+            </span>
+          </div>
+        </div>
+
+        {/* Beat 3: Quiet Unboxed Editorial Caption */}
+        <p className="gc-splash-caption mt-4 text-[12.5px] font-medium tracking-[0.01em] text-[var(--ink-muted)]">
+          Used-Car RTO Verification · Safe Escrow
         </p>
       </div>
-
-      <button
-        type="button"
-        onClick={dismissSplash}
-        className="fixed bottom-6 right-6 min-h-[44px] min-w-[68px] px-4 py-2 rounded-xl text-xs font-semibold text-[var(--ax-text-secondary)] hover:text-[var(--ax-text-primary)] bg-[var(--ax-surface)] border border-[var(--ax-border)] hover:border-[var(--ax-border-strong)] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ax-focus-ring)]"
-      >
-        Skip
-      </button>
     </div>
   );
 }
