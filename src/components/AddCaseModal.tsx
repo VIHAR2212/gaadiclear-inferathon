@@ -9,6 +9,7 @@ import { formatIndianPlate } from "@/lib/ui/plain-labels";
 interface AddCaseModalProps {
   open: boolean;
   nextCaseNumber: number;
+  defaultBrokerEmail?: string;
   onClose: () => void;
   onSubmit: (input: NewCustomCaseInput) => void;
 }
@@ -16,6 +17,7 @@ interface AddCaseModalProps {
 export function AddCaseModal({
   open,
   nextCaseNumber,
+  defaultBrokerEmail = "",
   onClose,
   onSubmit,
 }: AddCaseModalProps) {
@@ -24,6 +26,9 @@ export function AddCaseModal({
   const [carName, setCarName] = useState("");
   const [sellerName, setSellerName] = useState("");
   const [buyerName, setBuyerName] = useState("");
+  const [sellerEmail, setSellerEmail] = useState("");
+  const [buyerEmail, setBuyerEmail] = useState("");
+  const [brokerEmail, setBrokerEmail] = useState(defaultBrokerEmail);
   const [agreedPriceInr, setAgreedPriceInr] = useState("");
   const [tokenPaidInr, setTokenPaidInr] = useState("50000");
   const [sellerNote, setSellerNote] = useState("");
@@ -44,7 +49,10 @@ export function AddCaseModal({
     if (!open) return;
     setError(null);
     setRtoInfoNote(null);
-  }, [open]);
+    if (defaultBrokerEmail && !brokerEmail) {
+      setBrokerEmail(defaultBrokerEmail);
+    }
+  }, [open, defaultBrokerEmail, brokerEmail]);
 
   if (!open) return null;
 
@@ -127,6 +135,9 @@ export function AddCaseModal({
       carName: carName.trim(),
       sellerName: sellerName.trim(),
       buyerName: buyerName.trim(),
+      sellerEmail: sellerEmail.trim().toLowerCase() || undefined,
+      buyerEmail: buyerEmail.trim().toLowerCase() || undefined,
+      brokerEmail: brokerEmail.trim().toLowerCase() || undefined,
       agreedPriceInr: Math.round(price),
       tokenPaidInr: Math.round(token),
       sellerNote: sellerNote.trim(),
@@ -138,6 +149,9 @@ export function AddCaseModal({
     setCarName("");
     setSellerName("");
     setBuyerName("");
+    setSellerEmail("");
+    setBuyerEmail("");
+    setBrokerEmail(defaultBrokerEmail);
     setAgreedPriceInr("");
     setTokenPaidInr("50000");
     setSellerNote("");
@@ -357,6 +371,64 @@ export function AddCaseModal({
                 placeholder="50000"
                 className={`${inputClass} font-mono tabular-nums`}
               />
+            </div>
+          </div>
+
+          {/* Optional Automated Receipt Emails (Broker, Buyer, Seller) */}
+          <div className="rounded-xl bg-[var(--bg-subtle)]/60 border border-[var(--border)] p-3 space-y-2.5">
+            <p className="text-[11.5px] font-medium text-[var(--ink-secondary)]">
+              Automated Receipt Emails{" "}
+              <span className="font-normal text-[var(--ink-muted)]">(Optional)</span>
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label
+                  htmlFor="new-case-broker-email"
+                  className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1"
+                >
+                  Broker / Creator Email
+                </label>
+                <input
+                  id="new-case-broker-email"
+                  type="email"
+                  value={brokerEmail}
+                  onChange={(e) => setBrokerEmail(e.target.value)}
+                  placeholder="broker@domain.com"
+                  className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="new-case-buyer-email"
+                  className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1"
+                >
+                  Buyer Email
+                </label>
+                <input
+                  id="new-case-buyer-email"
+                  type="email"
+                  value={buyerEmail}
+                  onChange={(e) => setBuyerEmail(e.target.value)}
+                  placeholder="buyer@domain.com"
+                  className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="new-case-seller-email"
+                  className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1"
+                >
+                  Seller Email
+                </label>
+                <input
+                  id="new-case-seller-email"
+                  type="email"
+                  value={sellerEmail}
+                  onChange={(e) => setSellerEmail(e.target.value)}
+                  placeholder="seller@domain.com"
+                  className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
             </div>
           </div>
 

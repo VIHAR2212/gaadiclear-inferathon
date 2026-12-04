@@ -2,12 +2,26 @@
 
 import React, { useEffect, useState } from "react";
 import { DealAnalysisResult } from "@/types/deal";
-import { Check, Lock, MessageSquare, ShieldCheck, Unlock } from "lucide-react";
+import {
+  Check,
+  FileText,
+  Lock,
+  Mail,
+  MessageSquare,
+  Pencil,
+  ShieldCheck,
+  Unlock,
+} from "lucide-react";
 import { evaluateEscrowEligibility } from "@/lib/rules/rto-engine";
 import { formatInr } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { AstryxBanner, AstryxButton } from "@/design-system/astryx/primitives";
 import { useToast } from "@/components/ToastProvider";
+import { ESCROW_HOLD_TEST_CAP_INR } from "@/lib/escrow/razorpay";
+import {
+  normalizeReceiptEmail,
+  OfficialReceiptRecord,
+} from "@/lib/receipts/email-receipts";
 
 export interface ClientAuditReceipt {
   receipt_id: string;
@@ -23,6 +37,15 @@ export interface EscrowFundingState {
   orderId: string;
   verifiedAt: string;
   mockMode: boolean;
+  gatewayAmountInr?: number;
+  fullDealBalanceInr?: number;
+  cappedForTestUpi?: boolean;
+}
+
+export interface DealPartyEmails {
+  sellerEmail: string;
+  buyerEmail: string;
+  brokerEmail: string;
 }
 
 interface RazorpayCheckoutResponse {
@@ -38,7 +61,7 @@ interface RazorpayCheckoutOptions {
   name: string;
   description: string;
   order_id: string;
-  prefill?: { vpa?: string };
+  prefill?: { vpa?: string; email?: string };
   notes?: Record<string, string>;
   theme?: { color?: string };
   handler: (response: RazorpayCheckoutResponse) => void;
@@ -58,6 +81,10 @@ declare global {
 interface ApprovalGateProps {
   analysis: DealAnalysisResult;
   caseId: string;
+  sellerName: string;
+  buyerName: string;
+  partyEmails: DealPartyEmails;
+  onSavePartyEmails: (emails: DealPartyEmails) => void;
   language: UiLanguage;
   isStepRoot?: boolean;
   sellerReadOnly?: boolean;
@@ -65,22 +92,37 @@ interface ApprovalGateProps {
   whatsappReceipt: ClientAuditReceipt | null;
   payoutReceipt: ClientAuditReceipt | null;
   escrowFunding: EscrowFundingState | null;
-  onEscrowFunded: (funding: EscrowFundingState | null) => void;
+  escrowOfficialReceipt: OfficialReceiptRecord | null;
+  payoutOfficialReceipt: OfficialReceiptRecord | null;
+  onEscrowFunded: (
+    funding: EscrowFundingState | null,
+    receipt?: OfficialReceiptRecord | null
+  ) => void;
+  onViewReceipt: (receipt: OfficialReceiptRecord) => void;
   onApproveWhatsApp: () => void;
+  onReleaseEscrowToSeller: () => void;
   onApprovePayout: () => void;
 }
 
 export const ApprovalGate = React.memo(function ApprovalGate({
   analysis,
   caseId,
+  sellerName,
+  buyerName,
+  partyEmails,
+  onSavePartyEmails,
   language,
   sellerReadOnly = false,
   submittingAction,
   whatsappReceipt,
   payoutReceipt,
   escrowFunding,
+  escrowOfficialReceipt,
+  payoutOfficialReceipt,
   onEscrowFunded,
+  onViewReceipt,
   onApproveWhatsApp,
+  onReleaseEscrowToSeller,
   onApprovePayout,
 }: ApprovalGateProps) {
   const dict = getDictionary(language);
@@ -91,21 +133,51 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   const lockReason = !canPay ? eligibility.lockReason || dict.errors.lockedFallback : null;
 
   const [fundingLoading, setFundingLoading] = useState(false);
+  const [editingEmails, setEditingEmails] = useState(false);
+  const [sellerEmailDraft, setSellerEmailDraft] = useState(partyEmails.sellerEmail);
+  const [buyerEmailDraft, setBuyerEmailDraft] = useState(partyEmails.buyerEmail);
+  const [brokerEmailDraft, setBrokerEmailDraft] = useState(partyEmails.brokerEmail);
 
   useEffect(() => {
     setFundingLoading(false);
   }, [analysis.deal_id]);
+
+  useEffect(() => {
+    setSellerEmailDraft(partyEmails.sellerEmail);
+    setBuyerEmailDraft(partyEmails.buyerEmail);
+    setBrokerEmailDraft(partyEmails.brokerEmail);
+  }, [partyEmails.sellerEmail, partyEmails.buyerEmail, partyEmails.brokerEmail]);
 
   const escrowAmountInr =
     analysis.escrow_calculation.net_payable_on_clearance_inr >= 100
       ? analysis.escrow_calculation.net_payable_on_clearance_inr
       : analysis.extracted_records.agreed_price_inr;
 
+  const willCapTestHold = escrowAmountInr > ESCROW_HOLD_TEST_CAP_INR;
+
+  const handleSaveEmailsSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned: DealPartyEmails = {
+      sellerEmail: normalizeReceiptEmail(sellerEmailDraft),
+      buyerEmail: normalizeReceiptEmail(buyerEmailDraft),
+      brokerEmail: normalizeReceiptEmail(brokerEmailDraft),
+    };
+    onSavePartyEmails(cleaned);
+    setEditingEmails(false);
+    toast.success(
+      "Receipt emails updated",
+      "Payment receipts will automatically notify the saved deal parties."
+    );
+  };
+
   const verifyEscrowFunding = async (payload: {
     razorpay_order_id: string;
     razorpay_payment_id: string;
     razorpay_signature: string;
     mockMode: boolean;
+    gatewayAmountInr: number;
+    fullDealBalanceInr: number;
+    cappedForTestUpi: boolean;
   }) => {
     try {
       const verifyRes = await fetch("/api/escrow/verify", {
@@ -114,8 +186,11 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         body: JSON.stringify({
           dealId: analysis.deal_id,
           caseId,
-          amountInr: escrowAmountInr,
-          ...payload,
+          amountInr: payload.fullDealBalanceInr,
+          razorpay_order_id: payload.razorpay_order_id,
+          razorpay_payment_id: payload.razorpay_payment_id,
+          razorpay_signature: payload.razorpay_signature,
+          mockMode: payload.mockMode,
         }),
       });
       const verifyData = await verifyRes.json();
@@ -132,11 +207,52 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         orderId: String(verifyData.orderId),
         verifiedAt: String(verifyData.verifiedAt),
         mockMode: Boolean(verifyData.mockMode),
+        gatewayAmountInr: payload.gatewayAmountInr,
+        fullDealBalanceInr: payload.fullDealBalanceInr,
+        cappedForTestUpi: payload.cappedForTestUpi,
       };
-      onEscrowFunded(verifiedState);
+
+      // Stage 1 Automated Multi-Party Receipt (BUYER_TO_ESCROW -> Seller & Broker, CC Buyer)
+      let issuedReceipt: OfficialReceiptRecord | null = null;
+      try {
+        const rcptRes = await fetch("/api/receipts/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            caseId,
+            dealId: analysis.deal_id,
+            regNumber: analysis.vehicle_match.registration_number,
+            carModel: analysis.vehicle_match.model_name,
+            chassisLast5: analysis.vehicle_match.chassis_last_5,
+            flowType: "BUYER_TO_ESCROW",
+            amountInr: payload.gatewayAmountInr,
+            fullDealBalanceInr: payload.fullDealBalanceInr,
+            transactionRef: verifiedState.paymentId,
+            sellerName,
+            buyerName,
+            sellerEmail: partyEmails.sellerEmail,
+            buyerEmail: partyEmails.buyerEmail,
+            brokerEmail: partyEmails.brokerEmail,
+          }),
+        });
+        const rcptData = await rcptRes.json();
+        if (rcptRes.ok && rcptData?.ok && rcptData.receipt) {
+          issuedReceipt = rcptData.receipt as OfficialReceiptRecord;
+        }
+      } catch {
+        // Keep escrow verification successful even if receipt route is offline
+      }
+
+      onEscrowFunded(verifiedState, issuedReceipt);
+      if (issuedReceipt) {
+        onViewReceipt(issuedReceipt);
+      }
+
       toast.success(
-        dict.toasts.escrowFundedTitle,
-        `${formatInr(escrowAmountInr)} · Payment ID #${verifiedState.paymentId}`
+        "Escrow Funded · Receipt Ready",
+        `${formatInr(payload.gatewayAmountInr)} hold covering ${formatInr(
+          payload.fullDealBalanceInr
+        )} · Ref #${verifiedState.paymentId}`
       );
     } catch {
       toast.error(dict.toasts.escrowFundingFailedTitle, dict.escrowFunding.verifyFailed);
@@ -155,6 +271,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           dealId: analysis.deal_id,
           caseId,
           amountInr: escrowAmountInr,
+          mode: "escrow_hold",
         }),
       });
       const orderData = await orderRes.json();
@@ -167,12 +284,25 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         return;
       }
 
+      const gatewayAmountInr =
+        typeof orderData.gatewayAmountInr === "number" && orderData.gatewayAmountInr > 0
+          ? orderData.gatewayAmountInr
+          : Math.round(Number(orderData.amountPaise || 0) / 100) || escrowAmountInr;
+      const fullDealBalanceInr =
+        typeof orderData.fullDealBalanceInr === "number" && orderData.fullDealBalanceInr > 0
+          ? orderData.fullDealBalanceInr
+          : escrowAmountInr;
+      const cappedForTestUpi = Boolean(orderData.cappedForTestUpi);
+
       if (orderData.mockMode === true) {
         await verifyEscrowFunding({
           razorpay_order_id: orderData.orderId,
           razorpay_payment_id: `pay_demo_${Date.now().toString(36).toUpperCase()}`,
           razorpay_signature: "",
           mockMode: true,
+          gatewayAmountInr,
+          fullDealBalanceInr,
+          cappedForTestUpi,
         });
         return;
       }
@@ -219,17 +349,31 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           amount: orderData.amountPaise,
           currency: orderData.currency || "INR",
           name: "GaadiClear Escrow",
-          description: `Test UPI Escrow · ${analysis.vehicle_match.registration_number} (Use success@razorpay)`,
+          description: cappedForTestUpi
+            ? `Test UPI Escrow Hold (${formatInr(gatewayAmountInr)} covering ${formatInr(
+                fullDealBalanceInr
+              )}) · ${analysis.vehicle_match.registration_number}`
+            : `Test UPI Escrow · ${analysis.vehicle_match.registration_number} (Use success@razorpay)`,
           order_id: orderData.orderId,
-          prefill: { vpa: "success@razorpay" },
-          notes: { deal_id: analysis.deal_id, case_id: caseId },
-          theme: { color: "#161615" },
+          prefill: {
+            vpa: "success@razorpay",
+            ...(partyEmails.buyerEmail ? { email: partyEmails.buyerEmail } : {}),
+          },
+          notes: {
+            deal_id: analysis.deal_id,
+            case_id: caseId,
+            full_deal_balance_inr: String(fullDealBalanceInr),
+          },
+          theme: { color: "#121212" },
           handler: (response) => {
             verifyEscrowFunding({
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
               mockMode: false,
+              gatewayAmountInr,
+              fullDealBalanceInr,
+              cappedForTestUpi,
             });
           },
           modal: {
@@ -248,12 +392,18 @@ export const ApprovalGate = React.memo(function ApprovalGate({
     }
   };
 
+  const configuredEmailsCount = [
+    partyEmails.sellerEmail,
+    partyEmails.buyerEmail,
+    partyEmails.brokerEmail,
+  ].filter(Boolean).length;
+
   return (
     <div className="space-y-3">
       {/* Flat Approval & Escrow Card directly on canvas */}
       <section
         aria-label={dict.finalApprovalTitle}
-        className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden"
+        className="rounded-xl bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] border border-[var(--border)] overflow-hidden"
       >
         <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-[var(--border)]">
           <h2 className="text-[14px] font-semibold text-[var(--ink-primary)]">
@@ -275,33 +425,174 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           </span>
         </div>
 
-        {/* Optional Test UPI Escrow Funding row */}
+        {/* Compact Receipt Emails (Seller / Buyer / Broker) strip */}
+        <div
+          data-testid="receipt-emails-strip"
+          className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--bg-subtle)]/55 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+              <Mail className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+              <span className="font-semibold text-[var(--ink-primary)]">
+                Receipt Emails:
+              </span>
+              {configuredEmailsCount === 0 ? (
+                <span className="text-[var(--ink-muted)]">
+                  Add Seller / Buyer / Broker emails for auto-receipts
+                </span>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {partyEmails.sellerEmail && (
+                    <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border)] font-mono text-[11px] text-[var(--ink-secondary)]">
+                      Seller: {partyEmails.sellerEmail}
+                    </span>
+                  )}
+                  {partyEmails.buyerEmail && (
+                    <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border)] font-mono text-[11px] text-[var(--ink-secondary)]">
+                      Buyer: {partyEmails.buyerEmail}
+                    </span>
+                  )}
+                  {partyEmails.brokerEmail && (
+                    <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border)] font-mono text-[11px] text-[var(--ink-secondary)]">
+                      Broker: {partyEmails.brokerEmail}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setEditingEmails((prev) => !prev)}
+              data-testid="toggle-receipt-emails-btn"
+              className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] text-[11.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] transition-colors shrink-0"
+            >
+              <Pencil className="w-3 h-3" aria-hidden="true" />
+              <span>{editingEmails ? "Cancel" : configuredEmailsCount > 0 ? "Edit Emails" : "Add Emails"}</span>
+            </button>
+          </div>
+
+          {editingEmails && (
+            <form onSubmit={handleSaveEmailsSubmit} className="pt-1 space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label
+                    htmlFor="pay-seller-email"
+                    className="block text-[10.5px] font-medium text-[var(--ink-muted)] mb-1"
+                  >
+                    Seller Email
+                  </label>
+                  <input
+                    id="pay-seller-email"
+                    type="email"
+                    value={sellerEmailDraft}
+                    onChange={(e) => setSellerEmailDraft(e.target.value)}
+                    placeholder="seller@domain.com"
+                    className="w-full h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12px] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="pay-buyer-email"
+                    className="block text-[10.5px] font-medium text-[var(--ink-muted)] mb-1"
+                  >
+                    Buyer Email
+                  </label>
+                  <input
+                    id="pay-buyer-email"
+                    type="email"
+                    value={buyerEmailDraft}
+                    onChange={(e) => setBuyerEmailDraft(e.target.value)}
+                    placeholder="buyer@domain.com"
+                    className="w-full h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12px] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="pay-broker-email"
+                    className="block text-[10.5px] font-medium text-[var(--ink-muted)] mb-1"
+                  >
+                    Broker Email
+                  </label>
+                  <input
+                    id="pay-broker-email"
+                    type="email"
+                    value={brokerEmailDraft}
+                    onChange={(e) => setBrokerEmailDraft(e.target.value)}
+                    placeholder="broker@domain.com"
+                    className="w-full h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12px] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  data-testid="save-receipt-emails-btn"
+                  className="h-7 px-3 rounded-md bg-[#C84B11] hover:bg-[#D95516] text-white text-[11.5px] font-medium transition-colors"
+                >
+                  Save Receipt Emails
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {/* STAGE 1 — Lock Buyer Funds in Escrow (Test UPI, capped at ₹50,000 for Test Mode UPI) */}
         <div className="px-4 py-3 border-b border-[var(--border)]">
           {escrowFunding ? (
             <div
               role="status"
-              className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium text-[var(--ok-ink)]"
+              data-testid="escrow-funded-banner"
+              className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
             >
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>
-                  {dict.escrowFunding.fundedBadgePrefix}
-                  {escrowFunding.paymentId}
-                </span>
-              </span>
-              <span className="font-mono tabular-nums text-[var(--ink-primary)]">
-                {formatInr(escrowAmountInr)}
-              </span>
+              <div className="space-y-0.5 min-w-0">
+                <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-emerald-500">
+                  <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Escrow Funded · Receipt emailed to Seller &amp; Broker
+                  </span>
+                </p>
+                <p className="text-[11.5px] font-mono text-[var(--ink-secondary)]">
+                  Ref #{escrowFunding.paymentId} · Hold{" "}
+                  {formatInr(escrowFunding.gatewayAmountInr ?? escrowAmountInr)}
+                  {escrowFunding.cappedForTestUpi
+                    ? ` (Covers full ${formatInr(
+                        escrowFunding.fullDealBalanceInr ?? escrowAmountInr
+                      )} deal balance)`
+                    : ""}
+                </p>
+              </div>
+
+              {escrowOfficialReceipt && (
+                <button
+                  type="button"
+                  onClick={() => onViewReceipt(escrowOfficialReceipt)}
+                  data-testid="view-escrow-receipt-btn"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-[12px] font-medium transition-colors shrink-0"
+                >
+                  <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>View Receipt</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <p className="text-[12px] text-[var(--ink-secondary)] leading-snug">
-                {dict.escrowFunding.hintText}
-              </p>
+              <div className="space-y-0.5">
+                <p className="text-[12px] text-[var(--ink-secondary)] leading-snug">
+                  {dict.escrowFunding.hintText}
+                </p>
+                {willCapTestHold && (
+                  <p className="text-[11px] font-mono text-[var(--ink-muted)]">
+                    Test Mode UPI escrow token capped at ₹50,000 (protects full{" "}
+                    {formatInr(escrowAmountInr)} balance · use success@razorpay)
+                  </p>
+                )}
+              </div>
               <AstryxButton
                 variant="secondary"
                 disabled={sellerReadOnly || fundingLoading || submittingAction !== null}
                 onClick={handleLockEscrowFunds}
+                data-testid="lock-escrow-funds-btn"
                 className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
               >
                 <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -315,6 +606,29 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           )}
         </div>
 
+        {/* STAGE 2 — Release Escrow to Seller (Visible once Escrow is funded AND all checks are Safe) */}
+        {escrowFunding && canPay && !payoutReceipt && !sellerReadOnly && (
+          <div className="px-4 py-3 border-b border-[var(--border)] bg-emerald-500/5">
+            <button
+              type="button"
+              disabled={submittingAction !== null}
+              onClick={onReleaseEscrowToSeller}
+              data-testid="release-escrow-to-seller-btn"
+              className="w-full h-12 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors shadow-sm"
+            >
+              <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="tabular-nums">
+                {submittingAction === "RELEASE_ESCROW"
+                  ? dict.processingPayout
+                  : `All Clear — Release ${formattedNet} from Escrow to Seller`}
+              </span>
+            </button>
+            <p className="mt-1.5 text-[11px] text-center text-[var(--ink-muted)]">
+              Automatically emails Seller (CC Buyer &amp; Broker) and generates a downloadable SHA-256 Official Receipt.
+            </p>
+          </div>
+        )}
+
         {sellerReadOnly && (
           <div
             role="status"
@@ -325,7 +639,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           </div>
         )}
 
-        {/* Action buttons: both primary CTAs use --cta-bg / secondary hairline (NEVER green buttons) */}
+        {/* STAGE 3 — Approve WhatsApp + Direct Payment ("Pay ₹...") */}
         <div className="p-4 flex flex-col sm:flex-row gap-2.5">
           <AstryxButton
             variant="secondary"
@@ -353,7 +667,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           <AstryxButton
             variant="primary"
             disabled={sellerReadOnly || !canPay || Boolean(payoutReceipt) || submittingAction !== null}
-            onClick={onApprovePayout}
+            onClick={escrowFunding ? onReleaseEscrowToSeller : onApprovePayout}
+            data-testid="direct-pay-payout-btn"
             className="flex-1 h-12"
           >
             {payoutReceipt ? (
@@ -381,7 +696,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         </div>
 
         {(whatsappReceipt || payoutReceipt) && (
-          <div className="px-4 py-3 border-t border-[var(--border)] space-y-1.5 text-[12px]">
+          <div className="px-4 py-3 border-t border-[var(--border)] space-y-2 text-[12px]">
             {whatsappReceipt && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--ok-ink)]">
                 <span className="font-medium">
@@ -395,14 +710,27 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             )}
             {payoutReceipt && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--ok-ink)]">
-                <span className="font-medium">
-                  {dict.approvalReceipts.payoutSaved} ({payoutReceipt.receipt_id} ·{" "}
-                  {formatInr(payoutReceipt.net_payable_inr)})
-                </span>
-                <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-                  {dict.approvalReceipts.savedProofPrefix}
-                  {payoutReceipt.snapshot_hash.slice(0, 10)}
-                </span>
+                <div className="space-y-0.5">
+                  <span className="font-medium block">
+                    {dict.approvalReceipts.payoutSaved} ({payoutReceipt.receipt_id} ·{" "}
+                    {formatInr(payoutReceipt.net_payable_inr)})
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                    {dict.approvalReceipts.savedProofPrefix}
+                    {payoutReceipt.snapshot_hash.slice(0, 10)}
+                  </span>
+                </div>
+                {payoutOfficialReceipt && (
+                  <button
+                    type="button"
+                    onClick={() => onViewReceipt(payoutOfficialReceipt)}
+                    data-testid="view-payout-receipt-btn"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-[12px] font-medium transition-colors"
+                  >
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>View Receipt</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

@@ -524,6 +524,14 @@ export async function persistAuditReceiptToSupabase(receipt: AuditReceipt): Prom
 
     const { error } = await supabase.from("approval_receipts").insert(row);
     if (error) {
+      // Adaptive retry without optional created_at column if schema uses DB default only
+      if (error.message.toLowerCase().includes("created_at")) {
+        const { created_at: _omit, ...minimalRow } = row;
+        const retry = await supabase.from("approval_receipts").insert(minimalRow);
+        if (!retry.error) {
+          return true;
+        }
+      }
       console.error("Supabase approval_receipts insert failed:", error.message);
       return false;
     }
@@ -536,7 +544,8 @@ export async function persistAuditReceiptToSupabase(receipt: AuditReceipt): Prom
 
 /**
  * Reads permanent approval & escrow receipts from Supabase public.approval_receipts
- * ordered by created_at desc, with automatic fallback to local /tmp audit records.
+ * ordered by created_at desc, merged with local /tmp audit records so newly minted
+ * receipts never vanish if Supabase insert falls back to local storage.
  */
 export async function fetchAuditReceiptsWithFallback(
   limit = 50
@@ -561,17 +570,27 @@ export async function fetchAuditReceiptsWithFallback(
       return { receipts: localReceipts, supabaseConnected: false };
     }
 
-    const dbReceipts: AuditReceipt[] = [];
+    const mergedReceipts: AuditReceipt[] = [];
     const seen = new Set<string>();
     for (const row of data || []) {
       const mapped = mapDbRowToAuditReceipt(row);
       if (mapped && !seen.has(mapped.receipt_id)) {
         seen.add(mapped.receipt_id);
-        dbReceipts.push(mapped);
+        mergedReceipts.push(mapped);
+      }
+    }
+    for (const localItem of localReceipts) {
+      if (localItem && !seen.has(localItem.receipt_id)) {
+        seen.add(localItem.receipt_id);
+        mergedReceipts.push(localItem);
       }
     }
 
-    return { receipts: dbReceipts, supabaseConnected: true };
+    mergedReceipts.sort(
+      (a, b) => new Date(b.approved_at).getTime() - new Date(a.approved_at).getTime()
+    );
+
+    return { receipts: mergedReceipts.slice(0, boundedLimit), supabaseConnected: true };
   } catch (err) {
     console.error("Unexpected error fetching approval receipts from Supabase:", err);
     return { receipts: localReceipts, supabaseConnected: false };

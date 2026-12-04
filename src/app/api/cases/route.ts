@@ -198,6 +198,18 @@ export async function POST(req: NextRequest) {
         carName: String(body?.carName ?? ""),
         sellerName: String(body?.sellerName ?? ""),
         buyerName: String(body?.buyerName ?? ""),
+        sellerEmail:
+          typeof (body?.sellerEmail ?? body?.seller_email) === "string"
+            ? String(body?.sellerEmail ?? body?.seller_email)
+            : "",
+        buyerEmail:
+          typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
+            ? String(body?.buyerEmail ?? body?.buyer_email)
+            : "",
+        brokerEmail:
+          typeof (body?.brokerEmail ?? body?.broker_email) === "string"
+            ? String(body?.brokerEmail ?? body?.broker_email)
+            : actor.userEmail,
         agreedPriceInr: Number(body?.agreedPriceInr),
         tokenPaidInr: Number(body?.tokenPaidInr ?? 0),
         sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : "",
@@ -417,7 +429,13 @@ export async function PATCH(req: NextRequest) {
     body?.sellerNote !== undefined ||
     body?.carName !== undefined ||
     body?.sellerName !== undefined ||
-    body?.buyerName !== undefined;
+    body?.buyerName !== undefined ||
+    body?.sellerEmail !== undefined ||
+    body?.seller_email !== undefined ||
+    body?.buyerEmail !== undefined ||
+    body?.buyer_email !== undefined ||
+    body?.brokerEmail !== undefined ||
+    body?.broker_email !== undefined;
 
   if (wantsTermsEdit && !canUserEditDealTerms(existing, actor.userId || null)) {
     return NextResponse.json(
@@ -463,6 +481,18 @@ export async function PATCH(req: NextRequest) {
       typeof body?.sellerName === "string" ? body.sellerName : existing.sellerName,
     buyerName:
       typeof body?.buyerName === "string" ? body.buyerName : existing.buyerName,
+    sellerEmail:
+      body?.sellerEmail !== undefined || body?.seller_email !== undefined
+        ? String(body?.sellerEmail ?? body?.seller_email ?? "")
+        : existing.sellerEmail || "",
+    buyerEmail:
+      body?.buyerEmail !== undefined || body?.buyer_email !== undefined
+        ? String(body?.buyerEmail ?? body?.buyer_email ?? "")
+        : existing.buyerEmail || "",
+    brokerEmail:
+      body?.brokerEmail !== undefined || body?.broker_email !== undefined
+        ? String(body?.brokerEmail ?? body?.broker_email ?? "")
+        : existing.brokerEmail || "",
   });
 
   if (!updated) {

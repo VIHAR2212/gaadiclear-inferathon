@@ -13,6 +13,9 @@ export interface DealCaseDbRow {
   car_name: string;
   seller_name: string;
   buyer_name: string;
+  seller_email?: string | null;
+  buyer_email?: string | null;
+  broker_email?: string | null;
   agreed_price_inr: number;
   token_paid_inr: number;
   seller_note: string;
@@ -350,6 +353,9 @@ export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
     car_name: record.carName,
     seller_name: record.sellerName,
     buyer_name: record.buyerName,
+    seller_email: record.sellerEmail || null,
+    buyer_email: record.buyerEmail || null,
+    broker_email: record.brokerEmail || null,
     agreed_price_inr: record.agreedPriceInr,
     token_paid_inr: record.tokenPaidInr,
     seller_note: record.sellerNote,
@@ -402,6 +408,9 @@ export function buildAdaptiveDealCaseDbRow(
   );
   assignFirstMatch(["seller_name", "seller"], canonical.seller_name);
   assignFirstMatch(["buyer_name", "buyer"], canonical.buyer_name);
+  assignFirstMatch(["seller_email"], canonical.seller_email ?? null);
+  assignFirstMatch(["buyer_email"], canonical.buyer_email ?? null);
+  assignFirstMatch(["broker_email"], canonical.broker_email ?? null);
   assignFirstMatch(["agreed_price_inr", "agreed_price", "price_inr", "price"], canonical.agreed_price_inr);
   assignFirstMatch(["token_paid_inr", "token_paid", "token_inr", "token"], canonical.token_paid_inr);
   assignFirstMatch(["seller_note", "notes", "note"], canonical.seller_note);
@@ -467,6 +476,9 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
     carName: carNameVal,
     sellerName: row.seller_name ?? row.seller ?? row.sellerName ?? nested?.sellerName,
     buyerName: row.buyer_name ?? row.buyer ?? row.buyerName ?? nested?.buyerName,
+    sellerEmail: row.seller_email ?? row.sellerEmail ?? nested?.sellerEmail ?? "",
+    buyerEmail: row.buyer_email ?? row.buyerEmail ?? nested?.buyerEmail ?? "",
+    brokerEmail: row.broker_email ?? row.brokerEmail ?? nested?.brokerEmail ?? "",
     agreedPriceInr: Number(
       row.agreed_price_inr ??
         row.agreed_price ??

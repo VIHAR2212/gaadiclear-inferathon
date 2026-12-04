@@ -74,6 +74,17 @@ import {
   POST as caseLogsPost,
   PUT as caseLogsPut,
 } from "../app/api/case-logs/route";
+import { POST as razorpayOrderPost } from "../app/api/razorpay/order/route";
+import { POST as receiptsSendPost } from "../app/api/receipts/send/route";
+import {
+  computeRazorpayOrderAmount,
+  extractRazorpayErrorDescription,
+} from "./escrow/razorpay";
+import {
+  buildReceiptEmailHtml,
+  buildReceiptMailtoUrl,
+  resolveReceiptRecipients,
+} from "./receipts/email-receipts";
 import { POST as authSignupPost } from "../app/api/auth/signup/route";
 import {
   evaluatePasswordStrength,
@@ -2198,3 +2209,165 @@ test("Cross-Device Share Code Join & Clean Owner Card Footer: GET/POST join with
     else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
   }
 });
+
+test("High-Value Razorpay Escrow Cap, Multi-Party Email Receipt Routing, HTML Escaping & Party Emails on Cases", async () => {
+  const prevKeyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  const prevResend = process.env.RESEND_API_KEY;
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  delete process.env.RAZORPAY_KEY_SECRET;
+  delete process.env.RESEND_API_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  try {
+    // 1. High-value ₹17,00,000 BMW escrow_hold caps Razorpay gateway order at ₹50,000 (5000000 paise)
+    const computed = computeRazorpayOrderAmount(1_700_000, { mode: "escrow_hold" });
+    assert.equal(computed.gatewayAmountInr, 50_000);
+    assert.equal(computed.amountPaise, 5_000_000);
+    assert.equal(computed.fullDealBalanceInr, 1_700_000);
+    assert.equal(computed.cappedForTestUpi, true);
+
+    const rzpOrderRes = await razorpayOrderPost(
+      new NextRequest("http://localhost:3000/api/razorpay/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dealId: "GC-2026-MH01BMW17-6",
+          caseId: "custom-6",
+          amountInr: 1_700_000,
+          mode: "escrow_hold",
+        }),
+      })
+    );
+    assert.equal(rzpOrderRes.status, 200);
+    const rzpOrderData = await rzpOrderRes.json();
+    assert.equal(rzpOrderData.ok, true);
+    assert.equal(rzpOrderData.amountPaise, 5_000_000);
+    assert.equal(rzpOrderData.gatewayAmountInr, 50_000);
+    assert.equal(rzpOrderData.fullDealBalanceInr, 1_700_000);
+    assert.equal(rzpOrderData.cappedForTestUpi, true);
+
+    // Razorpay error parser surfaces exact error.description cleanly
+    const parsedErr = extractRazorpayErrorDescription(
+      { error: { description: "Amount exceeds maximum amount allowed." } },
+      400
+    );
+    assert.match(parsedErr, /Amount exceeds maximum amount allowed/);
+
+    // 2. Strict multi-party email recipient routing across all 3 payment flows
+    const emails = {
+      sellerEmail: "Seller@Example.IN ",
+      buyerEmail: "buyer@example.in",
+      brokerEmail: "broker@example.in",
+    };
+
+    const flow1 = resolveReceiptRecipients("BUYER_TO_ESCROW", emails);
+    assert.deepEqual(flow1.to, ["seller@example.in", "broker@example.in"]);
+    assert.deepEqual(flow1.cc, ["buyer@example.in"]);
+
+    const flow2 = resolveReceiptRecipients("ESCROW_TO_SELLER", emails);
+    assert.deepEqual(flow2.to, ["seller@example.in"]);
+    assert.deepEqual(flow2.cc, ["buyer@example.in", "broker@example.in"]);
+
+    const flow3 = resolveReceiptRecipients("DIRECT_PAYMENT", emails);
+    assert.deepEqual(flow3.to, ["seller@example.in", "buyer@example.in", "broker@example.in"]);
+    assert.deepEqual(flow3.cc, []);
+
+    // Deduplication + invalid email filtering
+    const dedup = resolveReceiptRecipients("BUYER_TO_ESCROW", {
+      sellerEmail: "same@example.in",
+      brokerEmail: "SAME@example.in",
+      buyerEmail: "not-an-email",
+    });
+    assert.deepEqual(dedup.to, ["same@example.in"]);
+    assert.deepEqual(dedup.cc, []);
+
+    // 3. POST /api/receipts/send logs cleanly without RESEND_API_KEY and escapes HTML safely
+    const rcptRes = await receiptsSendPost(
+      new NextRequest("http://localhost:3000/api/receipts/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseId: "case-1",
+          dealId: "GC-2026-MH12-8841",
+          regNumber: "MH12AB4589",
+          carModel: "Hyundai i20 Asta 2021",
+          chassisLast5: "94821",
+          flowType: "ESCROW_TO_SELLER",
+          amountInr: 435000,
+          fullDealBalanceInr: 435000,
+          transactionRef: "pay_test_bmw17",
+          sellerName: "<script>alert(1)</script>Rohan",
+          buyerName: "Aditya Joshi",
+          sellerEmail: "seller@gaadiclear.in",
+          buyerEmail: "buyer@gaadiclear.in",
+          brokerEmail: "broker@gaadiclear.in",
+        }),
+      })
+    );
+    assert.equal(rcptRes.status, 200);
+    const rcptData = await rcptRes.json();
+    assert.equal(rcptData.ok, true);
+    assert.equal(rcptData.mode, "LOGGED_AND_READY");
+    assert.deepEqual(rcptData.to, ["seller@gaadiclear.in"]);
+    assert.deepEqual(rcptData.cc, ["buyer@gaadiclear.in", "broker@gaadiclear.in"]);
+    assert.match(rcptData.receiptId, /^RCPT-/);
+    assert.match(rcptData.signatureHash, /^[a-f0-9]{64}$/);
+
+    const html = buildReceiptEmailHtml(rcptData.receipt);
+    assert.ok(!html.includes("<script>alert(1)</script>"));
+    assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;Rohan"));
+
+    const mailtoUrl = buildReceiptMailtoUrl(rcptData.receipt);
+    assert.ok(mailtoUrl.startsWith("mailto:seller%40gaadiclear.in?"));
+    assert.ok(mailtoUrl.includes("cc=buyer%40gaadiclear.in%2Cbroker%40gaadiclear.in"));
+
+    // 4. POST /api/cases persists optional sellerEmail, buyerEmail, brokerEmail
+    const createCaseRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "MH 01 BM 2024",
+          carName: "BMW 330i M Sport 2023",
+          sellerName: "Karan Malhotra",
+          buyerName: "Nikhil Deshpande",
+          sellerEmail: "karan.seller@example.in",
+          buyerEmail: "nikhil.buyer@example.in",
+          brokerEmail: "desk.broker@example.in",
+          agreedPriceInr: 1750000,
+          tokenPaidInr: 50000,
+          userId: "user-email-test",
+        }),
+      })
+    );
+    assert.equal(createCaseRes.status, 201);
+    const createdCase = await createCaseRes.json();
+    assert.equal(createdCase.case.sellerEmail, "karan.seller@example.in");
+    assert.equal(createdCase.case.buyerEmail, "nikhil.buyer@example.in");
+    assert.equal(createdCase.case.brokerEmail, "desk.broker@example.in");
+
+    await casesDelete(
+      new NextRequest(
+        `http://localhost:3000/api/cases?id=${encodeURIComponent(createdCase.case.id)}&userId=user-email-test`,
+        { method: "DELETE" }
+      )
+    );
+  } finally {
+    if (prevKeyId !== undefined) process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = prevKeyId;
+    else delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    if (prevKeySecret !== undefined) process.env.RAZORPAY_KEY_SECRET = prevKeySecret;
+    else delete process.env.RAZORPAY_KEY_SECRET;
+    if (prevResend !== undefined) process.env.RESEND_API_KEY = prevResend;
+    else delete process.env.RESEND_API_KEY;
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
+});
+

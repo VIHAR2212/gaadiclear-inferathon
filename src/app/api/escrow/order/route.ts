@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  computeRazorpayOrderAmount,
+  extractRazorpayErrorDescription,
   getRazorpayServerConfig,
   validateEscrowAmountInr,
 } from "@/lib/escrow/razorpay";
@@ -19,6 +21,7 @@ export async function POST(req: NextRequest) {
 
   const dealId = typeof body?.dealId === "string" ? body.dealId.trim() : "";
   const caseId = typeof body?.caseId === "string" ? body.caseId.trim() : undefined;
+  const mode = typeof body?.mode === "string" ? body.mode.trim().toLowerCase() : "";
   const amountValidation = validateEscrowAmountInr(body?.amountInr);
 
   if (!dealId || dealId.length > 64) {
@@ -28,7 +31,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!amountValidation.valid || !amountValidation.amountPaise) {
+  if (!amountValidation.valid || !amountValidation.amountInr || !amountValidation.amountPaise) {
     return NextResponse.json(
       { ok: false, error: amountValidation.error || "Invalid escrow amount." },
       { status: 400 }
@@ -36,6 +39,11 @@ export async function POST(req: NextRequest) {
   }
 
   const { keyId, keySecret, liveEnabled } = getRazorpayServerConfig();
+  const isTestKey = Boolean(keyId && keyId.startsWith("rzp_test_"));
+  const computed = computeRazorpayOrderAmount(amountValidation.amountInr, {
+    mode,
+    isTestKey: liveEnabled && isTestKey,
+  });
 
   // Safe fallback when Razorpay test credentials are not configured in environment
   if (!liveEnabled || !keyId || !keySecret) {
@@ -43,7 +51,10 @@ export async function POST(req: NextRequest) {
       ok: true,
       mockMode: true,
       orderId: `order_demo_${Date.now()}`,
-      amountPaise: amountValidation.amountPaise,
+      amountPaise: computed.amountPaise,
+      gatewayAmountInr: computed.gatewayAmountInr,
+      fullDealBalanceInr: computed.fullDealBalanceInr,
+      cappedForTestUpi: computed.cappedForTestUpi,
       currency: "INR",
       dealId,
       caseId,
@@ -59,12 +70,15 @@ export async function POST(req: NextRequest) {
         Authorization: `Basic ${basicAuth}`,
       },
       body: JSON.stringify({
-        amount: amountValidation.amountPaise,
+        amount: computed.amountPaise,
         currency: "INR",
         receipt: dealId.slice(0, 40),
         notes: {
           deal_id: dealId,
           case_id: caseId || "",
+          mode: mode || "escrow_hold",
+          gateway_hold_inr: String(computed.gatewayAmountInr),
+          full_deal_balance_inr: String(computed.fullDealBalanceInr),
           platform: "GaadiClear",
         },
       }),
@@ -72,9 +86,20 @@ export async function POST(req: NextRequest) {
     });
 
     if (!rzpRes.ok) {
-      console.error("Razorpay Orders API error:", rzpRes.status);
+      let errPayload: unknown = null;
+      try {
+        errPayload = await rzpRes.json();
+      } catch {
+        errPayload = null;
+      }
+      const description = extractRazorpayErrorDescription(errPayload, rzpRes.status);
+      console.error("Razorpay Orders API error:", rzpRes.status, description);
       return NextResponse.json(
-        { ok: false, error: "Could not create Razorpay test escrow order right now." },
+        {
+          ok: false,
+          error: description,
+          razorpayStatus: rzpRes.status,
+        },
         { status: 502 }
       );
     }
@@ -97,15 +122,19 @@ export async function POST(req: NextRequest) {
       mockMode: false,
       keyId,
       orderId: order.id,
-      amountPaise: typeof order.amount === "number" ? order.amount : amountValidation.amountPaise,
+      amountPaise: typeof order.amount === "number" && order.amount > 0 ? order.amount : computed.amountPaise,
+      gatewayAmountInr: computed.gatewayAmountInr,
+      fullDealBalanceInr: computed.fullDealBalanceInr,
+      cappedForTestUpi: computed.cappedForTestUpi,
       currency: order.currency || "INR",
       dealId,
       caseId,
     });
   } catch (error) {
-    console.error("Escrow order creation failed:", error);
+    const detail = error instanceof Error ? error.message : "Network timeout";
+    console.error("Escrow order creation failed:", detail);
     return NextResponse.json(
-      { ok: false, error: "Failed to contact Razorpay Orders API." },
+      { ok: false, error: `Failed to contact Razorpay Orders API (${detail}).` },
       { status: 502 }
     );
   }

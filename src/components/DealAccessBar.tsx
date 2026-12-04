@@ -30,6 +30,9 @@ interface DealAccessBarProps {
     agreedPriceInr: number;
     tokenPaidInr: number;
     sellerNote: string;
+    sellerEmail?: string;
+    buyerEmail?: string;
+    brokerEmail?: string;
   }) => Promise<void>;
 }
 
@@ -46,15 +49,30 @@ export function DealAccessBar({
   const [priceDraft, setPriceDraft] = useState(String(record.agreedPriceInr));
   const [tokenDraft, setTokenDraft] = useState(String(record.tokenPaidInr));
   const [noteDraft, setNoteDraft] = useState(record.sellerNote || "");
+  const [sellerEmailDraft, setSellerEmailDraft] = useState(record.sellerEmail || "");
+  const [buyerEmailDraft, setBuyerEmailDraft] = useState(record.buyerEmail || "");
+  const [brokerEmailDraft, setBrokerEmailDraft] = useState(record.brokerEmail || record.userEmail || "");
   const [editError, setEditError] = useState<string | null>(null);
 
   useEffect(() => {
     setPriceDraft(String(record.agreedPriceInr));
     setTokenDraft(String(record.tokenPaidInr));
     setNoteDraft(record.sellerNote || "");
+    setSellerEmailDraft(record.sellerEmail || "");
+    setBuyerEmailDraft(record.buyerEmail || "");
+    setBrokerEmailDraft(record.brokerEmail || record.userEmail || "");
     setEditingTerms(false);
     setEditError(null);
-  }, [record.id, record.agreedPriceInr, record.tokenPaidInr, record.sellerNote]);
+  }, [
+    record.id,
+    record.agreedPriceInr,
+    record.tokenPaidInr,
+    record.sellerNote,
+    record.sellerEmail,
+    record.buyerEmail,
+    record.brokerEmail,
+    record.userEmail,
+  ]);
 
   const resolvedParticipant = resolveUserDealRole(record, currentUserId);
   const effectiveRole: "creator" | "buyer" | "seller" | "viewer" =
@@ -109,6 +127,9 @@ export function DealAccessBar({
       agreedPriceInr: Math.round(price),
       tokenPaidInr: Math.round(token),
       sellerNote: noteDraft.trim(),
+      sellerEmail: sellerEmailDraft.trim().toLowerCase(),
+      buyerEmail: buyerEmailDraft.trim().toLowerCase(),
+      brokerEmail: brokerEmailDraft.trim().toLowerCase(),
     });
     setEditingTerms(false);
   };
@@ -308,6 +329,57 @@ export function DealAccessBar({
               placeholder="Updated deal terms or delivery note..."
               className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label
+                htmlFor="edit-terms-seller-email"
+                className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1"
+              >
+                Seller Email
+              </label>
+              <input
+                id="edit-terms-seller-email"
+                type="email"
+                value={sellerEmailDraft}
+                onChange={(e) => setSellerEmailDraft(e.target.value)}
+                placeholder="seller@domain.com"
+                className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="edit-terms-buyer-email"
+                className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1"
+              >
+                Buyer Email
+              </label>
+              <input
+                id="edit-terms-buyer-email"
+                type="email"
+                value={buyerEmailDraft}
+                onChange={(e) => setBuyerEmailDraft(e.target.value)}
+                placeholder="buyer@domain.com"
+                className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="edit-terms-broker-email"
+                className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1"
+              >
+                Broker Email
+              </label>
+              <input
+                id="edit-terms-broker-email"
+                type="email"
+                value={brokerEmailDraft}
+                onChange={(e) => setBrokerEmailDraft(e.target.value)}
+                placeholder="broker@domain.com"
+                className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
           </div>
 
           {editError && (

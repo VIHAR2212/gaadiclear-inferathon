@@ -70,6 +70,9 @@ export interface CustomCaseRecord {
   carName: string;
   sellerName: string;
   buyerName: string;
+  sellerEmail?: string;
+  buyerEmail?: string;
+  brokerEmail?: string;
   agreedPriceInr: number;
   tokenPaidInr: number;
   sellerNote: string;
@@ -89,6 +92,9 @@ export interface NewCustomCaseInput {
   carName: string;
   sellerName: string;
   buyerName: string;
+  sellerEmail?: string;
+  buyerEmail?: string;
+  brokerEmail?: string;
   agreedPriceInr: number;
   tokenPaidInr: number;
   sellerNote?: string;
@@ -106,9 +112,17 @@ const CUSTOM_CASE_ID_PATTERN = /^custom-[a-z0-9_-]{1,32}$/i;
 const SHARE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const SHARE_CODE_PATTERN = /^[A-Z0-9]{10}$/;
 
+const OPTIONAL_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 function sanitizeShortText(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
   return raw.replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+
+export function sanitizeOptionalEmail(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().toLowerCase().slice(0, 160);
+  return OPTIONAL_EMAIL_PATTERN.test(cleaned) ? cleaned : "";
 }
 
 function deterministicDigits(seed: string, length: number): string {
@@ -382,6 +396,12 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
   const buyerCanEdit = typeof rawBuyerCanEdit === "boolean" ? rawBuyerCanEdit : true;
   const sellerCanEdit = typeof rawSellerCanEdit === "boolean" ? rawSellerCanEdit : false;
 
+  const sellerEmail = sanitizeOptionalEmail(obj.sellerEmail ?? obj.seller_email);
+  const buyerEmail = sanitizeOptionalEmail(obj.buyerEmail ?? obj.buyer_email);
+  const brokerEmail = sanitizeOptionalEmail(
+    obj.brokerEmail ?? obj.broker_email ?? (creatorRole === "broker" ? userEmail : "")
+  );
+
   return {
     id,
     caseNumber,
@@ -390,6 +410,9 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     carName,
     sellerName,
     buyerName,
+    ...(sellerEmail ? { sellerEmail } : {}),
+    ...(buyerEmail ? { buyerEmail } : {}),
+    ...(brokerEmail ? { brokerEmail } : {}),
     agreedPriceInr: Math.round(agreedPriceInr),
     tokenPaidInr: Math.round(tokenPaidInr),
     sellerNote,
@@ -423,6 +446,11 @@ export function createCustomCaseRecord(
   const creatorRole: CreatorRole = input.creatorRole === "buyer" ? "buyer" : "broker";
   const userId = (input.userId || "").trim();
   const userEmail = (input.userEmail || "").trim().toLowerCase();
+  const sellerEmail = sanitizeOptionalEmail(input.sellerEmail);
+  const buyerEmail = sanitizeOptionalEmail(input.buyerEmail);
+  const brokerEmail = sanitizeOptionalEmail(
+    input.brokerEmail || (creatorRole === "broker" ? userEmail : "")
+  );
   const existingCodes = new Set(existing.map((c) => c.shareCode));
   let shareCode = generateShareCode();
   for (let i = 0; i < 6 && existingCodes.has(shareCode); i++) {
@@ -437,6 +465,9 @@ export function createCustomCaseRecord(
     carName: input.carName,
     sellerName: input.sellerName,
     buyerName: input.buyerName,
+    ...(sellerEmail ? { sellerEmail } : {}),
+    ...(buyerEmail ? { buyerEmail } : {}),
+    ...(brokerEmail ? { brokerEmail } : {}),
     agreedPriceInr: input.agreedPriceInr,
     tokenPaidInr: input.tokenPaidInr,
     sellerNote: input.sellerNote?.trim() || "",
