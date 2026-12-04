@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import { IncomingArtifact } from "@/types/deal";
 import {
   AlertTriangle,
@@ -9,10 +9,12 @@ import {
   FileCheck2,
   FileText,
   Image as ImageIcon,
+  Leaf,
   MessageSquare,
   Mic,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Upload,
 } from "lucide-react";
 import {
@@ -24,6 +26,7 @@ import {
 } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { AstryxButton } from "@/design-system/astryx/primitives";
+import type { UploadDocumentCategory } from "@/lib/sie/extractors";
 
 interface ArtifactStreamProps {
   artifacts: IncomingArtifact[];
@@ -32,14 +35,26 @@ interface ArtifactStreamProps {
   uploading: boolean;
   language: UiLanguage;
   showSampleNocButton?: boolean;
+  showSampleInsuranceButton?: boolean;
+  showSamplePucButton?: boolean;
   embedded?: boolean;
   showGuardrailForm?: boolean;
   onDraftChange: (value: string) => void;
   onSubmitDraft: (e: React.FormEvent) => void;
-  onUploadFile: (file: File) => void;
+  onUploadFile: (file: File, docCategory?: UploadDocumentCategory) => void;
   onTrySampleNoc?: () => void;
+  onAddSampleInsurance?: () => void;
+  onAddSamplePuc?: () => void;
   className?: string;
 }
+
+const UPLOAD_CATEGORIES: readonly { id: UploadDocumentCategory; label: string }[] = [
+  { id: "auto", label: "RC / General" },
+  { id: "form35_noc", label: "Form 35 NOC" },
+  { id: "insurance", label: "Vehicle Insurance" },
+  { id: "puc", label: "PUC Certificate" },
+  { id: "voice", label: "Voice Note" },
+];
 
 function TypeBadge({ type }: { type: ArtifactBadgeType }) {
   const config: Record<
@@ -91,20 +106,25 @@ export const ArtifactStream = React.memo(function ArtifactStream({
   uploading,
   language,
   showSampleNocButton = false,
+  showSampleInsuranceButton = true,
+  showSamplePucButton = true,
   showGuardrailForm = false,
   onDraftChange,
   onSubmitDraft,
   onUploadFile,
   onTrySampleNoc,
+  onAddSampleInsurance,
+  onAddSamplePuc,
   className = "",
 }: ArtifactStreamProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [docCategory, setDocCategory] = useState<UploadDocumentCategory>("auto");
   const dict = getDictionary(language);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      onUploadFile(file);
+      onUploadFile(file, docCategory);
       e.target.value = "";
     }
   };
@@ -113,7 +133,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      onUploadFile(file);
+      onUploadFile(file, docCategory);
     }
   };
 
@@ -203,33 +223,89 @@ export const ArtifactStream = React.memo(function ArtifactStream({
         onDrop={handleDrop}
         className="rounded-xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-strong)] p-3.5 space-y-3"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[13px] font-semibold text-[var(--ink-primary)]">
             {dict.uploadTitle}
           </span>
-          <div className="flex items-center gap-2">
+          <AstryxButton
+            variant="primary"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="min-h-[36px] px-3.5 py-1.5 text-xs"
+          >
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+            {uploading ? dict.readingFile : dict.chooseFile}
+          </AstryxButton>
+        </div>
+
+        {/* Document Type Selector for RC / Form 35 NOC / Vehicle Insurance / PUC / Voice */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-[var(--ink-muted)] mr-1">
+            Paper Type:
+          </span>
+          {UPLOAD_CATEGORIES.map((cat) => {
+            const active = docCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setDocCategory(cat.id)}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-medium border transition-colors ${
+                  active
+                    ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]"
+                    : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 1-Click Sample Proof Uploads (Form 35 NOC, Vehicle Insurance Policy, PUC Certificate) */}
+        {(showSampleNocButton || showSampleInsuranceButton || showSamplePucButton) && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)]">
+            <span className="text-[11px] font-medium text-[var(--ink-muted)]">
+              Quick Demo Proofs:
+            </span>
             {showSampleNocButton && onTrySampleNoc && (
               <AstryxButton
                 variant="secondary"
                 disabled={uploading}
                 onClick={onTrySampleNoc}
-                className="min-h-[38px] px-3 py-1.5 text-xs"
+                data-testid="try-sample-noc-btn"
+                className="min-h-[34px] px-3 py-1 text-xs"
               >
                 <FileCheck2 className="w-3.5 h-3.5 text-[var(--ok-ink)]" aria-hidden="true" />
                 {dict.trySampleNoc}
               </AstryxButton>
             )}
-            <AstryxButton
-              variant="primary"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-              className="min-h-[38px] px-3.5 py-1.5 text-xs"
-            >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              {uploading ? dict.readingFile : dict.chooseFile}
-            </AstryxButton>
+            {showSampleInsuranceButton && onAddSampleInsurance && (
+              <AstryxButton
+                variant="secondary"
+                disabled={uploading}
+                onClick={onAddSampleInsurance}
+                data-testid="add-sample-insurance-btn"
+                className="min-h-[34px] px-3 py-1 text-xs"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+                <span>Add Sample Insurance</span>
+              </AstryxButton>
+            )}
+            {showSamplePucButton && onAddSamplePuc && (
+              <AstryxButton
+                variant="secondary"
+                disabled={uploading}
+                onClick={onAddSamplePuc}
+                data-testid="add-sample-puc-btn"
+                className="min-h-[34px] px-3 py-1 text-xs"
+              >
+                <Leaf className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+                <span>Add Sample PUC</span>
+              </AstryxButton>
+            )}
           </div>
-        </div>
+        )}
 
         <input
           ref={fileInputRef}

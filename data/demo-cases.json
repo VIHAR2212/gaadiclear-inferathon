@@ -49,6 +49,24 @@
         "label": "Seller WhatsApp Confirmation",
         "rawContent": "Sagla paper clear aahe, ₹4,85,000 madhe final. Balance ₹4,35,000 release kara.",
         "sieModelUsed": "Qwen/Qwen3.8-27B-FP8"
+      },
+      {
+        "id": "a6",
+        "format": "pdf_doc",
+        "language": "en-IN",
+        "sender": "seller",
+        "label": "Vehicle Insurance Policy (PDF)",
+        "rawContent": "MOTOR INSURANCE POLICY CERTIFICATE | Policy No: POL-MH12-94821-2026 | Insurer: HDFC ERGO General Insurance | Coverage: Comprehensive (Zero-Dep) | Insured: Rohan Deshmukh | Vehicle Reg: MH12AB4589 | Valid till: 14 Nov 2027 | Status: ACTIVE & VERIFIED.",
+        "sieModelUsed": "lightonai/LightOnOCR-2-1B"
+      },
+      {
+        "id": "a7",
+        "format": "pdf_doc",
+        "language": "en-IN",
+        "sender": "seller",
+        "label": "PUC Certificate (PDF)",
+        "rawContent": "POLLUTION UNDER CONTROL (PUC) CERTIFICATE | PUC No: PUC-MH12-4589-88 | Vehicle Reg: MH12AB4589 | Emission Norm: BS-VI Petrol | CO Level: 0.03% (Pass) | Valid till: 22 May 2027 | Status: EMISSION CHECK CLEAR.",
+        "sieModelUsed": "lightonai/LightOnOCR-2-1B"
       }
     ],
     "expectedResult": {

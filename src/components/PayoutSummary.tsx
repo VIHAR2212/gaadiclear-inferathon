@@ -23,6 +23,7 @@ interface VehicleAnchorCardProps {
   analysis: DealAnalysisResult;
   language: UiLanguage;
   showRawJson?: boolean;
+  hidePayment?: boolean;
   onDownloadPdf?: () => void;
   onToggleRawJson?: () => void;
   onReplayIntro?: () => void;
@@ -37,6 +38,7 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
   analysis,
   language,
   showRawJson = false,
+  hidePayment = false,
   onDownloadPdf,
   onToggleRawJson,
   onReplayIntro,
@@ -172,21 +174,30 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
         </div>
       </div>
 
-      {/* Bottom Row: Spaced Indian Plate & Chassis (left) + Balance Micro-Label & Net Payable (right) */}
+      {/* Bottom Row: Spaced Indian Plate & Chassis (left) + Balance Micro-Label & Net Payable (right, hidden for Seller) */}
       <div className="relative flex items-baseline justify-between gap-2 pt-2 border-t border-[var(--anchor-border)]">
         <div className="font-mono text-[11.5px] sm:text-[12px] text-[var(--anchor-muted)] tabular-nums truncate min-w-0">
           {formattedPlate} · <span className="hidden sm:inline">Chassis </span>…
           {analysis.vehicle_match.chassis_last_5}
         </div>
-        <div className="flex items-baseline gap-1.5 shrink-0">
-          <span className="text-[11px] font-medium text-[var(--anchor-muted)]">
-            <span className="sm:hidden">{shortBalanceLabel}</span>
-            <span className="hidden sm:inline">{dict.finalPayableLabel}</span>
+        {hidePayment ? (
+          <span
+            data-testid="anchor-seller-mode-pill"
+            className="text-[11px] font-medium text-[var(--anchor-muted)] whitespace-nowrap shrink-0"
+          >
+            RTO · Papers · Chat
           </span>
-          <span className="font-mono text-[15px] sm:text-[17px] font-semibold tabular-nums text-[var(--anchor-ink)] tracking-[-0.01em]">
-            {formatInr(analysis.escrow_calculation.net_payable_on_clearance_inr)}
-          </span>
-        </div>
+        ) : (
+          <div className="flex items-baseline gap-1.5 shrink-0">
+            <span className="text-[11px] font-medium text-[var(--anchor-muted)]">
+              <span className="sm:hidden">{shortBalanceLabel}</span>
+              <span className="hidden sm:inline">{dict.finalPayableLabel}</span>
+            </span>
+            <span className="font-mono text-[15px] sm:text-[17px] font-semibold tabular-nums text-[var(--anchor-ink)] tracking-[-0.01em]">
+              {formatInr(analysis.escrow_calculation.net_payable_on_clearance_inr)}
+            </span>
+          </div>
+        )}
       </div>
     </section>
   );

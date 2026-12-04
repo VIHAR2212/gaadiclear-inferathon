@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  createVerifiedDemoInsuranceArtifact,
   createVerifiedDemoNocArtifact,
+  createVerifiedDemoPucArtifact,
   detectArtifactFormat,
   extractUploadedArtifact,
   MAX_OCR_BINARY_BYTES,
+  parseUploadDocumentCategory,
   sanitizeFilename,
   validateUploadedFile,
 } from "@/lib/sie/extractors";
@@ -19,6 +22,7 @@ import {
   isCustomCaseId,
   parseCustomCaseRecord,
 } from "@/lib/cases/custom-cases";
+import { generateVahanCarKundli } from "@/lib/rto/kundli";
 
 export const maxDuration = 60;
 
@@ -31,8 +35,15 @@ export async function POST(req: NextRequest) {
     const caseIdRaw = formData.get("caseId");
     const demoSampleRaw = formData.get("demoSample");
     const customCaseRaw = formData.get("customCase");
+    const docCategoryRaw = formData.get("docCategory");
+    const senderRaw = formData.get("sender");
     const caseId = typeof caseIdRaw === "string" ? caseIdRaw.trim() : "";
     const demoSample = typeof demoSampleRaw === "string" ? demoSampleRaw.trim() : "";
+    const docCategory = parseUploadDocumentCategory(
+      typeof docCategoryRaw === "string" ? docCategoryRaw : ""
+    );
+    const sender =
+      senderRaw === "seller" || senderRaw === "buyer" ? senderRaw : "seller";
 
     let selected = getPresetOrDefault(caseId);
     if (isCustomCaseId(caseId)) {
@@ -78,6 +89,54 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         sanitizedFilename: "bank_form35_noc_sample.pdf",
+        artifact: demoArtifact,
+        result: verified,
+        dealStateToken,
+      });
+    }
+
+    // 1-click verified sample Vehicle Insurance Policy PDF
+    if (demoSample === "insurance_policy_pdf") {
+      const reg = selected.expectedResult.vehicle_match.registration_number;
+      const kundli = generateVahanCarKundli(reg).kundli;
+      const demoArtifact = createVerifiedDemoInsuranceArtifact({
+        registrationNumber: reg,
+        chassisLast5: selected.expectedResult.vehicle_match.chassis_last_5,
+        ownerName: kundli?.ownerName,
+        validTill: kundli?.insuranceValidTill || "Valid till 10 Sep 2027",
+      });
+
+      const allUploadedForCase = addUploadedArtifactForCase(selected.id, demoArtifact);
+      const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
+      const verified = saveVerifiedDealState(selected.id, result);
+      const dealStateToken = issueDealStateToken(selected.id, verified);
+
+      return NextResponse.json({
+        ok: true,
+        sanitizedFilename: "vehicle_insurance_policy_sample.pdf",
+        artifact: demoArtifact,
+        result: verified,
+        dealStateToken,
+      });
+    }
+
+    // 1-click verified sample PUC Certificate PDF
+    if (demoSample === "puc_certificate_pdf") {
+      const reg = selected.expectedResult.vehicle_match.registration_number;
+      const kundli = generateVahanCarKundli(reg).kundli;
+      const demoArtifact = createVerifiedDemoPucArtifact({
+        registrationNumber: reg,
+        validTill: kundli?.pucValidTill || "Valid till 04 May 2027",
+      });
+
+      const allUploadedForCase = addUploadedArtifactForCase(selected.id, demoArtifact);
+      const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
+      const verified = saveVerifiedDealState(selected.id, result);
+      const dealStateToken = issueDealStateToken(selected.id, verified);
+
+      return NextResponse.json({
+        ok: true,
+        sanitizedFilename: "puc_certificate_sample.pdf",
         artifact: demoArtifact,
         result: verified,
         dealStateToken,
@@ -141,6 +200,8 @@ export async function POST(req: NextRequest) {
       buffer,
       mimeType,
       rawFilename: fileEntry.name || "upload",
+      sender,
+      docCategory,
     });
 
     const allUploadedForCase = addUploadedArtifactForCase(selected.id, extracted.artifact);

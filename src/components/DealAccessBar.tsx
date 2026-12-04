@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import {
+  ActiveDealRole,
   canUserEditDealTerms,
   CustomCaseRecord,
   resolveUserDealRole,
@@ -19,6 +20,7 @@ import {
 interface DealAccessBarProps {
   record: CustomCaseRecord;
   currentUserId: string | null;
+  activeRole?: ActiveDealRole;
   saving?: boolean;
   onTogglePermission: (
     field: "buyerCanEdit" | "sellerCanEdit",
@@ -34,6 +36,7 @@ interface DealAccessBarProps {
 export function DealAccessBar({
   record,
   currentUserId,
+  activeRole,
   saving = false,
   onTogglePermission,
   onUpdateTerms,
@@ -53,18 +56,29 @@ export function DealAccessBar({
     setEditError(null);
   }, [record.id, record.agreedPriceInr, record.tokenPaidInr, record.sellerNote]);
 
-  const role = resolveUserDealRole(record, currentUserId);
-  const isCreator = role === "creator";
-  const canEdit = canUserEditDealTerms(record, currentUserId);
+  const resolvedParticipant = resolveUserDealRole(record, currentUserId);
+  const effectiveRole: "creator" | "buyer" | "seller" | "viewer" =
+    activeRole === "seller"
+      ? "seller"
+      : activeRole === "buyer" && resolvedParticipant !== "creator"
+      ? "buyer"
+      : resolvedParticipant;
+  const isCreator = effectiveRole === "creator";
+  const canEdit =
+    effectiveRole === "seller"
+      ? record.sellerCanEdit
+      : effectiveRole === "buyer" && !isCreator
+      ? record.buyerCanEdit
+      : canUserEditDealTerms(record, currentUserId);
 
   const roleLabel =
-    role === "creator"
+    effectiveRole === "creator"
       ? record.creatorRole === "buyer"
         ? "Creator / Buyer"
         : "Creator / Broker"
-      : role === "buyer"
+      : effectiveRole === "buyer"
       ? "Buyer"
-      : role === "seller"
+      : effectiveRole === "seller"
       ? "Seller"
       : "Viewer";
 
@@ -210,7 +224,7 @@ export function DealAccessBar({
       )}
 
       {/* Seller / Buyer Safe View & Upload Mode Banner when edit terms is OFF */}
-      {!isCreator && role === "seller" && !record.sellerCanEdit && (
+      {!isCreator && effectiveRole === "seller" && !record.sellerCanEdit && (
         <div
           data-testid="seller-readonly-badge"
           role="status"
@@ -218,12 +232,12 @@ export function DealAccessBar({
         >
           <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>
-            Seller View &amp; Upload Mode · Creator approval required to edit deal terms
+            Seller View &amp; Upload Mode · Agreed price &amp; token stay locked unless Broker enables edit
           </span>
         </div>
       )}
 
-      {!isCreator && role === "buyer" && !record.buyerCanEdit && (
+      {!isCreator && effectiveRole === "buyer" && !record.buyerCanEdit && (
         <div
           role="status"
           className="pt-2.5 border-t border-[var(--border)] flex items-center gap-2 text-[12px] font-medium text-[var(--warn-ink)]"

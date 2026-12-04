@@ -141,6 +141,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           ok: true,
           supabaseConnected: true,
+          role,
           joinedAs: role,
           case: persisted,
         });
@@ -153,6 +154,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     supabaseConnected: Boolean(supabase && fromSupabase),
+    role,
     joinedAs: role,
     case: updated,
   });

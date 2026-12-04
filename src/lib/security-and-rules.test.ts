@@ -58,12 +58,21 @@ import {
 import { POST as casesJoinPost } from "../app/api/cases/join/route";
 import { GET as sieHealthGet } from "../app/api/sie-health/route";
 import {
+  DELETE as caseLogsDelete,
+  GET as caseLogsGet,
+  PATCH as caseLogsPatch,
+  POST as caseLogsPost,
+  PUT as caseLogsPut,
+} from "../app/api/case-logs/route";
+import {
   canUserAccessDeal,
   canUserEditDealTerms,
   generateShareCode,
   isValidShareCode,
+  resolveActiveDealRole,
   resolveUserDealRole,
 } from "./cases/custom-cases";
+import { evaluateCaseLogVerdict, formatIstTimestamp } from "./logs/case-logs";
 import {
   getSupabaseAdminClient,
   isSupabaseConfigured,
@@ -84,6 +93,7 @@ import {
 } from "./rto/kundli";
 import { GET as rtoLookupGet } from "../app/api/rto-lookup/route";
 import {
+  buildFiveMandatoryChecks,
   buildThreeMandatoryChecks,
   formatCleanArtifactTitle,
   formatCompactVehicleTitle,
@@ -1588,6 +1598,151 @@ test("SIE 8-Model Health Diagnostics: GET /api/sie-health reports all 8 verified
     if (prevMock === undefined) delete process.env.USE_MOCK_SIE;
     else process.env.USE_MOCK_SIE = prevMock;
   }
+});
+
+test("Upgrade 1 — Strict Seller Role Separation: Seller role stays lowercase 'seller' and never falls back to broker/buyer", async () => {
+  const deal = {
+    userId: "user-broker-1",
+    creatorRole: "broker" as const,
+    buyerUserId: "user-buyer-2",
+    sellerUserId: "user-seller-3",
+  };
+
+  assert.equal(resolveActiveDealRole(deal, "user-broker-1"), "broker");
+  assert.equal(resolveActiveDealRole(deal, "user-buyer-2"), "buyer");
+  assert.equal(resolveActiveDealRole(deal, "user-seller-3"), "seller");
+  assert.equal(resolveActiveDealRole(deal, "user-broker-1", "seller"), "seller");
+  assert.equal(resolveActiveDealRole(null, "user-broker-1", "seller"), "seller");
+});
+
+test("Upgrade 2 — Vehicle Insurance & PUC Certificate: 5-row RTO checks & 1-click sample uploads flip status green", async () => {
+  const case1 = getPresetById("case-1")!;
+  const case1Checks = buildFiveMandatoryChecks(case1.expectedResult, case1.artifacts, "en");
+  assert.equal(case1Checks.length, 5);
+  assert.equal(case1Checks[3].id, "check-insurance");
+  assert.equal(case1Checks[3].state, "passed");
+  assert.match(case1Checks[3].explanation, /Comprehensive Policy Verified/i);
+  assert.equal(case1Checks[4].id, "check-puc");
+  assert.equal(case1Checks[4].state, "passed");
+  assert.match(case1Checks[4].explanation, /Emission Check Clear/i);
+
+  const case4 = getPresetById("case-4")!;
+  const beforeChecks = buildFiveMandatoryChecks(case4.expectedResult, case4.artifacts, "en");
+  assert.equal(beforeChecks[3].state, "warning");
+  assert.match(beforeChecks[3].explanation, /Insurance Upload Needed/i);
+  assert.equal(beforeChecks[4].state, "warning");
+  assert.match(beforeChecks[4].explanation, /PUC Upload Needed/i);
+
+  const insForm = new FormData();
+  insForm.append("caseId", "case-4");
+  insForm.append("demoSample", "insurance_policy_pdf");
+  const insRes = await uploadPost(
+    new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: insForm })
+  );
+  assert.equal(insRes.status, 200);
+  const insBody = await insRes.json();
+  assert.equal(insBody.ok, true);
+  assert.match(insBody.artifact.label, /Vehicle Insurance Policy/i);
+
+  const parsedIns = parseArtifactFacts(insBody.artifact);
+  assert.equal(parsedIns.statusTone, "ok");
+  assert.equal(parsedIns.statusLabel, "Verified");
+
+  const pucForm = new FormData();
+  pucForm.append("caseId", "case-4");
+  pucForm.append("demoSample", "puc_certificate_pdf");
+  const pucRes = await uploadPost(
+    new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: pucForm })
+  );
+  assert.equal(pucRes.status, 200);
+  const pucBody = await pucRes.json();
+  assert.equal(pucBody.ok, true);
+  assert.match(pucBody.artifact.label, /PUC Certificate/i);
+
+  const parsedPuc = parseArtifactFacts(pucBody.artifact);
+  assert.equal(parsedPuc.statusTone, "ok");
+  assert.equal(parsedPuc.statusLabel, "Clear");
+
+  const afterChecks = buildFiveMandatoryChecks(
+    case4.expectedResult,
+    [...case4.artifacts, insBody.artifact, pucBody.artifact],
+    "en"
+  );
+  assert.equal(afterChecks[3].state, "passed");
+  assert.equal(afterChecks[4].state, "passed");
+});
+
+test("Upgrade 3 — Tamper-Proof Per-Case Logs: append-only GET/POST with auto fraud verdicts and 405 on PUT/PATCH/DELETE", async () => {
+  const ist = formatIstTimestamp("2026-12-03T09:14:00.000Z");
+  assert.match(ist, /IST$/);
+
+  const fraudVerdict = evaluateCaseLogVerdict({
+    caseId: "case-4",
+    role: "seller",
+    action: "Uploaded Voice Claiming Loan Closed",
+    details: "Claims loan closed without Form 35 NOC",
+    falseLoanClosureClaim: true,
+  });
+  assert.equal(fraudVerdict.verdict, "FRAUD_ALERT");
+
+  const mismatchVerdict = evaluateCaseLogVerdict({
+    caseId: "custom-99",
+    role: "broker",
+    action: "Deal Terms Updated",
+    details: "Price changed: ₹4,85,000 → ₹5,10,000",
+    dealTermsChanged: true,
+  });
+  assert.equal(mismatchVerdict.verdict, "DEAL_MISMATCH");
+
+  const okVerdict = evaluateCaseLogVerdict({
+    caseId: "case-1",
+    role: "seller",
+    action: "Uploaded Document: PUC Certificate (PDF)",
+    details: "Valid till 04 May 2027 · Emission Check Clear",
+  });
+  assert.equal(okVerdict.verdict, "VERIFIED_MATCH");
+
+  const c4Res = await caseLogsGet(
+    new NextRequest("http://localhost:3000/api/case-logs?caseId=case-4")
+  );
+  assert.equal(c4Res.status, 200);
+  const c4Body = await c4Res.json();
+  assert.equal(c4Body.ok, true);
+  assert.equal(c4Body.immutable, true);
+  assert.ok(c4Body.logs.some((l: { verdict: string }) => l.verdict === "FRAUD_ALERT"));
+
+  const postRes = await caseLogsPost(
+    new NextRequest("http://localhost:3000/api/case-logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        caseId: "custom-audit-test",
+        role: "seller",
+        actorEmail: "seller@test.in",
+        actorName: "Test Seller",
+        action: "Uploaded Document: Vehicle Insurance Policy (PDF)",
+        details: "Comprehensive Policy Valid till 10 Sep 2027",
+      }),
+    })
+  );
+  assert.equal(postRes.status, 201);
+  const postBody = await postRes.json();
+  assert.equal(postBody.ok, true);
+  assert.equal(postBody.log.role, "seller");
+  assert.equal(postBody.log.verdict, "VERIFIED_MATCH");
+
+  const getCustomRes = await caseLogsGet(
+    new NextRequest("http://localhost:3000/api/case-logs?caseId=custom-audit-test")
+  );
+  const getCustomBody = await getCustomRes.json();
+  assert.ok(getCustomBody.logs.some((l: { id: string }) => l.id === postBody.log.id));
+
+  const putRes = await caseLogsPut();
+  const patchRes = await caseLogsPatch();
+  const delRes = await caseLogsDelete();
+  assert.equal(putRes.status, 405);
+  assert.equal(patchRes.status, 405);
+  assert.equal(delRes.status, 405);
 });
 
 

@@ -59,6 +59,7 @@ export const DEMO_CASE_PARTIES: Record<string, CasePartySummary> = {
 
 export type CreatorRole = "broker" | "buyer";
 export type JoinRole = "buyer" | "seller";
+export type ActiveDealRole = "broker" | "buyer" | "seller";
 export type DealParticipantRole = "creator" | "buyer" | "seller" | "viewer";
 
 export interface CustomCaseRecord {
@@ -99,6 +100,7 @@ export interface NewCustomCaseInput {
 }
 
 export const CUSTOM_CASES_STORAGE_KEY = "gaadiclear.customCases.v1";
+export const JOINED_ROLES_STORAGE_KEY = "gaadiclear.joinedRoles.v1";
 
 const CUSTOM_CASE_ID_PATTERN = /^custom-[a-z0-9_-]{1,32}$/i;
 const SHARE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -207,6 +209,99 @@ export function canUserEditDealTerms(
   if (role === "buyer") return record.buyerCanEdit;
   if (role === "seller") return record.sellerCanEdit;
   return false;
+}
+
+export function normalizeActiveDealRole(raw?: string | null): ActiveDealRole | null {
+  const val = (raw || "").trim().toLowerCase();
+  if (val === "broker" || val === "buyer" || val === "seller") {
+    return val;
+  }
+  return null;
+}
+
+/**
+ * Strictly resolves the active user's lowercase role ("broker" | "buyer" | "seller")
+ * for a deal. Honors an explicit joined role override (e.g. joining via 10-char share
+ * code as "seller") so a Seller NEVER defaults back to "broker" or "buyer".
+ */
+export function resolveActiveDealRole(
+  record: Pick<CustomCaseRecord, "userId" | "creatorRole" | "buyerUserId" | "sellerUserId"> | null,
+  userId?: string | null,
+  joinedRoleOverride?: ActiveDealRole | null
+): ActiveDealRole {
+  const normalizedOverride = normalizeActiveDealRole(joinedRoleOverride);
+  if (normalizedOverride) {
+    return normalizedOverride;
+  }
+  if (!record) return "broker";
+  const uid = userId?.trim();
+  if (!uid) return "broker";
+  // Check explicit seller assignment before creator when user joined as seller
+  if (record.sellerUserId && record.sellerUserId === uid && record.userId !== uid) {
+    return "seller";
+  }
+  if (record.buyerUserId && record.buyerUserId === uid && record.userId !== uid) {
+    return "buyer";
+  }
+  if (record.userId && record.userId === uid) {
+    return record.creatorRole === "buyer" ? "buyer" : "broker";
+  }
+  if (record.sellerUserId && record.sellerUserId === uid) return "seller";
+  if (record.buyerUserId && record.buyerUserId === uid) return "buyer";
+  return "broker";
+}
+
+export interface StoredJoinedRoleEntry {
+  userId: string;
+  role: ActiveDealRole;
+}
+
+export function loadJoinedRolesFromStorage(
+  userId?: string | null
+): Record<string, ActiveDealRole> {
+  if (typeof window === "undefined") return {};
+  const uid = userId?.trim();
+  if (!uid) return {};
+  try {
+    const raw = window.localStorage.getItem(JOINED_ROLES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, StoredJoinedRoleEntry | string>;
+    if (!parsed || typeof parsed !== "object") return {};
+    const result: Record<string, ActiveDealRole> = {};
+    for (const [caseId, entry] of Object.entries(parsed)) {
+      if (typeof entry === "string") {
+        const normalized = normalizeActiveDealRole(entry);
+        if (normalized) result[caseId] = normalized;
+      } else if (entry && typeof entry === "object" && entry.userId === uid) {
+        const normalized = normalizeActiveDealRole(entry.role);
+        if (normalized) result[caseId] = normalized;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function saveJoinedRoleToStorage(
+  caseId: string,
+  userId: string,
+  role: ActiveDealRole
+): void {
+  if (typeof window === "undefined") return;
+  const uid = userId.trim();
+  const normalizedRole = normalizeActiveDealRole(role);
+  if (!uid || !normalizedRole) return;
+  try {
+    const raw = window.localStorage.getItem(JOINED_ROLES_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, StoredJoinedRoleEntry>) : {};
+    const next: Record<string, StoredJoinedRoleEntry> =
+      parsed && typeof parsed === "object" ? { ...parsed } : {};
+    next[caseId] = { userId: uid, role: normalizedRole };
+    window.localStorage.setItem(JOINED_ROLES_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors safely
+  }
 }
 
 /**
@@ -482,11 +577,7 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
       language: "en-IN",
       sender: "buyer",
       label: `UPI Token Receipt (₹${record.tokenPaidInr.toLocaleString("en-IN")})`,
-      rawContent: `UPI PAID: INR ${record.tokenPaidInr.toLocaleString("en-IN")} | FROM: ${
-        record.buyerName
-      } | TO: ${record.sellerName} | AGREED PRICE: INR ${record.agreedPriceInr.toLocaleString(
-        "en-IN"
-      )} | REF: ${utrCode}`,
+      rawContent: `Paid ₹${record.tokenPaidInr.toLocaleString("en-IN")} to ${record.sellerName} | UTR: ${utrCode} | Sender: ${record.buyerName} | Agreed Price: ₹${record.agreedPriceInr.toLocaleString("en-IN")}`,
       sieModelUsed: SIE_MODELS.PHOTO_OCR,
     });
   }

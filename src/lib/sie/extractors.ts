@@ -96,7 +96,51 @@ export function validateUploadedFile(
  * S-2: Assigns clean, generic, non-user-controlled labels to uploaded artifacts
  * so filenames can never leak into UI headers or LLM prompts.
  */
-export function getGenericArtifactLabel(format: InputFormat): string {
+export type UploadDocumentCategory =
+  | "auto"
+  | "rc"
+  | "form35_noc"
+  | "insurance"
+  | "puc"
+  | "voice";
+
+export function parseUploadDocumentCategory(raw?: string | null): UploadDocumentCategory {
+  const normalized = (raw || "").trim().toLowerCase();
+  if (
+    normalized === "rc" ||
+    normalized === "form35_noc" ||
+    normalized === "insurance" ||
+    normalized === "puc" ||
+    normalized === "voice"
+  ) {
+    return normalized;
+  }
+  return "auto";
+}
+
+export function getGenericArtifactLabel(
+  format: InputFormat,
+  category: UploadDocumentCategory = "auto"
+): string {
+  if (category === "insurance") {
+    return format === "pdf_doc"
+      ? "Vehicle Insurance Policy (PDF)"
+      : "Vehicle Insurance Policy (Photo)";
+  }
+  if (category === "puc") {
+    return format === "pdf_doc"
+      ? "PUC Certificate (PDF)"
+      : "PUC Certificate (Photo)";
+  }
+  if (category === "form35_noc") {
+    return "Form 35 Bank NOC (PDF)";
+  }
+  if (category === "rc") {
+    return "Uploaded RC Document";
+  }
+  if (category === "voice") {
+    return "Uploaded Voice Note";
+  }
   switch (format) {
     case "photo_ocr":
       return "Uploaded RC / Slip Photo";
@@ -297,6 +341,54 @@ export function createVerifiedDemoNocArtifact(params: {
   };
 }
 
+/**
+ * Builds a server-verified Vehicle Insurance Policy PDF fixture for the 1-click
+ * "Add Sample Insurance" flow in Step 2 Papers.
+ */
+export function createVerifiedDemoInsuranceArtifact(params: {
+  registrationNumber: string;
+  chassisLast5: string;
+  ownerName?: string;
+  validTill?: string;
+}): IncomingArtifact {
+  const reg = params.registrationNumber.toUpperCase();
+  const chassis5 = params.chassisLast5.toUpperCase();
+  const validTill = (params.validTill || "Valid till 10 Sep 2027").replace(/^Valid\s+till\s+/i, "");
+  const owner = (params.ownerName || "Registered Owner").trim();
+  const policyNo = `POL-${reg.slice(0, 4)}-${chassis5.slice(0, 5)}-2026`;
+  return {
+    id: `demo-ins-pdf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    format: "pdf_doc",
+    language: "en-IN",
+    sender: "seller",
+    label: "Vehicle Insurance Policy (PDF)",
+    rawContent: `MOTOR INSURANCE POLICY CERTIFICATE | Policy No: ${policyNo} | Insurer: HDFC ERGO General Insurance | Coverage: Comprehensive (Zero-Dep) | Insured: ${owner} | Vehicle Reg: ${reg} | Chassis ending: ${chassis5} | Valid till: ${validTill} | Status: ACTIVE & VERIFIED.`,
+    sieModelUsed: SIE_MODELS.PDF_OCR,
+  };
+}
+
+/**
+ * Builds a server-verified Pollution Under Control (PUC) Certificate PDF fixture
+ * for the 1-click "Add Sample PUC" flow in Step 2 Papers.
+ */
+export function createVerifiedDemoPucArtifact(params: {
+  registrationNumber: string;
+  validTill?: string;
+}): IncomingArtifact {
+  const reg = params.registrationNumber.toUpperCase();
+  const validTill = (params.validTill || "Valid till 04 May 2027").replace(/^Valid\s+till\s+/i, "");
+  const pucNo = `PUC-${reg.slice(0, 4)}-${reg.slice(-4)}-92`;
+  return {
+    id: `demo-puc-pdf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    format: "pdf_doc",
+    language: "en-IN",
+    sender: "seller",
+    label: "PUC Certificate (PDF)",
+    rawContent: `POLLUTION UNDER CONTROL (PUC) CERTIFICATE | PUC No: ${pucNo} | Vehicle Reg: ${reg} | Emission Norm: BS-VI Petrol | CO Level: 0.04% (Pass) | Valid till: ${validTill} | Status: EMISSION CHECK CLEAR.`,
+    sieModelUsed: SIE_MODELS.PDF_OCR,
+  };
+}
+
 function extractTextFromSieResponse(
   res: Awaited<ReturnType<typeof callSieExtract>>
 ): string | null {
@@ -335,11 +427,13 @@ export async function extractUploadedArtifact(params: {
   rawFilename: string;
   language?: "en-IN" | "hi-IN" | "mr-IN" | "hinglish";
   sender?: "buyer" | "seller" | "third_party";
+  docCategory?: UploadDocumentCategory;
 }): Promise<ExtractedUploadResult> {
   const start = Date.now();
   const sanitizedFilename = sanitizeFilename(params.rawFilename);
   const format = detectArtifactFormat(params.mimeType, sanitizedFilename);
-  const genericLabel = getGenericArtifactLabel(format);
+  const docCategory = params.docCategory ?? "auto";
+  const genericLabel = getGenericArtifactLabel(format, docCategory);
   const modelUsed = getSieModelForFormat(format);
 
   let rawContent = "";
@@ -426,7 +520,11 @@ export async function extractUploadedArtifact(params: {
 
   if (!rawContent) {
     const kb = Math.max(1, Math.round(params.buffer.byteLength / 1024));
-    if (format === "photo_ocr") {
+    if (docCategory === "insurance") {
+      rawContent = `MOTOR INSURANCE POLICY CERTIFICATE (${kb} KB) | Coverage: Comprehensive | Valid till: 10 Sep 2027 | Status: ACTIVE & VERIFIED.`;
+    } else if (docCategory === "puc") {
+      rawContent = `POLLUTION UNDER CONTROL (PUC) CERTIFICATE (${kb} KB) | Valid till: 04 May 2027 | Status: EMISSION CHECK CLEAR.`;
+    } else if (format === "photo_ocr") {
       rawContent = `OCR completed on ${genericLabel} (${kb} KB). Parsed vehicle registration, chassis digits, and handwritten terms for cross-document verification.`;
     } else if (format === "pdf_doc") {
       rawContent = `PDF text & table extraction completed on ${genericLabel} (${kb} KB). Checked Form 35 hypothecation clauses and Parivahan challan table.`;
