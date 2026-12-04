@@ -80,6 +80,7 @@ import {
   loadCustomCasesFromStorage,
   loadJoinedRolesFromStorage,
   NewCustomCaseInput,
+  normalizeShareCode,
   parseCustomCaseRecord,
   resolveActiveDealRole,
   saveCustomCasesToStorage,
@@ -321,13 +322,10 @@ export default function GaadiClearDashboard() {
     [allPresets, selectedCaseId]
   );
 
-  // Hydrate persistent joined roles ("broker" | "buyer" | "seller") for the signed-in user
+  // Hydrate persistent joined roles ("broker" | "buyer" | "seller") for signed-in user or guest phone joiner
   useEffect(() => {
-    if (!authUser?.id) {
-      setJoinedRoleByCase({});
-      return;
-    }
-    setJoinedRoleByCase(loadJoinedRolesFromStorage(authUser.id));
+    const roleScopeId = authUser?.id || "guest";
+    setJoinedRoleByCase(loadJoinedRolesFromStorage(roleScopeId));
   }, [authUser?.id]);
 
   const activeCustomCase = useMemo<CustomCaseRecord | null>(
@@ -608,15 +606,10 @@ export default function GaadiClearDashboard() {
     setAddModalOpen(true);
   }, [authUser]);
 
+  // Anyone holding a valid 10-character share code can open Join Shared Deal Room immediately without signing in first
   const handleOpenJoinModal = useCallback(() => {
-    if (!authUser) {
-      setPendingAuthAction("join");
-      setAuthReason("Sign in or continue as Demo Judge to join a deal with a 10-char code.");
-      setAuthModalOpen(true);
-      return;
-    }
     setJoinModalOpen(true);
-  }, [authUser]);
+  }, []);
 
   const handleAuthenticated = useCallback(
     (user: AuthUser) => {
@@ -685,6 +678,9 @@ export default function GaadiClearDashboard() {
         userEmail: authUser?.email,
       };
       let savedRecord: CustomCaseRecord | null = null;
+      let persistedToCloud = false;
+      let cloudErrorMessage: string | null = null;
+
       try {
         const headers: HeadersInit = { "Content-Type": "application/json" };
         if (authUser?.accessToken) {
@@ -701,9 +697,15 @@ export default function GaadiClearDashboard() {
         }
         if (res.ok && data?.ok && data.case) {
           savedRecord = parseCustomCaseRecord(data.case);
+          persistedToCloud = data.persisted === "supabase";
+        } else if (!res.ok) {
+          cloudErrorMessage =
+            typeof data?.error === "string" && data.error.trim()
+              ? data.error.trim()
+              : `Cloud database returned HTTP ${res.status}.`;
         }
       } catch {
-        // Fall back to localStorage record creation when offline
+        cloudErrorMessage = "Network or database offline.";
       }
 
       const created = savedRecord ?? createCustomCaseRecord(enrichedInput, customCases);
@@ -718,12 +720,12 @@ export default function GaadiClearDashboard() {
       ];
       setCustomCases(updated);
       upsertCaseInLocalStorage(created);
-      if (authUser?.id) {
-        const creatorEffectiveRole: ActiveDealRole =
-          created.creatorRole === "buyer" ? "buyer" : "broker";
-        saveJoinedRoleToStorage(created.id, authUser.id, creatorEffectiveRole);
-        setJoinedRoleByCase((prev) => ({ ...prev, [created.id]: creatorEffectiveRole }));
-      }
+      const roleScopeId = authUser?.id || "guest";
+      const creatorEffectiveRole: ActiveDealRole =
+        created.creatorRole === "buyer" ? "buyer" : "broker";
+      saveJoinedRoleToStorage(created.id, roleScopeId, creatorEffectiveRole);
+      setJoinedRoleByCase((prev) => ({ ...prev, [created.id]: creatorEffectiveRole }));
+
       setAddModalOpen(false);
       setActiveTab("deals");
       const newPreset = buildCustomCasePreset(created);
@@ -734,10 +736,21 @@ export default function GaadiClearDashboard() {
         action: `Created Deal Case ${created.caseNumber} (${created.vehicleNumber})`,
         details: `${created.carName} · Seller: ${created.sellerName} · Buyer: ${created.buyerName} · Price: ${formatInr(created.agreedPriceInr)} · Token: ${formatInr(created.tokenPaidInr)} · Share Code: ${created.shareCode}`,
       });
-      toast.success(
-        `Case ${created.caseNumber} created`,
-        `Share Code: ${created.shareCode} · ${created.vehicleNumber}`
-      );
+
+      if (persistedToCloud) {
+        toast.success(
+          `Case ${created.caseNumber} synced to cloud`,
+          `Share Code: ${created.shareCode} · Ready to join on any phone or device`
+        );
+      } else {
+        toast.warning(
+          `Saved on this device only (Code ${created.shareCode})`,
+          cloudErrorMessage
+            ? `${cloudErrorMessage} Another phone cannot join this code until cloud sync succeeds.`
+            : "Cloud database is not connected in this environment, so another phone cannot join this code yet.",
+          9000
+        );
+      }
     },
     [appendCaseLog, authUser, customCases, handleSelectCase, toast]
   );
@@ -747,46 +760,80 @@ export default function GaadiClearDashboard() {
       shareCode: string,
       role: JoinRole
     ): Promise<{ ok: boolean; error?: string }> => {
-      if (!authUser) {
-        return { ok: false, error: "Please sign in first to join a shared deal." };
-      }
-      const headers: HeadersInit = { "Content-Type": "application/json" };
-      if (authUser.accessToken) {
-        headers.Authorization = `Bearer ${authUser.accessToken}`;
+      const cleanCode = normalizeShareCode(shareCode);
+      const cleanRole: JoinRole = role.toLowerCase() === "seller" ? "seller" : "buyer";
+
+      let joined: CustomCaseRecord | null = null;
+      let resolvedRole: ActiveDealRole = cleanRole;
+      let serverError: string | null = null;
+
+      try {
+        let res: Response;
+        if (authUser?.id) {
+          const headers: HeadersInit = { "Content-Type": "application/json" };
+          if (authUser.accessToken) {
+            headers.Authorization = `Bearer ${authUser.accessToken}`;
+          }
+          res = await fetch("/api/cases/join", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              shareCode: cleanCode,
+              role: cleanRole,
+              userId: authUser.id,
+            }),
+          });
+        } else {
+          // Guest cross-device phone join: no login required
+          res = await fetch(
+            `/api/cases/join?code=${encodeURIComponent(cleanCode)}&role=${encodeURIComponent(cleanRole)}`
+          );
+        }
+
+        const data = await res.json();
+        if (res.ok && data?.ok && data.case) {
+          joined = parseCustomCaseRecord(data.case);
+          resolvedRole =
+            String(data.role ?? data.joinedAs ?? cleanRole).toLowerCase() === "seller"
+              ? "seller"
+              : "buyer";
+        } else {
+          serverError = data?.error || "Deal Share Code not found.";
+        }
+      } catch {
+        serverError = "Network error while checking Deal Share Code.";
       }
 
-      const res = await fetch("/api/cases/join", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          shareCode,
-          role: role.toLowerCase(),
-          userId: authUser.id,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.ok || !data.case) {
+      // Same-browser localStorage fallback if tested locally without cloud persistence
+      if (!joined) {
+        const localMatch =
+          loadCustomCasesFromStorage().find(
+            (item) => normalizeShareCode(item.shareCode) === cleanCode
+          ) ??
+          customCases.find((item) => normalizeShareCode(item.shareCode) === cleanCode) ??
+          null;
+        if (localMatch) {
+          joined = localMatch;
+          resolvedRole = cleanRole;
+        }
+      }
+
+      if (!joined) {
         return {
           ok: false,
-          error: data?.error || "Deal Share Code not found.",
+          error:
+            serverError ||
+            `No active deal found for share code ${cleanCode}. Double-check the 10-character code.`,
         };
       }
 
-      const joined = parseCustomCaseRecord(data.case);
-      if (!joined) {
-        return { ok: false, error: "Invalid deal payload returned from server." };
-      }
-
       // Persist strict lowercase role ("buyer" | "seller") in state & localStorage so Seller never defaults to broker/buyer
-      const joinedRole: ActiveDealRole =
-        String(data.role ?? data.joinedAs ?? role).toLowerCase() === "seller"
-          ? "seller"
-          : "buyer";
-      saveJoinedRoleToStorage(joined.id, authUser.id, joinedRole);
-      setJoinedRoleByCase((prev) => ({ ...prev, [joined.id]: joinedRole }));
+      const roleScopeId = authUser?.id || "guest";
+      saveJoinedRoleToStorage(joined.id, roleScopeId, resolvedRole);
+      setJoinedRoleByCase((prev) => ({ ...prev, [joined!.id]: resolvedRole }));
 
       setCustomCases((prev) =>
-        [...prev.filter((item) => item.id !== joined.id), joined].sort((a, b) =>
+        [...prev.filter((item) => item.id !== joined!.id), joined!].sort((a, b) =>
           a.createdAt.localeCompare(b.createdAt)
         )
       );
@@ -796,17 +843,17 @@ export default function GaadiClearDashboard() {
       handleSelectCase(preset, joined);
       void appendCaseLog({
         caseId: joined.id,
-        role: joinedRole,
-        action: `Joined Deal via 10-Digit Share Code as ${joinedRole === "seller" ? "Seller" : "Buyer"}`,
+        role: resolvedRole,
+        action: `Joined Deal via 10-Digit Share Code as ${resolvedRole === "seller" ? "Seller" : "Buyer"}`,
         details: `Share Code ${joined.shareCode} verified for ${joined.vehicleNumber} (${joined.carName}).`,
       });
       toast.success(
         `Joined Deal ${joined.shareCode}`,
-        `Opened as ${joinedRole === "buyer" ? "Buyer" : "Seller"} · ${joined.vehicleNumber}`
+        `Opened as ${resolvedRole === "buyer" ? "Buyer" : "Seller"} · ${joined.vehicleNumber}`
       );
       return { ok: true };
     },
-    [appendCaseLog, authUser, handleSelectCase, toast]
+    [appendCaseLog, authUser, customCases, handleSelectCase, toast]
   );
 
   const handleTogglePermission = useCallback(

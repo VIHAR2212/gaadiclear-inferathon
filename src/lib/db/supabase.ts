@@ -171,97 +171,52 @@ export async function verifySupabaseBearerUser(
   }
 }
 
-export interface ResolvedRequestActor {
-  userId: string;
-  userEmail: string;
-  verified: boolean;
-  /** True when a caller sent a non-demo userId without a valid Supabase Bearer token while Supabase is live. */
-  rejectedUnsignedIdentity: boolean;
-}
-
-export function isDemoActorId(userId: string): boolean {
-  return /^demo-[A-Za-z0-9_-]{2,80}$/.test(userId);
-}
+const globalForSchemaCache = globalThis as typeof globalThis & {
+  __gaadiClearDealCasesCols?: { cacheKey: string; cols: Set<string>; fetchedAt: number } | null;
+};
 
 /**
- * Resolves the calling actor safely:
- * - Always prefers a verified Supabase Bearer token.
- * - When Supabase is live, rejects unsigned non-demo userIds so strangers cannot spoof real user UUIDs.
- * - Allows explicit `demo-*` preview identities and offline fallback mode when Supabase is unconfigured.
+ * Inspects PostgREST OpenAPI spec once (cached 5 min) strictly on the server
+ * to discover exact column names of public.deal_cases.
  */
-export async function resolveRequestActor(
-  req?: Request | null,
-  fallbackUserId?: unknown,
-  fallbackEmail?: unknown
-): Promise<ResolvedRequestActor> {
-  if (req) {
-    const verified = await verifySupabaseBearerUser(req);
-    if (verified) {
-      return {
-        userId: verified.id,
-        userEmail: verified.email,
-        verified: true,
-        rejectedUnsignedIdentity: false,
-      };
-    }
+export async function getDealCasesTableColumns(): Promise<Set<string> | null> {
+  const creds = readSupabaseServerCredentials();
+  if (!creds) return null;
+
+  const cacheKey = `${creds.url}::deal_cases`;
+  const cached = globalForSchemaCache.__gaadiClearDealCasesCols;
+  if (cached && cached.cacheKey === cacheKey && Date.now() - cached.fetchedAt < 300_000) {
+    return cached.cols;
   }
 
-  const candidateId = sanitizeUserId(fallbackUserId);
-  const candidateEmail =
-    typeof fallbackEmail === "string"
-      ? fallbackEmail.trim().toLowerCase().slice(0, 160)
-      : "";
-
-  if (isSupabaseConfigured()) {
-    if (candidateId && isDemoActorId(candidateId)) {
-      return {
-        userId: candidateId,
-        userEmail: candidateEmail || "judge@gaadiclear.in",
-        verified: false,
-        rejectedUnsignedIdentity: false,
-      };
-    }
-    return {
-      userId: "",
-      userEmail: "",
-      verified: false,
-      rejectedUnsignedIdentity: Boolean(candidateId),
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`${creds.url.replace(/\/+$/, "")}/rest/v1/`, {
+      headers: {
+        apikey: creds.serviceRoleKey,
+        Authorization: `Bearer ${creds.serviceRoleKey}`,
+        Accept: "application/openapi+json, application/json",
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const spec = (await res.json()) as {
+      definitions?: Record<string, { properties?: Record<string, unknown> }>;
     };
+    const props = spec?.definitions?.deal_cases?.properties;
+    if (!props || typeof props !== "object") return null;
+    const cols = new Set(Object.keys(props));
+    globalForSchemaCache.__gaadiClearDealCasesCols = {
+      cacheKey,
+      cols,
+      fetchedAt: Date.now(),
+    };
+    return cols;
+  } catch {
+    return null;
   }
-
-  return {
-    userId: candidateId,
-    userEmail: candidateEmail,
-    verified: false,
-    rejectedUnsignedIdentity: false,
-  };
-}
-
-/**
- * Looks up a canonical CustomCaseRecord by id from Supabase (when configured) or fallback memory store.
- */
-export async function findCustomCaseById(caseId: string): Promise<CustomCaseRecord | null> {
-  const normalizedId = caseId.trim();
-  if (!normalizedId) return null;
-
-  const supabase = getSupabaseAdminClient();
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from("deal_cases")
-        .select("*")
-        .eq("id", normalizedId)
-        .maybeSingle();
-      if (!error && data) {
-        const parsed = mapDbRowToCustomCase(data);
-        if (parsed) return parsed;
-      }
-    } catch {
-      // Fall through to local fallback store
-    }
-  }
-
-  return getFallbackCasesStore().find((item) => item.id === normalizedId) ?? null;
 }
 
 export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
@@ -280,7 +235,7 @@ export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
     user_id: record.userId || null,
     user_email: record.userEmail || null,
     creator_role: record.creatorRole,
-    share_code: record.shareCode,
+    share_code: record.shareCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10),
     buyer_user_id: record.buyerUserId || null,
     seller_user_id: record.sellerUserId || null,
     buyer_can_edit: record.buyerCanEdit,
@@ -288,43 +243,148 @@ export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
   };
 }
 
+/**
+ * Adapts the canonical DealCaseDbRow to match the exact columns present in public.deal_cases
+ * (e.g., mapping car_name -> car_model / model_name or storing full fields in payload/data JSONB).
+ * Always preserves normalized share_code so cross-device join lookup works reliably.
+ */
+export function buildAdaptiveDealCaseDbRow(
+  record: CustomCaseRecord,
+  availableCols: Set<string> | null
+): Record<string, unknown> {
+  const canonical = mapCustomCaseToDbRow(record);
+  if (!availableCols || availableCols.size === 0) {
+    return canonical as unknown as Record<string, unknown>;
+  }
+
+  const out: Record<string, unknown> = {};
+  const assignFirstMatch = (aliases: string[], value: unknown) => {
+    for (const col of aliases) {
+      if (availableCols.has(col)) {
+        out[col] = value;
+        return;
+      }
+    }
+  };
+
+  assignFirstMatch(["id"], canonical.id);
+  assignFirstMatch(["case_number", "case_no"], canonical.case_number);
+  assignFirstMatch(["title", "case_title"], canonical.title);
+  assignFirstMatch(
+    ["vehicle_number", "registration_number", "reg_number", "plate_number"],
+    canonical.vehicle_number
+  );
+  assignFirstMatch(
+    ["car_name", "car_model", "model_name", "vehicle_model", "vehicle_name", "car"],
+    canonical.car_name
+  );
+  assignFirstMatch(["seller_name", "seller"], canonical.seller_name);
+  assignFirstMatch(["buyer_name", "buyer"], canonical.buyer_name);
+  assignFirstMatch(["agreed_price_inr", "agreed_price", "price_inr", "price"], canonical.agreed_price_inr);
+  assignFirstMatch(["token_paid_inr", "token_paid", "token_inr", "token"], canonical.token_paid_inr);
+  assignFirstMatch(["seller_note", "notes", "note"], canonical.seller_note);
+  assignFirstMatch(["created_at"], canonical.created_at);
+  assignFirstMatch(["user_id", "creator_user_id"], canonical.user_id);
+  assignFirstMatch(["user_email", "creator_email"], canonical.user_email);
+  assignFirstMatch(["creator_role"], canonical.creator_role);
+  // Always include share_code (uppercase trimmed 10 chars)
+  out.share_code = canonical.share_code;
+  assignFirstMatch(["buyer_user_id"], canonical.buyer_user_id);
+  assignFirstMatch(["seller_user_id"], canonical.seller_user_id);
+  assignFirstMatch(["buyer_can_edit"], canonical.buyer_can_edit);
+  assignFirstMatch(["seller_can_edit"], canonical.seller_can_edit);
+
+  // If the table also has a JSON/JSONB payload column, persist the full record there for zero data loss
+  for (const jsonCol of ["payload", "deal_data", "case_data", "metadata", "data"]) {
+    if (availableCols.has(jsonCol)) {
+      out[jsonCol] = record;
+      break;
+    }
+  }
+
+  return out;
+}
+
 export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
+  const nestedRaw = row.payload ?? row.deal_data ?? row.case_data ?? row.metadata ?? row.data;
+  const nested =
+    nestedRaw && typeof nestedRaw === "object" ? (nestedRaw as Record<string, unknown>) : null;
+
+  const titleVal = row.title ?? row.case_title ?? nested?.title;
+  const carNameVal =
+    row.car_name ??
+    row.car_model ??
+    row.model_name ??
+    row.vehicle_model ??
+    row.vehicle_name ??
+    row.car ??
+    row.carName ??
+    nested?.carName ??
+    (typeof titleVal === "string" ? titleVal : "");
+
   return parseCustomCaseRecord({
-    id: row.id,
+    id: row.id ?? nested?.id,
     caseNumber:
       typeof row.case_number === "number"
         ? row.case_number
+        : typeof row.case_no === "number"
+        ? row.case_no
         : typeof row.caseNumber === "number"
         ? row.caseNumber
-        : Number(row.case_number ?? row.caseNumber),
-    title: row.title,
-    vehicleNumber: row.vehicle_number ?? row.vehicleNumber,
-    carName: row.car_name ?? row.carName,
-    sellerName: row.seller_name ?? row.sellerName,
-    buyerName: row.buyer_name ?? row.buyerName,
-    agreedPriceInr: Number(row.agreed_price_inr ?? row.agreedPriceInr),
-    tokenPaidInr: Number(row.token_paid_inr ?? row.tokenPaidInr ?? 0),
-    sellerNote: row.seller_note ?? row.sellerNote ?? "",
-    createdAt: row.created_at ?? row.createdAt,
-    userId: row.user_id ?? row.userId ?? "",
-    userEmail: row.user_email ?? row.userEmail ?? "",
-    creatorRole: row.creator_role ?? row.creatorRole ?? "broker",
-    shareCode: row.share_code ?? row.shareCode ?? "",
-    buyerUserId: row.buyer_user_id ?? row.buyerUserId ?? null,
-    sellerUserId: row.seller_user_id ?? row.sellerUserId ?? null,
+        : Number(row.case_number ?? row.case_no ?? row.caseNumber ?? nested?.caseNumber ?? 6),
+    title: titleVal,
+    vehicleNumber:
+      row.vehicle_number ??
+      row.registration_number ??
+      row.reg_number ??
+      row.plate_number ??
+      row.vehicleNumber ??
+      nested?.vehicleNumber,
+    carName: carNameVal,
+    sellerName: row.seller_name ?? row.seller ?? row.sellerName ?? nested?.sellerName,
+    buyerName: row.buyer_name ?? row.buyer ?? row.buyerName ?? nested?.buyerName,
+    agreedPriceInr: Number(
+      row.agreed_price_inr ??
+        row.agreed_price ??
+        row.price_inr ??
+        row.price ??
+        row.agreedPriceInr ??
+        nested?.agreedPriceInr
+    ),
+    tokenPaidInr: Number(
+      row.token_paid_inr ??
+        row.token_paid ??
+        row.token_inr ??
+        row.token ??
+        row.tokenPaidInr ??
+        nested?.tokenPaidInr ??
+        0
+    ),
+    sellerNote: row.seller_note ?? row.notes ?? row.note ?? row.sellerNote ?? nested?.sellerNote ?? "",
+    createdAt: row.created_at ?? row.createdAt ?? nested?.createdAt,
+    userId: row.user_id ?? row.creator_user_id ?? row.userId ?? nested?.userId ?? "",
+    userEmail: row.user_email ?? row.creator_email ?? row.userEmail ?? nested?.userEmail ?? "",
+    creatorRole: row.creator_role ?? row.creatorRole ?? nested?.creatorRole ?? "broker",
+    shareCode: row.share_code ?? row.shareCode ?? nested?.shareCode ?? "",
+    buyerUserId: row.buyer_user_id ?? row.buyerUserId ?? nested?.buyerUserId ?? null,
+    sellerUserId: row.seller_user_id ?? row.sellerUserId ?? nested?.sellerUserId ?? null,
     buyerCanEdit:
       typeof row.buyer_can_edit === "boolean"
         ? row.buyer_can_edit
         : typeof row.buyerCanEdit === "boolean"
         ? row.buyerCanEdit
+        : typeof nested?.buyerCanEdit === "boolean"
+        ? nested.buyerCanEdit
         : true,
     sellerCanEdit:
       typeof row.seller_can_edit === "boolean"
         ? row.seller_can_edit
         : typeof row.sellerCanEdit === "boolean"
         ? row.sellerCanEdit
+        : typeof nested?.sellerCanEdit === "boolean"
+        ? nested.sellerCanEdit
         : false,
   });
 }

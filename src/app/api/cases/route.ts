@@ -5,15 +5,19 @@ import {
   createCustomCaseRecord,
   CreatorRole,
   CustomCaseRecord,
+  generateShareCode,
   getNextCustomCaseNumber,
   isCustomCaseId,
+  isValidShareCode,
+  normalizeShareCode,
   parseCustomCaseRecord,
 } from "@/lib/cases/custom-cases";
 import {
+  buildAdaptiveDealCaseDbRow,
+  getDealCasesTableColumns,
   getFallbackCasesStore,
   getSupabaseAdminClient,
   isSupabaseConfigured,
-  mapCustomCaseToDbRow,
   mapDbRowToCustomCase,
   resolveRequestActor,
   setFallbackCasesStore,
@@ -231,6 +235,28 @@ export async function POST(req: NextRequest) {
     };
   }
 
+  // Always normalize share_code to strict uppercase 10-char alphanumeric before persisting
+  const normalizedCode = normalizeShareCode(
+    typeof body?.shareCode === "string" && body.shareCode.trim()
+      ? body.shareCode
+      : typeof body?.share_code === "string" && body.share_code.trim()
+      ? body.share_code
+      : candidate.shareCode
+  );
+  const existingShareCodes = new Set(
+    existingCases.map((c) => normalizeShareCode(c.shareCode || ""))
+  );
+  let finalShareCode = isValidShareCode(normalizedCode)
+    ? normalizedCode
+    : generateShareCode();
+  while (existingShareCodes.has(finalShareCode)) {
+    finalShareCode = generateShareCode();
+  }
+  candidate = {
+    ...candidate,
+    shareCode: finalShareCode.trim().toUpperCase(),
+  };
+
   if (!supabase) {
     const nextFallback = [
       ...getFallbackCasesStore().filter((c) => c.id !== candidate!.id),
@@ -249,7 +275,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const dbRow = mapCustomCaseToDbRow(candidate);
+    const tableCols = await getDealCasesTableColumns();
+    const dbRow = buildAdaptiveDealCaseDbRow(candidate, tableCols);
+    dbRow.share_code = String(dbRow.share_code || candidate.shareCode)
+      .trim()
+      .toUpperCase();
     const { data, error } = await supabase
       .from("deal_cases")
       .insert(dbRow)
@@ -257,24 +287,24 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error) {
-      console.error("Supabase POST /api/cases failed:", error.message);
-      const nextFallback = [
-        ...getFallbackCasesStore().filter((c) => c.id !== candidate!.id),
-        candidate,
-      ];
-      setFallbackCasesStore(nextFallback);
+      console.error("Supabase POST /api/cases failed:", error.message, error.details || "");
       return NextResponse.json(
         {
-          ok: true,
-          persisted: "local",
+          ok: false,
+          persisted: "error",
           supabaseConnected: false,
-          case: candidate,
+          error: `Cloud database save failed (${error.message}). Check Supabase public.deal_cases columns & RLS so other devices can join via share code.`,
         },
-        { status: 201 }
+        { status: 500 }
       );
     }
 
     const saved = mapDbRowToCustomCase(data) ?? candidate;
+    // Also mirror in fallback store for same-instance continuity
+    setFallbackCasesStore([
+      ...getFallbackCasesStore().filter((c) => c.id !== saved.id),
+      saved,
+    ]);
     return NextResponse.json(
       {
         ok: true,
@@ -285,20 +315,16 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown database error";
     console.error("Unexpected error in POST /api/cases:", err);
-    const nextFallback = [
-      ...getFallbackCasesStore().filter((c) => c.id !== candidate!.id),
-      candidate,
-    ];
-    setFallbackCasesStore(nextFallback);
     return NextResponse.json(
       {
-        ok: true,
-        persisted: "local",
+        ok: false,
+        persisted: "error",
         supabaseConnected: false,
-        case: candidate,
+        error: `Cloud database save failed (${message}). Other devices will not be able to join until cloud persistence succeeds.`,
       },
-      { status: 201 }
+      { status: 500 }
     );
   }
 }
@@ -465,19 +491,15 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
-    const dbRow = mapCustomCaseToDbRow(updated);
+    const tableCols = await getDealCasesTableColumns();
+    const fullAdaptive = buildAdaptiveDealCaseDbRow(updated, tableCols);
+    // Avoid updating primary key or created_at
+    delete fullAdaptive.id;
+    delete fullAdaptive.created_at;
+    delete fullAdaptive.share_code;
     const { data, error } = await supabase
       .from("deal_cases")
-      .update({
-        buyer_can_edit: dbRow.buyer_can_edit,
-        seller_can_edit: dbRow.seller_can_edit,
-        agreed_price_inr: dbRow.agreed_price_inr,
-        token_paid_inr: dbRow.token_paid_inr,
-        seller_note: dbRow.seller_note,
-        car_name: dbRow.car_name,
-        seller_name: dbRow.seller_name,
-        buyer_name: dbRow.buyer_name,
-      })
+      .update(fullAdaptive)
       .eq("id", updated.id)
       .select("*")
       .single();

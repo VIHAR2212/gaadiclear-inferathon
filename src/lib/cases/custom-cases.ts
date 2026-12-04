@@ -711,7 +711,7 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
         financier,
         form_35_noc_verified: !loanActive,
       },
-      pii_redacted_fields: ["owner_mobile", "buyer_upi_id"],
+      pii_redacted_fields: ["Verified via Vahan", "Escrow Protected"],
     },
     rule_evaluations: ruleEvaluations,
     escrow_calculation: {

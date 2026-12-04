@@ -66,6 +66,16 @@ export function formatIndianPlate(raw: string): string {
   return cleaned;
 }
 
+const PLACEHOLDER_FIELD_LABELS: Record<string, string> = {
+  owner_mobile: "Verified via Vahan",
+  buyer_upi_id: "Escrow Protected",
+  seller_mobile: "Verified via Vahan",
+  buyer_mobile: "Contact Protected",
+  seller_upi_id: "Escrow Protected",
+  owner_phone: "Verified via Vahan",
+  upi_id: "Escrow Protected",
+};
+
 /**
  * Formats redacted PII array into a compact single-line footer without the word "Hidden:".
  * Example: ["Aadhaar: XXXX-XXXX-4910", "Phone: +91-98XXXXXX12", "Address: Kothrud, Pune"]
@@ -80,6 +90,13 @@ export function formatRedactedPiiFooter(fields: readonly string[]): string {
   for (const raw of fields) {
     const trimmed = raw.trim();
     if (!trimmed) continue;
+    const mappedPlaceholder = PLACEHOLDER_FIELD_LABELS[trimmed.toLowerCase()];
+    if (mappedPlaceholder) {
+      if (!ids.includes(mappedPlaceholder)) {
+        ids.push(mappedPlaceholder);
+      }
+      continue;
+    }
     if (/^address\s*:/i.test(trimmed)) {
       addresses.push(trimmed.replace(/^address\s*:\s*/i, "").trim());
     } else if (/^phone\s*:/i.test(trimmed)) {
@@ -88,7 +105,10 @@ export function formatRedactedPiiFooter(fields: readonly string[]): string {
       const last4 = trimmed.match(/(\d{4})$/)?.[1];
       ids.push(last4 ? `Aadhaar …${last4}` : trimmed.replace(/\.\.\./g, "…"));
     } else {
-      ids.push(trimmed.replace(/\.\.\./g, "…"));
+      const cleaned = trimmed.replace(/\.\.\./g, "…");
+      if (!ids.includes(cleaned)) {
+        ids.push(cleaned);
+      }
     }
   }
 

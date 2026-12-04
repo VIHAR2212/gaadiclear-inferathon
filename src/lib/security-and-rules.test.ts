@@ -62,7 +62,10 @@ import {
   PATCH as casesPatch,
   POST as casesPost,
 } from "../app/api/cases/route";
-import { POST as casesJoinPost } from "../app/api/cases/join/route";
+import {
+  GET as casesJoinGet,
+  POST as casesJoinPost,
+} from "../app/api/cases/join/route";
 import { GET as sieHealthGet } from "../app/api/sie-health/route";
 import {
   DELETE as caseLogsDelete,
@@ -78,6 +81,7 @@ import {
   isValidEmailAddress,
 } from "./auth/validation";
 import {
+  buildCustomCasePreset,
   canUserAccessDeal,
   canUserEditDealTerms,
   generateShareCode,
@@ -2093,8 +2097,102 @@ test("Deal Case Search & Auto-Suggest: filters by title/car/seller/buyer/plate, 
   ]);
 });
 
+test("Cross-Device Share Code Join & Clean Owner Card Footer: GET/POST join without login, case-insensitive normalization, and zero raw placeholder strings", async () => {
+  const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
+  try {
+    // 1. Create a deal with a lowercase/spaced share code -> POST /api/cases normalizes to uppercase 10 chars
+    const createReq = new NextRequest("http://localhost:3000/api/cases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        vehicleNumber: "MH 12 XY 9876",
+        carName: "Hyundai Creta SX 2023",
+        sellerName: "Kiran Deshpande",
+        buyerName: "Neha Joshi",
+        agreedPriceInr: 1250000,
+        tokenPaidInr: 50000,
+        sellerNote: "Original RC + Service History available",
+        creatorRole: "broker",
+        userId: "user-laptop-creator",
+        userEmail: "broker@gaadiclear.in",
+        shareCode: "  gcjckb-3uwz ",
+      }),
+    });
+    const createRes = await casesPost(createReq);
+    assert.equal(createRes.status, 201);
+    const createdBody = await createRes.json();
+    assert.equal(createdBody.ok, true);
+    assert.equal(createdBody.case.shareCode, "GCJCKB3UWZ");
 
+    // 2. Guest phone user (NOT logged in) joins immediately via GET /api/cases/join?code=gcjckb-3uwz&role=seller
+    const guestGetRes = await casesJoinGet(
+      new NextRequest("http://localhost:3000/api/cases/join?code=%20gcjckb-3uwz%20&role=seller")
+    );
+    assert.equal(guestGetRes.status, 200);
+    const guestGetBody = await guestGetRes.json();
+    assert.equal(guestGetBody.ok, true);
+    assert.equal(guestGetBody.role, "seller");
+    assert.equal(guestGetBody.joinedAs, "seller");
+    assert.equal(guestGetBody.case.id, createdBody.case.id);
+    assert.equal(guestGetBody.case.shareCode, "GCJCKB3UWZ");
 
+    // 3. Guest phone user also works via POST /api/cases/join without userId (no 401 gate)
+    const guestPostRes = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode: "gcjckb3uwz",
+          role: "buyer",
+        }),
+      })
+    );
+    assert.equal(guestPostRes.status, 200);
+    const guestPostBody = await guestPostRes.json();
+    assert.equal(guestPostBody.ok, true);
+    assert.equal(guestPostBody.joinedAs, "buyer");
+    assert.equal(guestPostBody.guestAccess, true);
 
+    // 4. Invalid short code returns 400; unknown 10-char code returns 404
+    const badCodeRes = await casesJoinGet(
+      new NextRequest("http://localhost:3000/api/cases/join?code=SHORT")
+    );
+    assert.equal(badCodeRes.status, 400);
 
+    const missingCodeRes = await casesJoinGet(
+      new NextRequest("http://localhost:3000/api/cases/join?code=GCZZZZ9999")
+    );
+    assert.equal(missingCodeRes.status, 404);
+
+    // 5. Custom Case Owner RC Card footer never exposes raw "owner_mobile" or "buyer_upi_id"
+    assert.equal(
+      formatRedactedPiiFooter(["owner_mobile", "buyer_upi_id"]),
+      "Verified via Vahan · Escrow Protected"
+    );
+
+    const preset = buildCustomCasePreset(createdBody.case);
+    const footer = formatRedactedPiiFooter(
+      preset.expectedResult.extracted_records.pii_redacted_fields
+    );
+    assert.equal(footer, "Verified via Vahan · Escrow Protected");
+    assert.ok(!footer.includes("owner_mobile"));
+    assert.ok(!footer.includes("buyer_upi_id"));
+
+    // Clean up created custom case from fallback store
+    await casesDelete(
+      new NextRequest(
+        `http://localhost:3000/api/cases?id=${encodeURIComponent(createdBody.case.id)}&userId=user-laptop-creator`,
+        { method: "DELETE" }
+      )
+    );
+  } finally {
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+  }
+});
