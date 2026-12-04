@@ -892,7 +892,11 @@ export function hasVerifiedPucArtifact(artifacts: readonly IncomingArtifact[]): 
 } {
   for (const art of artifacts) {
     const combined = `${art.label} ${art.rawContent}`;
-    if (/POLLUTION\s+UNDER\s+CONTROL|\bPUC\s+CERTIFICATE\b|\bPUC\s+NO\s*:/i.test(combined)) {
+    if (
+      /POLLUTION\s+UNDER\s+CONTROL|\bPUC\s+(?:EMISSION\s+)?CERTIFICATE\b|\bPUC\s+NO\s*:|\bPUC\s+VERIFIED\b/i.test(
+        combined
+      )
+    ) {
       const expired = /\b(EXPIRED|FAILED|INVALID)\b/i.test(combined);
       const match = art.rawContent.match(/Valid\s*till\s*:?\s*([0-9]{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/i);
       return {

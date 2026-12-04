@@ -13,6 +13,11 @@ import {
   parseFlexibleIndianPlate,
 } from "@/lib/rto/kundli";
 import { SIE_MODELS } from "@/lib/sie/client";
+import type { OfficialReceiptRecord } from "@/lib/receipts/email-receipts";
+import {
+  hasVerifiedInsuranceArtifact,
+  hasVerifiedPucArtifact,
+} from "@/lib/ui/plain-labels";
 
 export interface CasePartySummary {
   vehicleNumber: string;
@@ -61,6 +66,16 @@ export type CreatorRole = "broker" | "buyer";
 export type JoinRole = "buyer" | "seller";
 export type ActiveDealRole = "broker" | "buyer" | "seller";
 export type DealParticipantRole = "creator" | "buyer" | "seller" | "viewer";
+export type DealCompletionStatus = "ACTIVE" | "SOLD";
+
+export interface VerifiedDocsSnapshot {
+  rcVerified: boolean;
+  nocVerified: boolean;
+  insuranceVerified: boolean;
+  pucVerified: boolean;
+  uploadedItems: IncomingArtifact[];
+  updatedAt?: string;
+}
 
 export interface CustomCaseRecord {
   id: string;
@@ -86,6 +101,10 @@ export interface CustomCaseRecord {
   buyerCanEdit: boolean;
   sellerCanEdit: boolean;
   loanCleared?: boolean;
+  dealStatus?: DealCompletionStatus;
+  soldAt?: string | null;
+  verifiedDocs?: VerifiedDocsSnapshot;
+  caseReceipts?: OfficialReceiptRecord[];
   analysisJson?: DealAnalysisResult | null;
   uploadedArtifacts?: IncomingArtifact[];
 }
@@ -217,15 +236,129 @@ export function canUserAccessDeal(
 export function canUserEditDealTerms(
   record: Pick<
     CustomCaseRecord,
-    "userId" | "buyerUserId" | "sellerUserId" | "buyerCanEdit" | "sellerCanEdit"
+    "userId" | "buyerUserId" | "sellerUserId" | "buyerCanEdit" | "sellerCanEdit" | "dealStatus"
   >,
   userId?: string | null
 ): boolean {
+  if (record.dealStatus === "SOLD") return false;
   const role = resolveUserDealRole(record, userId);
   if (role === "creator") return true;
   if (role === "buyer") return record.buyerCanEdit;
   if (role === "seller") return record.sellerCanEdit;
   return false;
+}
+
+export function mergeArtifactsById(
+  ...lists: Array<readonly IncomingArtifact[] | undefined | null>
+): IncomingArtifact[] {
+  const byId = new Map<string, IncomingArtifact>();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (
+        item &&
+        typeof item === "object" &&
+        typeof item.id === "string" &&
+        typeof item.rawContent === "string"
+      ) {
+        byId.set(item.id, item);
+      }
+    }
+  }
+  return Array.from(byId.values());
+}
+
+export function buildVerifiedDocsSnapshot(
+  analysis: DealAnalysisResult | null | undefined,
+  artifacts: readonly IncomingArtifact[],
+  existing?: VerifiedDocsSnapshot | null
+): VerifiedDocsSnapshot {
+  const mergedItems = mergeArtifactsById(existing?.uploadedItems, artifacts).slice(-16);
+  const ins = hasVerifiedInsuranceArtifact(mergedItems);
+  const puc = hasVerifiedPucArtifact(mergedItems);
+  const nocFromArtifact = mergedItems.some((art) => {
+    const combined = `${art.label} ${art.rawContent}`;
+    return (
+      (/FORM\s*35|\bNOC\b|HYPOTHECATION\s+TERMINATED/i.test(combined) &&
+        /\b(CLOSED|SETTLED|TERMINATED|NO\s+DUES|VERIFIED)\b/i.test(combined) &&
+        !/\b(NOT\s+CLOSED|NOT\s+SETTLED|PENDING|REJECTED|DENIED)\b/i.test(combined)) ||
+      art.id.startsWith("demo-noc-")
+    );
+  });
+
+  const rcVerified = Boolean(
+    existing?.rcVerified ||
+      (analysis &&
+        analysis.vehicle_match.chassis_cross_doc_match &&
+        analysis.vehicle_match.match_confidence >= 0.75)
+  );
+  const nocVerified = Boolean(
+    existing?.nocVerified ||
+      nocFromArtifact ||
+      analysis?.extracted_records?.hypothecation?.form_35_noc_verified
+  );
+  const insuranceVerified = Boolean(
+    existing?.insuranceVerified || (ins.present && !ins.expired)
+  );
+  const pucVerified = Boolean(existing?.pucVerified || (puc.present && !puc.expired));
+
+  return {
+    rcVerified,
+    nocVerified,
+    insuranceVerified,
+    pucVerified,
+    uploadedItems: mergedItems,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function parseVerifiedDocsSnapshot(raw: unknown): VerifiedDocsSnapshot | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  const rawItems = obj.uploadedItems ?? obj.uploaded_items;
+  const uploadedItems = Array.isArray(rawItems)
+    ? (rawItems as IncomingArtifact[])
+        .filter(
+          (item) =>
+            item &&
+            typeof item === "object" &&
+            typeof item.id === "string" &&
+            typeof item.rawContent === "string"
+        )
+        .slice(-16)
+    : [];
+
+  return {
+    rcVerified: Boolean(obj.rcVerified ?? obj.rc_verified),
+    nocVerified: Boolean(obj.nocVerified ?? obj.noc_verified),
+    insuranceVerified: Boolean(obj.insuranceVerified ?? obj.insurance_verified),
+    pucVerified: Boolean(obj.pucVerified ?? obj.puc_verified),
+    uploadedItems,
+    ...(typeof obj.updatedAt === "string" && obj.updatedAt.trim()
+      ? { updatedAt: obj.updatedAt.trim().slice(0, 40) }
+      : {}),
+  };
+}
+
+export function parseCaseReceiptsList(raw: unknown): OfficialReceiptRecord[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const byId = new Map<string, OfficialReceiptRecord>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as Record<string, unknown>;
+    if (
+      typeof obj.receiptId !== "string" ||
+      typeof obj.caseId !== "string" ||
+      typeof obj.regNumber !== "string" ||
+      typeof obj.flowType !== "string" ||
+      typeof obj.amountInr !== "number"
+    ) {
+      continue;
+    }
+    byId.set(obj.receiptId, entry as OfficialReceiptRecord);
+  }
+  const items = Array.from(byId.values()).slice(-20);
+  return items.length > 0 ? items : undefined;
 }
 
 export function normalizeActiveDealRole(raw?: string | null): ActiveDealRole | null {
@@ -432,8 +565,25 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
             typeof item.id === "string" &&
             typeof item.rawContent === "string"
         )
-        .slice(-10)
+        .slice(-16)
     : undefined;
+
+  const verifiedDocs = parseVerifiedDocsSnapshot(obj.verifiedDocs ?? obj.verified_docs);
+
+  const rawDealStatus = String(obj.dealStatus ?? obj.deal_status ?? "ACTIVE")
+    .trim()
+    .toUpperCase();
+  const dealStatus: DealCompletionStatus = rawDealStatus === "SOLD" ? "SOLD" : "ACTIVE";
+
+  const rawSoldAt = obj.soldAt ?? obj.sold_at;
+  const soldAt =
+    typeof rawSoldAt === "string" && rawSoldAt.trim()
+      ? rawSoldAt.trim().slice(0, 40)
+      : dealStatus === "SOLD"
+      ? createdAt
+      : null;
+
+  const caseReceipts = parseCaseReceiptsList(obj.caseReceipts ?? obj.case_receipts);
 
   return {
     id,
@@ -459,6 +609,10 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     buyerCanEdit,
     sellerCanEdit,
     ...(loanCleared !== undefined ? { loanCleared } : {}),
+    dealStatus,
+    ...(soldAt ? { soldAt } : { soldAt: null }),
+    ...(verifiedDocs ? { verifiedDocs } : {}),
+    ...(caseReceipts ? { caseReceipts } : {}),
     ...(analysisJson ? { analysisJson } : {}),
     ...(uploadedArtifacts && uploadedArtifacts.length > 0 ? { uploadedArtifacts } : {}),
   };
@@ -592,6 +746,7 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
   const kundliLoanActive = kundli ? kundli.loanActive : false;
   const savedNocVerified = Boolean(
     record.loanCleared ||
+      record.verifiedDocs?.nocVerified ||
       (record.analysisJson?.extracted_records?.hypothecation?.form_35_noc_verified &&
         record.analysisJson?.vehicle_match?.registration_number?.toUpperCase() === regNo)
   );
@@ -802,10 +957,71 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
     sie_trace: sieTrace,
   };
 
-  const mergedArtifacts =
-    record.uploadedArtifacts && record.uploadedArtifacts.length > 0
-      ? [...artifacts, ...record.uploadedArtifacts]
-      : artifacts;
+  let mergedArtifacts = mergeArtifactsById(
+    artifacts,
+    record.verifiedDocs?.uploadedItems,
+    record.uploadedArtifacts
+  );
+
+  // Hydrate synthesized verified paper artifacts when verified_docs boolean flags are set across devices
+  if (record.verifiedDocs?.nocVerified) {
+    const hasNocArt = mergedArtifacts.some((art) =>
+      /FORM\s*35|\bNOC\b|HYPOTHECATION\s+TERMINATED/i.test(`${art.label} ${art.rawContent}`)
+    );
+    if (!hasNocArt) {
+      mergedArtifacts = mergeArtifactsById(mergedArtifacts, [
+        {
+          id: `${record.id}-synced-noc`,
+          format: "pdf_doc",
+          language: "en-IN",
+          sender: "seller",
+          label: "Bank Form 35 NOC (Verified)",
+          rawContent: `FORM 35 — TERMINATION OF HYPOTHECATION | STATUS: VERIFIED — HYPOTHECATION TERMINATED | Financier: ${
+            financier || "Bank Loan Closed"
+          } | REG NO: ${regNo} | CHASSIS: MA3EW${chassisLast5} | LOAN CLOSED & NO DUES VERIFIED`,
+          sieModelUsed: SIE_MODELS.PDF_OCR,
+        },
+      ]);
+    }
+  }
+
+  if (record.verifiedDocs?.insuranceVerified) {
+    const insCheck = hasVerifiedInsuranceArtifact(mergedArtifacts);
+    if (!insCheck.present || insCheck.expired) {
+      mergedArtifacts = mergeArtifactsById(mergedArtifacts, [
+        {
+          id: `${record.id}-synced-insurance`,
+          format: "pdf_doc",
+          language: "en-IN",
+          sender: "seller",
+          label: "Vehicle Insurance Policy (Verified)",
+          rawContent: `MOTOR INSURANCE POLICY | Vehicle: ${regNo} | Coverage: Comprehensive | ${
+            kundli?.insuranceValidTill || "Valid till 10 Sep 2027"
+          } | STATUS: ACTIVE & VERIFIED`,
+          sieModelUsed: SIE_MODELS.PDF_OCR,
+        },
+      ]);
+    }
+  }
+
+  if (record.verifiedDocs?.pucVerified) {
+    const pucCheck = hasVerifiedPucArtifact(mergedArtifacts);
+    if (!pucCheck.present || pucCheck.expired) {
+      mergedArtifacts = mergeArtifactsById(mergedArtifacts, [
+        {
+          id: `${record.id}-synced-puc`,
+          format: "pdf_doc",
+          language: "en-IN",
+          sender: "seller",
+          label: "PUC Certificate (Verified)",
+          rawContent: `POLLUTION UNDER CONTROL — PUC CERTIFICATE | Vehicle: ${regNo} | Emission Norm: BS-VI Clear | ${
+            kundli?.pucValidTill || "Valid till 04 May 2027"
+          } | STATUS: VALID & VERIFIED`,
+          sieModelUsed: SIE_MODELS.PDF_OCR,
+        },
+      ]);
+    }
+  }
 
   const finalExpected =
     record.analysisJson &&
@@ -816,6 +1032,13 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
             ...record.analysisJson.extracted_records,
             agreed_price_inr: record.agreedPriceInr,
             token_paid_upi_inr: record.tokenPaidInr,
+            hypothecation: savedNocVerified
+              ? {
+                  ...record.analysisJson.extracted_records.hypothecation,
+                  active_on_rc: false,
+                  form_35_noc_verified: true,
+                }
+              : record.analysisJson.extracted_records.hypothecation,
           },
         })
       : enforceDealInvariants(baseAnalysis);

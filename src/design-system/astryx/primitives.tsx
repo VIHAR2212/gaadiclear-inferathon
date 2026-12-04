@@ -173,6 +173,8 @@ export interface StepperItem {
   id: string;
   label: string;
   state: "complete" | "current" | "blocked" | "upcoming";
+  hideIndex?: boolean;
+  showGreenDot?: boolean;
 }
 
 export function AstryxStepper({
@@ -184,10 +186,17 @@ export function AstryxStepper({
   activeStepId?: string;
   onStepSelect?: (stepId: string) => void;
 }) {
+  const gridColsClass =
+    steps.length === 5
+      ? "grid-cols-5"
+      : steps.length === 3
+      ? "grid-cols-3"
+      : "grid-cols-4";
+
   // Zone 3: Flush full-width underline tab strip with 2.5px Signal Ochre active underline
   return (
     <ol
-      className="grid grid-cols-4 border-b border-[var(--border)]"
+      className={`grid ${gridColsClass} border-b border-[var(--border)]`}
       aria-label="Deal progress"
     >
       {steps.map((step, index) => {
@@ -197,35 +206,43 @@ export function AstryxStepper({
           ? "text-[var(--ink-primary)]"
           : "text-[var(--ink-secondary)] gc-hover-ink";
 
-        const indicator =
-          !isActive && step.state === "complete" ? (
-            <Check
-              className="w-3.5 h-3.5 text-[var(--ok-ink)] shrink-0"
-              strokeWidth={2.25}
-              aria-hidden="true"
-            />
-          ) : !isActive && step.state === "blocked" ? (
-            <X
-              className="w-3.5 h-3.5 text-[var(--danger-ink)] shrink-0"
-              strokeWidth={2.25}
-              aria-hidden="true"
-            />
-          ) : (
-            <span
-              aria-hidden="true"
-              className={`font-mono text-[11.5px] font-semibold tabular-nums shrink-0 ${
-                isActive ? "text-[var(--accent)]" : "text-[var(--ink-muted)]"
-              }`}
-            >
-              {index + 1}
-            </span>
-          );
+        const indicator = step.hideIndex ? null : !isActive && step.state === "complete" ? (
+          <Check
+            className="w-3.5 h-3.5 text-[var(--ok-ink)] shrink-0"
+            strokeWidth={2.25}
+            aria-hidden="true"
+          />
+        ) : !isActive && step.state === "blocked" ? (
+          <X
+            className="w-3.5 h-3.5 text-[var(--danger-ink)] shrink-0"
+            strokeWidth={2.25}
+            aria-hidden="true"
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            className={`font-mono text-[11.5px] font-semibold tabular-nums shrink-0 ${
+              isActive ? "text-[var(--accent)]" : "text-[var(--ink-muted)]"
+            }`}
+          >
+            {index + 1}
+          </span>
+        );
 
         const content = (
           <>
             <span className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
               {indicator}
-              <span className="text-[12.5px] font-medium leading-none">{step.label}</span>
+              <span className="text-[12px] sm:text-[12.5px] font-medium leading-none">
+                {step.label}
+              </span>
+              {step.showGreenDot && (
+                <span
+                  aria-label="Receipt ready"
+                  data-testid={`stepper-green-dot-${step.id}`}
+                  className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
+                />
+              )}
             </span>
             {isActive && (
               <span
@@ -241,6 +258,7 @@ export function AstryxStepper({
             {onStepSelect ? (
               <button
                 type="button"
+                data-testid={`stepper-tab-${step.id}`}
                 aria-current={isActive ? "step" : undefined}
                 onClick={() => onStepSelect(step.id)}
                 className={`relative w-full flex items-center justify-center px-1 pt-1.5 pb-2.5 min-h-[40px] transition-colors ${buttonClasses}`}

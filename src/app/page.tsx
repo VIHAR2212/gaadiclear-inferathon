@@ -40,6 +40,7 @@ import {
   EscrowFundingState,
 } from "@/components/ApprovalGate";
 import { OfficialReceiptModal } from "@/components/OfficialReceiptModal";
+import { CaseReceiptPanel } from "@/components/CaseReceiptPanel";
 import { ClarificationBox } from "@/components/ClarificationBox";
 import { ModelTracePanel } from "@/components/ModelTracePanel";
 import { OwnCarCalculator } from "@/components/OwnCarCalculator";
@@ -74,6 +75,7 @@ import {
 import {
   ActiveDealRole,
   buildCustomCasePreset,
+  buildVerifiedDocsSnapshot,
   canUserAccessDeal,
   createCustomCaseRecord,
   CustomCaseRecord,
@@ -83,6 +85,7 @@ import {
   JoinRole,
   loadCustomCasesFromStorage,
   loadJoinedRolesFromStorage,
+  mergeArtifactsById,
   NewCustomCaseInput,
   normalizeShareCode,
   parseCustomCaseRecord,
@@ -109,9 +112,45 @@ import {
 } from "@/lib/logs/case-logs";
 
 type ActiveTab = "deals" | "calculator" | "checklist" | "receipts";
-type DealWorkflowStep = "rto" | "papers" | "whatsapp" | "payment";
-const FULL_WORKFLOW_ORDER: readonly DealWorkflowStep[] = ["rto", "papers", "whatsapp", "payment"];
-const SELLER_WORKFLOW_ORDER: readonly DealWorkflowStep[] = ["rto", "papers", "whatsapp"];
+type DealWorkflowStep = "rto" | "papers" | "whatsapp" | "payment" | "receipt";
+const FULL_WORKFLOW_ORDER: readonly DealWorkflowStep[] = [
+  "rto",
+  "papers",
+  "whatsapp",
+  "payment",
+  "receipt",
+];
+const SELLER_WORKFLOW_ORDER: readonly DealWorkflowStep[] = [
+  "rto",
+  "papers",
+  "whatsapp",
+  "receipt",
+];
+
+const SOLD_DEALS_STORAGE_KEY = "gaadiclear.soldDeals.v1";
+
+function loadSoldDealsFromStorage(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(SOLD_DEALS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSoldDealToStorage(caseId: string, soldAt: string): void {
+  if (typeof window === "undefined" || !caseId) return;
+  try {
+    const existing = loadSoldDealsFromStorage();
+    existing[caseId] = soldAt;
+    window.localStorage.setItem(SOLD_DEALS_STORAGE_KEY, JSON.stringify(existing));
+  } catch {
+    // Ignore storage errors safely
+  }
+}
 
 function upsertCaseInLocalStorage(record: CustomCaseRecord): void {
   const existing = loadCustomCasesFromStorage();
@@ -173,6 +212,7 @@ export default function GaadiClearDashboard() {
   const [caseEmailsOverrides, setCaseEmailsOverrides] = useState<
     Record<string, DealPartyEmails>
   >({});
+  const [soldDealsByCase, setSoldDealsByCase] = useState<Record<string, string>>({});
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
   const [introReplayCount, setIntroReplayCount] = useState<number>(0);
   const [dealStep, setDealStep] = useState<DealWorkflowStep>("rto");
@@ -188,6 +228,7 @@ export default function GaadiClearDashboard() {
   useEffect(() => {
     setOfficialReceiptsById(loadOfficialReceiptsFromStorage());
     setCaseEmailsOverrides(loadCasePartyEmailsFromStorage());
+    setSoldDealsByCase(loadSoldDealsFromStorage());
   }, []);
 
   // Hydrate auth session from Supabase Auth or Demo Judge local session
@@ -366,6 +407,59 @@ export default function GaadiClearDashboard() {
     () => (selectedPreset ? customCaseMap.get(selectedPreset.id) ?? null : null),
     [customCaseMap, selectedPreset]
   );
+
+  const soldCasesMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [cid, ts] of Object.entries(soldDealsByCase)) {
+      if (ts) map.set(cid, ts);
+    }
+    for (const record of customCases) {
+      if (record.dealStatus === "SOLD") {
+        map.set(record.id, record.soldAt || record.createdAt);
+      }
+    }
+    return map;
+  }, [customCases, soldDealsByCase]);
+
+  const activeCaseSoldAt = useMemo<string | null>(() => {
+    if (!selectedPreset) return null;
+    if (activeCustomCase?.dealStatus === "SOLD") {
+      return activeCustomCase.soldAt || activeCustomCase.createdAt;
+    }
+    return soldCasesMap.get(selectedPreset.id) ?? null;
+  }, [activeCustomCase, selectedPreset, soldCasesMap]);
+
+  const isActiveCaseSold = Boolean(activeCaseSoldAt);
+
+  const activeCaseReceipts = useMemo<OfficialReceiptRecord[]>(() => {
+    if (!selectedPreset) return [];
+    const byId = new Map<string, OfficialReceiptRecord>();
+    if (activeCustomCase?.caseReceipts) {
+      for (const item of activeCustomCase.caseReceipts) {
+        byId.set(item.receiptId, item);
+      }
+    }
+    for (const item of Object.values(officialReceiptsById)) {
+      if (item.caseId === selectedPreset.id) {
+        byId.set(item.receiptId, item);
+      }
+    }
+    if (escrowOfficialReceipt && escrowOfficialReceipt.caseId === selectedPreset.id) {
+      byId.set(escrowOfficialReceipt.receiptId, escrowOfficialReceipt);
+    }
+    if (payoutOfficialReceipt && payoutOfficialReceipt.caseId === selectedPreset.id) {
+      byId.set(payoutOfficialReceipt.receiptId, payoutOfficialReceipt);
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+  }, [
+    activeCustomCase?.caseReceipts,
+    escrowOfficialReceipt,
+    officialReceiptsById,
+    payoutOfficialReceipt,
+    selectedPreset,
+  ]);
 
   const activeDealRole = useMemo<ActiveDealRole>(() => {
     const joinedOverride = selectedPreset ? joinedRoleByCase[selectedPreset.id] ?? null : null;
@@ -606,7 +700,10 @@ export default function GaadiClearDashboard() {
 
   const handleSelectCase = useCallback(
     (preset: DemoCasePreset, customRecordOverride?: CustomCaseRecord) => {
-      setSelectedCaseId(preset.id);
+      const targetRecord = customRecordOverride ?? customCaseMap.get(preset.id);
+      const hydratedPreset = targetRecord ? buildCustomCasePreset(targetRecord) : preset;
+
+      setSelectedCaseId(hydratedPreset.id);
       setUploadedArtifacts([]);
       setEscrowFunding(null);
       setEscrowOfficialReceipt(null);
@@ -615,13 +712,55 @@ export default function GaadiClearDashboard() {
       setShowRawJson(false);
       setShowCaseLogs(false);
       setDealStep("rto");
-      setAnalysis(preset.expectedResult);
-      runPipeline(preset, {
+      setAnalysis(hydratedPreset.expectedResult);
+      runPipeline(hydratedPreset, {
         preserveUploads: false,
-        customCaseRecord: customRecordOverride,
+        customCaseRecord: targetRecord,
       });
+
+      // Cross-device fresh sync for custom cases: pull latest verifiedDocs, SOLD status & receipts from Supabase
+      if (targetRecord?.shareCode) {
+        const expectedId = targetRecord.id;
+        void fetch(
+          `/api/cases/join?code=${encodeURIComponent(targetRecord.shareCode)}&role=${
+            joinedRoleByCase[expectedId] === "seller" ? "seller" : "buyer"
+          }`
+        )
+          .then((r) => r.json())
+          .then((data) => {
+            if (!data?.ok || !data.case) return;
+            const fresh = parseCustomCaseRecord(data.case);
+            if (!fresh || fresh.id !== expectedId) return;
+            setCustomCases((prev) =>
+              prev.map((item) => (item.id === fresh.id ? fresh : item))
+            );
+            upsertCaseInLocalStorage(fresh);
+            if (fresh.dealStatus === "SOLD") {
+              const soldTs = fresh.soldAt || fresh.createdAt;
+              saveSoldDealToStorage(fresh.id, soldTs);
+              setSoldDealsByCase((prev) => ({ ...prev, [fresh.id]: soldTs }));
+            }
+            if (fresh.caseReceipts && fresh.caseReceipts.length > 0) {
+              for (const rcpt of fresh.caseReceipts) {
+                saveOfficialReceiptToStorage(rcpt);
+              }
+              setOfficialReceiptsById((prev) => {
+                const next = { ...prev };
+                for (const rcpt of fresh.caseReceipts || []) {
+                  next[rcpt.receiptId] = rcpt;
+                }
+                return next;
+              });
+            }
+            const freshPreset = buildCustomCasePreset(fresh);
+            setAnalysis(freshPreset.expectedResult);
+          })
+          .catch(() => {
+            // Keep already hydrated local state cleanly
+          });
+      }
     },
-    [runPipeline]
+    [customCaseMap, joinedRoleByCase, runPipeline]
   );
 
   const handleBackToCases = useCallback(() => {
@@ -1135,18 +1274,31 @@ export default function GaadiClearDashboard() {
             (wasLoanBlockedBefore || effectiveCategory === "form35_noc")
         );
 
-        // Persist updated analysis_json & uploadedArtifacts for custom cases (Supabase + localStorage)
+        // Persist verified_docs, analysis_json & uploadedArtifacts across devices (Supabase + localStorage)
         if (selectedPreset && updatedResult) {
           const customRec = customCaseMap.get(selectedPreset.id);
           if (customRec) {
             const loanCleared = Boolean(
               updatedResult.extracted_records.hypothecation.form_35_noc_verified
             );
+            const allCaseArtifacts = mergeArtifactsById(
+              selectedPreset.artifacts,
+              nextUploadedList
+            );
+            const nextVerifiedDocs = buildVerifiedDocsSnapshot(
+              updatedResult,
+              allCaseArtifacts,
+              customRec.verifiedDocs
+            );
             const locallyUpdated: CustomCaseRecord = {
               ...customRec,
               loanCleared,
+              verifiedDocs: nextVerifiedDocs,
               analysisJson: updatedResult,
-              uploadedArtifacts: nextUploadedList.slice(-10),
+              uploadedArtifacts: mergeArtifactsById(
+                customRec.uploadedArtifacts,
+                nextUploadedList
+              ).slice(-16),
             };
             setCustomCases((prev) =>
               prev.map((item) => (item.id === locallyUpdated.id ? locallyUpdated : item))
@@ -1163,9 +1315,11 @@ export default function GaadiClearDashboard() {
               body: JSON.stringify({
                 id: customRec.id,
                 userId: authUser?.id || "",
+                shareCode: customRec.shareCode,
                 loanCleared,
+                verifiedDocs: nextVerifiedDocs,
                 analysisJson: updatedResult,
-                uploadedArtifacts: nextUploadedList.slice(-10),
+                uploadedArtifacts: locallyUpdated.uploadedArtifacts,
               }),
             })
               .then((r) => r.json())
@@ -1430,8 +1584,10 @@ export default function GaadiClearDashboard() {
             "ESCROW_TO_SELLER" | "DIRECT_PAYMENT"
           > = paymentFlowType ?? (escrowFunding ? "ESCROW_TO_SELLER" : "DIRECT_PAYMENT");
 
-          // Automatically dispatch multi-party email receipt & open Official Receipt Card Modal
+          // Automatically dispatch multi-party email receipt & save to Deal Room Receipt tab
           let officialReceipt: OfficialReceiptRecord | null = null;
+          const customRecForPayout = customCaseMap.get(selectedPreset.id);
+          const soldAtIso = new Date().toISOString();
           try {
             const rcptRes = await fetch("/api/receipts/send", {
               method: "POST",
@@ -1443,15 +1599,28 @@ export default function GaadiClearDashboard() {
                 regNumber: analysis.vehicle_match.registration_number,
                 carModel: analysis.vehicle_match.model_name,
                 chassisLast5: analysis.vehicle_match.chassis_last_5,
+                ...(customRecForPayout?.shareCode
+                  ? { shareCode: customRecForPayout.shareCode }
+                  : {}),
                 flowType: resolvedFlow,
                 amountInr: receipt.net_payable_inr,
                 fullDealBalanceInr: receipt.net_payable_inr,
+                agreedPriceInr: analysis.extracted_records.agreed_price_inr,
+                tokenPaidInr: analysis.extracted_records.token_paid_upi_inr,
+                challanFinesInr: analysis.escrow_calculation.deductions_inr,
                 transactionRef: escrowFunding?.paymentId || receipt.receipt_id,
+                ...(escrowFunding?.orderId ? { orderId: escrowFunding.orderId } : {}),
                 sellerName: activePartySummary?.sellerName || "Registered Seller",
                 buyerName: activePartySummary?.buyerName || "Verified Buyer",
+                brokerName:
+                  activePartyEmails.brokerEmail ||
+                  customRecForPayout?.userEmail ||
+                  authUser?.email ||
+                  "GaadiClear Escrow Desk",
                 sellerEmail: activePartyEmails.sellerEmail,
                 buyerEmail: activePartyEmails.buyerEmail,
                 brokerEmail: activePartyEmails.brokerEmail,
+                dealSold: true,
                 signatureHash: receipt.snapshot_hash,
               }),
             });
@@ -1466,23 +1635,79 @@ export default function GaadiClearDashboard() {
             // Keep payout approval successful even if email route fails
           }
 
+          // Mark vehicle SOLD in state, localStorage, and Supabase deal_cases (locks terms)
+          saveSoldDealToStorage(selectedPreset.id, soldAtIso);
+          setSoldDealsByCase((prev) => ({ ...prev, [selectedPreset.id]: soldAtIso }));
+
+          if (customRecForPayout) {
+            const nextReceipts = officialReceipt
+              ? [
+                  ...(customRecForPayout.caseReceipts || []).filter(
+                    (r) => r.receiptId !== officialReceipt!.receiptId
+                  ),
+                  officialReceipt,
+                ]
+              : customRecForPayout.caseReceipts;
+            const locallySold: CustomCaseRecord = {
+              ...customRecForPayout,
+              dealStatus: "SOLD",
+              soldAt: soldAtIso,
+              ...(nextReceipts ? { caseReceipts: nextReceipts } : {}),
+            };
+            setCustomCases((prev) =>
+              prev.map((item) => (item.id === locallySold.id ? locallySold : item))
+            );
+            upsertCaseInLocalStorage(locallySold);
+
+            const patchHeaders: HeadersInit = { "Content-Type": "application/json" };
+            if (authUser?.accessToken) {
+              patchHeaders.Authorization = `Bearer ${authUser.accessToken}`;
+            }
+            void fetch("/api/cases", {
+              method: "PATCH",
+              headers: patchHeaders,
+              body: JSON.stringify({
+                id: customRecForPayout.id,
+                userId: authUser?.id || "",
+                shareCode: customRecForPayout.shareCode,
+                dealStatus: "SOLD",
+                soldAt: soldAtIso,
+                ...(nextReceipts ? { caseReceipts: nextReceipts } : {}),
+              }),
+            })
+              .then((r) => r.json())
+              .then((patchData) => {
+                if (patchData?.ok && patchData.case) {
+                  const parsed = parseCustomCaseRecord(patchData.case);
+                  if (parsed) {
+                    setCustomCases((prev) =>
+                      prev.map((item) => (item.id === parsed.id ? parsed : item))
+                    );
+                    upsertCaseInLocalStorage(parsed);
+                  }
+                }
+              })
+              .catch(() => {
+                // Local SOLD state already persisted cleanly
+              });
+          }
+
           void appendCaseLog({
             caseId: selectedPreset.id,
-            action:
+            action: "Deal Completed · Vehicle Marked SOLD",
+            details: `${
               resolvedFlow === "ESCROW_TO_SELLER"
-                ? `Released Escrow to Seller (${formatInr(receipt.net_payable_inr)})`
-                : `Completed Direct Payment (${formatInr(receipt.net_payable_inr)})`,
-            details: `Receipt ${receipt.receipt_id} · Verified against RTO Rule 61 & Vahan Kundli${
+                ? `Escrow released to Seller (${formatInr(receipt.net_payable_inr)})`
+                : `Direct payment settled (${formatInr(receipt.net_payable_inr)})`
+            } · Receipt ${receipt.receipt_id} · Verified against RTO Rule 61 & Vahan Kundli${
               officialReceipt?.recipients.length
                 ? ` · Notified: ${officialReceipt.recipients.map((r) => r.role).join(", ")}`
                 : ""
             }`,
           });
           toast.success(
-            resolvedFlow === "ESCROW_TO_SELLER"
-              ? "Escrow Released to Seller · Receipt Ready"
-              : "Direct Payment Confirmed · Receipt Ready",
-            `${formatInr(receipt.net_payable_inr)} · ${receipt.receipt_id}`
+            "Deal Completed · Vehicle Marked SOLD",
+            `${formatInr(receipt.net_payable_inr)} settled · Receipt ${receipt.receipt_id} saved to Receipt tab`
           );
         }
       } catch {
@@ -1498,13 +1723,18 @@ export default function GaadiClearDashboard() {
       activePartySummary?.buyerName,
       activePartySummary?.sellerName,
       analysis.deal_id,
+      analysis.escrow_calculation.deductions_inr,
       analysis.escrow_calculation.net_payable_on_clearance_inr,
+      analysis.extracted_records.agreed_price_inr,
+      analysis.extracted_records.token_paid_upi_inr,
       analysis.vehicle_match.chassis_last_5,
       analysis.vehicle_match.model_name,
       analysis.vehicle_match.registration_number,
       appendCaseLog,
       authUser?.accessToken,
+      authUser?.email,
       authUser?.id,
+      customCaseMap,
       dealStateToken,
       dict.approvalReceipts.savedProofPrefix,
       dict.errors.approvalBlocked,
@@ -1525,18 +1755,54 @@ export default function GaadiClearDashboard() {
       if (issuedReceipt) {
         registerOfficialReceipt(issuedReceipt);
         setEscrowOfficialReceipt(issuedReceipt);
+
+        // Sync Escrow Hold receipt to Supabase deal_cases so Broker, Buyer & Seller see it in Receipt tab
+        if (selectedPreset) {
+          const customRec = customCaseMap.get(selectedPreset.id);
+          if (customRec) {
+            const nextReceipts = [
+              ...(customRec.caseReceipts || []).filter(
+                (r) => r.receiptId !== issuedReceipt.receiptId
+              ),
+              issuedReceipt,
+            ];
+            const locallyUpdated: CustomCaseRecord = {
+              ...customRec,
+              caseReceipts: nextReceipts,
+            };
+            setCustomCases((prev) =>
+              prev.map((item) => (item.id === locallyUpdated.id ? locallyUpdated : item))
+            );
+            upsertCaseInLocalStorage(locallyUpdated);
+
+            const patchHeaders: HeadersInit = { "Content-Type": "application/json" };
+            if (authUser?.accessToken) {
+              patchHeaders.Authorization = `Bearer ${authUser.accessToken}`;
+            }
+            void fetch("/api/cases", {
+              method: "PATCH",
+              headers: patchHeaders,
+              body: JSON.stringify({
+                id: customRec.id,
+                userId: authUser?.id || "",
+                shareCode: customRec.shareCode,
+                caseReceipts: nextReceipts,
+              }),
+            }).catch(() => {
+              // Local receipt state already persisted cleanly
+            });
+          }
+        }
       }
       if (funding && selectedPreset) {
-        const holdAmt =
-          funding.gatewayAmountInr ?? analysis.escrow_calculation.net_payable_on_clearance_inr;
         const fullAmt =
           funding.fullDealBalanceInr ?? analysis.escrow_calculation.net_payable_on_clearance_inr;
         void appendCaseLog({
           caseId: selectedPreset.id,
-          action: `Locked Buyer Funds in Razorpay Escrow (${formatInr(holdAmt)})`,
-          details: `Payment ID ${funding.paymentId} · Order ${funding.orderId} · Covers ${formatInr(
+          action: `Locked Full Balance in Razorpay Escrow (${formatInr(fullAmt)})`,
+          details: `Payment ID ${funding.paymentId} · Order ${funding.orderId} · Full Deal Balance ${formatInr(
             fullAmt
-          )} · ${funding.mockMode ? "Test Sandbox Mode" : "Razorpay Live Test UPI"}${
+          )} · ${funding.mockMode ? "Test Sandbox Mode" : "Razorpay Test Checkout"}${
             issuedReceipt ? ` · Receipt ${issuedReceipt.receiptId}` : ""
           }`,
         });
@@ -1545,13 +1811,16 @@ export default function GaadiClearDashboard() {
     [
       analysis.escrow_calculation.net_payable_on_clearance_inr,
       appendCaseLog,
+      authUser?.accessToken,
+      authUser?.id,
+      customCaseMap,
       registerOfficialReceipt,
       selectedPreset,
     ]
   );
 
   const combinedArtifacts = useMemo(
-    () => (selectedPreset ? [...selectedPreset.artifacts, ...uploadedArtifacts] : []),
+    () => (selectedPreset ? mergeArtifactsById(selectedPreset.artifacts, uploadedArtifacts) : []),
     [selectedPreset, uploadedArtifacts]
   );
 
@@ -1606,25 +1875,36 @@ export default function GaadiClearDashboard() {
   const progressSteps = useMemo<StepperItem[]>(() => {
     const [s1, s2, s3, s4] = dict.workflow.stepLabels;
     const rtoClear = analysis.escrow_calculation.payout_unlocked;
+    const hasReceipt = activeCaseReceipts.length > 0;
     const baseThreeSteps: StepperItem[] = [
       { id: "rto", label: s1, state: rtoClear ? "complete" : "blocked" },
       { id: "papers", label: s2, state: "complete" },
       { id: "whatsapp", label: s3, state: whatsappReceipt ? "complete" : "current" },
     ];
+    const receiptStep: StepperItem = {
+      id: "receipt",
+      label: "Receipt",
+      state: hasReceipt ? "complete" : "upcoming",
+      hideIndex: true,
+      showGreenDot: hasReceipt,
+    };
     if (isSellerRole) {
-      return baseThreeSteps;
+      return [...baseThreeSteps, receiptStep];
     }
     return [
       ...baseThreeSteps,
       {
         id: "payment",
         label: s4,
-        state: payoutReceipt ? "complete" : rtoClear ? "current" : "blocked",
+        state: payoutReceipt || isActiveCaseSold ? "complete" : rtoClear ? "current" : "blocked",
       },
+      receiptStep,
     ];
   }, [
+    activeCaseReceipts.length,
     analysis.escrow_calculation.payout_unlocked,
     dict.workflow.stepLabels,
+    isActiveCaseSold,
     isSellerRole,
     payoutReceipt,
     whatsappReceipt,
@@ -1638,7 +1918,14 @@ export default function GaadiClearDashboard() {
     currentStepIndex >= 0 && currentStepIndex < activeWorkflowOrder.length - 1
       ? activeWorkflowOrder[currentStepIndex + 1]
       : null;
-  const nextStepLabel = nextStep ? dict.workflow.stepLabels[currentStepIndex + 1] : null;
+  const stepLabelById: Record<DealWorkflowStep, string> = {
+    rto: dict.workflow.stepLabels[0],
+    papers: dict.workflow.stepLabels[1],
+    whatsapp: dict.workflow.stepLabels[2],
+    payment: dict.workflow.stepLabels[3],
+    receipt: "Receipt",
+  };
+  const nextStepLabel = nextStep ? stepLabelById[nextStep] : null;
 
   const activeCaseShortLabel = useMemo(() => {
     if (!selectedPreset) return "Case";
@@ -1867,6 +2154,7 @@ export default function GaadiClearDashboard() {
                 <CasesOverviewGrid
                   presets={allPresets}
                   customCaseMap={customCaseMap}
+                  soldCasesMap={soldCasesMap}
                   currentUserId={authUser?.id ?? null}
                   language={language}
                   onSelectCase={handleSelectCase}
@@ -1909,7 +2197,7 @@ export default function GaadiClearDashboard() {
                     </button>
                   </div>
 
-                  {/* Strict Seller Portal Banner (Seller Gets ONLY 3 Steps: RTO, Papers, Chat — NO Payment) */}
+                  {/* Strict Seller Portal Banner (Seller Gets RTO, Papers, Chat & Receipt — NO Payment) */}
                   {isSellerRole && (
                     <div
                       data-testid="seller-portal-banner"
@@ -1918,7 +2206,7 @@ export default function GaadiClearDashboard() {
                     >
                       <ShieldCheck className="w-4 h-4 text-sky-500 shrink-0" aria-hidden="true" />
                       <span>
-                        Seller Portal · View RTO Checks, Upload Papers &amp; Chat · Payment &amp; Escrow are controlled by Buyer &amp; Broker.
+                        Seller Portal · View RTO Checks, Upload Papers, Chat &amp; Official Receipt · Payment &amp; Escrow controls stay with Buyer &amp; Broker.
                       </span>
                     </div>
                   )}
@@ -1929,6 +2217,7 @@ export default function GaadiClearDashboard() {
                       record={activeCustomCase}
                       currentUserId={authUser?.id ?? null}
                       activeRole={activeDealRole}
+                      isSold={isActiveCaseSold}
                       saving={savingDealAccess}
                       onTogglePermission={handleTogglePermission}
                       onUpdateTerms={handleUpdateDealTerms}
@@ -1941,6 +2230,8 @@ export default function GaadiClearDashboard() {
                     language={language}
                     showRawJson={showRawJson}
                     hidePayment={isSellerRole}
+                    isSold={isActiveCaseSold}
+                    soldAt={activeCaseSoldAt}
                     onDownloadPdf={handleDownloadAuditPdf}
                     onToggleRawJson={() => {
                       setShowCaseLogs(false);
@@ -2143,6 +2434,15 @@ export default function GaadiClearDashboard() {
                         caseId={selectedPreset.id}
                         sellerName={activePartySummary?.sellerName || "Registered Seller"}
                         buyerName={activePartySummary?.buyerName || "Verified Buyer"}
+                        brokerName={
+                          activePartyEmails.brokerEmail ||
+                          activeCustomCase?.userEmail ||
+                          authUser?.email ||
+                          "GaadiClear Escrow Desk"
+                        }
+                        shareCode={activeCustomCase?.shareCode ?? null}
+                        isSold={isActiveCaseSold}
+                        soldAt={activeCaseSoldAt}
                         partyEmails={activePartyEmails}
                         onSavePartyEmails={handleSavePartyEmails}
                         language={language}
@@ -2156,6 +2456,7 @@ export default function GaadiClearDashboard() {
                         payoutOfficialReceipt={payoutOfficialReceipt}
                         onEscrowFunded={handleEscrowFunded}
                         onViewReceipt={(rcpt) => setActiveOfficialReceipt(rcpt)}
+                        onJumpToReceipt={() => setDealStep("receipt")}
                         onApproveWhatsApp={() => submitApproval("SEND_WHATSAPP_REPLY")}
                         onReleaseEscrowToSeller={() =>
                           submitApproval("RELEASE_ESCROW", "ESCROW_TO_SELLER")
@@ -2176,8 +2477,27 @@ export default function GaadiClearDashboard() {
                     </>
                   )}
 
-                  {/* Primary Step CTA Footer (Seller stops at Step 3 Chat — zero Pay button!) */}
-                  <div className="flex items-center gap-2 pt-0.5">
+                  {/* RECEIPT TAB: Official Payment & Escrow Receipt (Visible to Broker, Buyer & Seller) */}
+                  {clampedStep === "receipt" && (
+                    <CaseReceiptPanel
+                      analysis={analysis}
+                      receipts={activeCaseReceipts}
+                      sellerName={activePartySummary?.sellerName || "Registered Seller"}
+                      buyerName={activePartySummary?.buyerName || "Verified Buyer"}
+                      brokerLabel={
+                        activePartyEmails.brokerEmail ||
+                        activeCustomCase?.userEmail ||
+                        authUser?.email ||
+                        "GaadiClear Escrow Desk"
+                      }
+                      shareCode={activeCustomCase?.shareCode ?? null}
+                      isSold={isActiveCaseSold}
+                      soldAt={activeCaseSoldAt}
+                    />
+                  )}
+
+                  {/* Primary Step CTA Footer */}
+                  <div className="flex items-center gap-2 pt-0.5 print:hidden">
                     {prevStep && (
                       <AstryxButton
                         variant="secondary"
@@ -2200,16 +2520,16 @@ export default function GaadiClearDashboard() {
                         </span>
                         <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                       </AstryxButton>
-                    ) : isSellerRole && clampedStep === "whatsapp" ? (
+                    ) : isSellerRole && clampedStep === "receipt" ? (
                       <span
                         data-testid="seller-workflow-end-note"
                         className="ml-auto text-[12.5px] font-medium text-[var(--ink-secondary)]"
                       >
-                        All Seller steps complete · Buyer &amp; Broker handle payment
+                        Seller Portal · Payment &amp; Escrow controls stay with Buyer &amp; Broker
                       </span>
-                    ) : payoutReceipt ? (
+                    ) : isActiveCaseSold || payoutReceipt ? (
                       <span className="ml-auto text-[13px] font-medium text-[var(--ok-ink)]">
-                        {dict.workflow.doneLabel}
+                        {isActiveCaseSold ? "✓ Vehicle Marked SOLD" : dict.workflow.doneLabel}
                       </span>
                     ) : null}
                   </div>

@@ -3,10 +3,82 @@ import {
   computeRazorpayOrderAmount,
   extractRazorpayErrorDescription,
   getRazorpayServerConfig,
+  isRazorpayMaxAmountError,
+  RAZORPAY_TEST_FALLBACK_AMOUNT_INR,
   validateEscrowAmountInr,
 } from "@/lib/escrow/razorpay";
 
 const RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders";
+
+async function createRazorpayGatewayOrder(params: {
+  basicAuth: string;
+  amountPaise: number;
+  gatewayAmountInr: number;
+  fullDealBalanceInr: number;
+  dealId: string;
+  caseId?: string;
+  mode: string;
+}): Promise<
+  | { ok: true; order: { id: string; amount: number; currency: string } }
+  | { ok: false; status: number; description: string }
+> {
+  const rzpRes = await fetch(RAZORPAY_ORDERS_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Basic ${params.basicAuth}`,
+    },
+    body: JSON.stringify({
+      amount: params.amountPaise,
+      currency: "INR",
+      receipt: params.dealId.slice(0, 40),
+      notes: {
+        deal_id: params.dealId,
+        case_id: params.caseId || "",
+        mode: params.mode || "escrow_hold",
+        gateway_hold_inr: String(params.gatewayAmountInr),
+        full_deal_balance_inr: String(params.fullDealBalanceInr),
+        platform: "GaadiClear",
+      },
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  if (!rzpRes.ok) {
+    let errPayload: unknown = null;
+    try {
+      errPayload = await rzpRes.json();
+    } catch {
+      errPayload = null;
+    }
+    const description = extractRazorpayErrorDescription(errPayload, rzpRes.status);
+    return { ok: false, status: rzpRes.status, description };
+  }
+
+  const order = (await rzpRes.json()) as {
+    id?: string;
+    amount?: number;
+    currency?: string;
+  };
+  if (!order.id) {
+    return {
+      ok: false,
+      status: 502,
+      description: "Razorpay did not return a valid order ID.",
+    };
+  }
+  return {
+    ok: true,
+    order: {
+      id: order.id,
+      amount:
+        typeof order.amount === "number" && order.amount > 0
+          ? order.amount
+          : params.amountPaise,
+      currency: order.currency || "INR",
+    },
+  };
+}
 
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
@@ -51,10 +123,12 @@ export async function POST(req: NextRequest) {
       ok: true,
       mockMode: true,
       orderId: `order_demo_${Date.now()}`,
+      amount: computed.amountPaise,
       amountPaise: computed.amountPaise,
       gatewayAmountInr: computed.gatewayAmountInr,
+      displayAmountInr: computed.displayAmountInr,
       fullDealBalanceInr: computed.fullDealBalanceInr,
-      cappedForTestUpi: computed.cappedForTestUpi,
+      cappedForTestUpi: false,
       currency: "INR",
       dealId,
       caseId,
@@ -63,56 +137,53 @@ export async function POST(req: NextRequest) {
 
   try {
     const basicAuth = Buffer.from(`${keyId}:${keySecret}`, "utf-8").toString("base64");
-    const rzpRes = await fetch(RAZORPAY_ORDERS_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Basic ${basicAuth}`,
-      },
-      body: JSON.stringify({
-        amount: computed.amountPaise,
-        currency: "INR",
-        receipt: dealId.slice(0, 40),
-        notes: {
-          deal_id: dealId,
-          case_id: caseId || "",
-          mode: mode || "escrow_hold",
-          gateway_hold_inr: String(computed.gatewayAmountInr),
-          full_deal_balance_inr: String(computed.fullDealBalanceInr),
-          platform: "GaadiClear",
-        },
-      }),
-      signal: AbortSignal.timeout(10_000),
+    let result = await createRazorpayGatewayOrder({
+      basicAuth,
+      amountPaise: computed.amountPaise,
+      gatewayAmountInr: computed.gatewayAmountInr,
+      fullDealBalanceInr: computed.fullDealBalanceInr,
+      dealId,
+      caseId,
+      mode,
     });
 
-    if (!rzpRes.ok) {
-      let errPayload: unknown = null;
-      try {
-        errPayload = await rzpRes.json();
-      } catch {
-        errPayload = null;
+    let effectiveGatewayInr = computed.gatewayAmountInr;
+    let usedTestFallback = false;
+
+    // If Razorpay Test Mode rejects a multi-lakh order due to a test maximum-amount cap,
+    // automatically retry with a safe test amount while keeping displayAmountInr & fullDealBalanceInr intact.
+    if (
+      !result.ok &&
+      isTestKey &&
+      computed.fullDealBalanceInr > RAZORPAY_TEST_FALLBACK_AMOUNT_INR &&
+      isRazorpayMaxAmountError(result.description)
+    ) {
+      const safeRetryInr = RAZORPAY_TEST_FALLBACK_AMOUNT_INR;
+      const safeRetryPaise = Math.round(safeRetryInr * 100);
+      const retryResult = await createRazorpayGatewayOrder({
+        basicAuth,
+        amountPaise: safeRetryPaise,
+        gatewayAmountInr: safeRetryInr,
+        fullDealBalanceInr: computed.fullDealBalanceInr,
+        dealId,
+        caseId,
+        mode,
+      });
+      if (retryResult.ok) {
+        result = retryResult;
+        effectiveGatewayInr = safeRetryInr;
+        usedTestFallback = true;
       }
-      const description = extractRazorpayErrorDescription(errPayload, rzpRes.status);
-      console.error("Razorpay Orders API error:", rzpRes.status, description);
+    }
+
+    if (!result.ok) {
+      console.error("Razorpay Orders API error:", result.status, result.description);
       return NextResponse.json(
         {
           ok: false,
-          error: description,
-          razorpayStatus: rzpRes.status,
+          error: result.description,
+          razorpayStatus: result.status,
         },
-        { status: 502 }
-      );
-    }
-
-    const order = (await rzpRes.json()) as {
-      id?: string;
-      amount?: number;
-      currency?: string;
-    };
-
-    if (!order.id) {
-      return NextResponse.json(
-        { ok: false, error: "Razorpay did not return a valid order ID." },
         { status: 502 }
       );
     }
@@ -121,12 +192,14 @@ export async function POST(req: NextRequest) {
       ok: true,
       mockMode: false,
       keyId,
-      orderId: order.id,
-      amountPaise: typeof order.amount === "number" && order.amount > 0 ? order.amount : computed.amountPaise,
-      gatewayAmountInr: computed.gatewayAmountInr,
+      orderId: result.order.id,
+      amount: result.order.amount,
+      amountPaise: result.order.amount,
+      gatewayAmountInr: effectiveGatewayInr,
+      displayAmountInr: computed.fullDealBalanceInr,
       fullDealBalanceInr: computed.fullDealBalanceInr,
-      cappedForTestUpi: computed.cappedForTestUpi,
-      currency: order.currency || "INR",
+      cappedForTestUpi: usedTestFallback,
+      currency: result.order.currency || "INR",
       dealId,
       caseId,
     });

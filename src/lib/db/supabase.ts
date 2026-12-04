@@ -28,6 +28,10 @@ export interface DealCaseDbRow {
   seller_user_id: string | null;
   buyer_can_edit: boolean;
   seller_can_edit: boolean;
+  verified_docs?: unknown;
+  deal_status?: string | null;
+  sold_at?: string | null;
+  case_receipts?: unknown;
   analysis_json?: unknown;
 }
 
@@ -369,6 +373,10 @@ export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
     seller_user_id: record.sellerUserId || null,
     buyer_can_edit: record.buyerCanEdit,
     seller_can_edit: record.sellerCanEdit,
+    ...(record.verifiedDocs ? { verified_docs: record.verifiedDocs } : {}),
+    ...(record.dealStatus ? { deal_status: record.dealStatus } : {}),
+    ...(record.soldAt !== undefined ? { sold_at: record.soldAt } : {}),
+    ...(record.caseReceipts ? { case_receipts: record.caseReceipts } : {}),
     ...(record.analysisJson ? { analysis_json: record.analysisJson } : {}),
   };
 }
@@ -426,8 +434,52 @@ export function buildAdaptiveDealCaseDbRow(
   assignFirstMatch(["seller_user_id"], canonical.seller_user_id);
   assignFirstMatch(["buyer_can_edit"], canonical.buyer_can_edit);
   assignFirstMatch(["seller_can_edit"], canonical.seller_can_edit);
-  if (record.analysisJson) {
-    assignFirstMatch(["analysis_json", "analysis"], record.analysisJson);
+  if (record.verifiedDocs) {
+    assignFirstMatch(["verified_docs"], record.verifiedDocs);
+  }
+  if (record.dealStatus) {
+    assignFirstMatch(["deal_status", "status"], record.dealStatus);
+  }
+  if (record.soldAt !== undefined) {
+    assignFirstMatch(["sold_at"], record.soldAt);
+  }
+  if (record.caseReceipts) {
+    assignFirstMatch(["case_receipts"], record.caseReceipts);
+  }
+  if (record.loanCleared !== undefined) {
+    assignFirstMatch(["loan_cleared"], record.loanCleared);
+  }
+  if (record.uploadedArtifacts) {
+    assignFirstMatch(["uploaded_artifacts"], record.uploadedArtifacts);
+  }
+
+  // Embed cross-device sync snapshot inside analysis_json so verifiedDocs, SOLD status,
+  // and caseReceipts persist even on Supabase tables without dedicated columns yet.
+  const hasSyncMeta = Boolean(
+    record.verifiedDocs ||
+      record.dealStatus === "SOLD" ||
+      record.soldAt ||
+      (record.caseReceipts && record.caseReceipts.length > 0) ||
+      (record.uploadedArtifacts && record.uploadedArtifacts.length > 0) ||
+      record.loanCleared
+  );
+  if (record.analysisJson || hasSyncMeta) {
+    const analysisEnvelope = {
+      ...(record.analysisJson ? (record.analysisJson as unknown as Record<string, unknown>) : {}),
+      ...(hasSyncMeta
+        ? {
+            _gaadiclear_sync: {
+              verifiedDocs: record.verifiedDocs ?? null,
+              dealStatus: record.dealStatus ?? "ACTIVE",
+              soldAt: record.soldAt ?? null,
+              caseReceipts: record.caseReceipts ?? [],
+              uploadedArtifacts: record.uploadedArtifacts ?? [],
+              loanCleared: Boolean(record.loanCleared),
+            },
+          }
+        : {}),
+    };
+    assignFirstMatch(["analysis_json", "analysis"], analysisEnvelope);
   }
 
   // If the table also has a JSON/JSONB payload column, persist the full record there for zero data loss
@@ -530,8 +582,44 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
         ? row.loan_cleared
         : typeof nested?.loanCleared === "boolean"
         ? nested.loanCleared
+        : typeof ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.loanCleared === "boolean"
+        ? Boolean(((row.analysis_json as Record<string, unknown>)._gaadiclear_sync as Record<string, unknown>).loanCleared)
         : undefined,
-    analysisJson: row.analysis_json ?? row.analysis ?? nested?.analysisJson ?? undefined,
-    uploadedArtifacts: row.uploaded_artifacts ?? nested?.uploadedArtifacts ?? undefined,
+    dealStatus:
+      row.deal_status ??
+      row.dealStatus ??
+      nested?.dealStatus ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.dealStatus ??
+      "ACTIVE",
+    soldAt:
+      row.sold_at ??
+      row.soldAt ??
+      nested?.soldAt ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.soldAt ??
+      null,
+    verifiedDocs:
+      row.verified_docs ??
+      row.verifiedDocs ??
+      nested?.verifiedDocs ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.verifiedDocs ??
+      undefined,
+    caseReceipts:
+      row.case_receipts ??
+      row.caseReceipts ??
+      nested?.caseReceipts ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.caseReceipts ??
+      undefined,
+    analysisJson: (() => {
+      const rawA = row.analysis_json ?? row.analysis ?? nested?.analysisJson;
+      if (!rawA || typeof rawA !== "object") return undefined;
+      const cloned = { ...(rawA as Record<string, unknown>) };
+      delete cloned._gaadiclear_sync;
+      return typeof cloned.deal_id === "string" ? cloned : undefined;
+    })(),
+    uploadedArtifacts:
+      row.uploaded_artifacts ??
+      nested?.uploadedArtifacts ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.uploadedArtifacts ??
+      undefined,
   });
 }

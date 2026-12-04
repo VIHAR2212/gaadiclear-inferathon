@@ -21,6 +21,7 @@ interface DealAccessBarProps {
   record: CustomCaseRecord;
   currentUserId: string | null;
   activeRole?: ActiveDealRole;
+  isSold?: boolean;
   saving?: boolean;
   onTogglePermission: (
     field: "buyerCanEdit" | "sellerCanEdit",
@@ -40,6 +41,7 @@ export function DealAccessBar({
   record,
   currentUserId,
   activeRole,
+  isSold = false,
   saving = false,
   onTogglePermission,
   onUpdateTerms,
@@ -81,13 +83,15 @@ export function DealAccessBar({
       : activeRole === "buyer" && resolvedParticipant !== "creator"
       ? "buyer"
       : resolvedParticipant;
+  const isLockedSold = isSold || record.dealStatus === "SOLD";
   const isCreator = effectiveRole === "creator";
   const canEdit =
-    effectiveRole === "seller"
+    !isLockedSold &&
+    (effectiveRole === "seller"
       ? record.sellerCanEdit
       : effectiveRole === "buyer" && !isCreator
       ? record.buyerCanEdit
-      : canUserEditDealTerms(record, currentUserId);
+      : canUserEditDealTerms(record, currentUserId));
 
   const roleLabel =
     effectiveRole === "creator"
@@ -196,8 +200,8 @@ export function DealAccessBar({
         </div>
       </div>
 
-      {/* Creator Live Permission Switches */}
-      {isCreator && (
+      {/* Creator Live Permission Switches (locked once SOLD) */}
+      {isCreator && !isLockedSold && (
         <div className="pt-2.5 border-t border-[var(--border)] flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-muted)] mr-1">
             <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
@@ -241,6 +245,17 @@ export function DealAccessBar({
               {record.sellerCanEdit ? "ON" : "OFF"}
             </span>
           </button>
+        </div>
+      )}
+
+      {isLockedSold && (
+        <div
+          role="status"
+          data-testid="deal-access-sold-lock"
+          className="pt-2.5 border-t border-[var(--border)] flex items-center gap-2 text-[12px] font-medium text-emerald-400"
+        >
+          <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Deal Completed · Vehicle Marked SOLD · Terms permanently locked</span>
         </div>
       )}
 

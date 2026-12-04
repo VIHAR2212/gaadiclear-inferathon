@@ -21,6 +21,7 @@ import { formatIndianPlate } from "@/lib/ui/plain-labels";
 interface CasesOverviewGridProps {
   presets: readonly DemoCasePreset[];
   customCaseMap: ReadonlyMap<string, CustomCaseRecord>;
+  soldCasesMap?: ReadonlyMap<string, string>;
   currentUserId: string | null;
   language: UiLanguage;
   onSelectCase: (preset: DemoCasePreset) => void;
@@ -33,6 +34,7 @@ interface CaseOverviewMeta {
   title: string;
   pillLabel: string;
   pillClass: string;
+  isSold?: boolean;
 }
 
 interface IndexedCasePayload {
@@ -79,8 +81,21 @@ const BUILTIN_OVERVIEW_META: Record<string, CaseOverviewMeta> = {
 function getOverviewMeta(
   preset: DemoCasePreset,
   isCustom: boolean,
-  customRecord?: CustomCaseRecord
+  customRecord?: CustomCaseRecord,
+  isSold = false
 ): CaseOverviewMeta {
+  if (isSold) {
+    const baseTitle = isCustom
+      ? customRecord?.title || preset.title || "Custom Deal"
+      : BUILTIN_OVERVIEW_META[preset.id]?.title || preset.title;
+    return {
+      title: baseTitle,
+      pillLabel: "SOLD",
+      pillClass:
+        "bg-emerald-500/18 text-emerald-400 border-emerald-500/60 font-mono font-extrabold tracking-[0.12em]",
+      isSold: true,
+    };
+  }
   if (isCustom) {
     return {
       title: customRecord?.title || preset.title || "Custom Deal",
@@ -122,6 +137,7 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
 export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
   presets,
   customCaseMap,
+  soldCasesMap,
   currentUserId,
   onSelectCase,
   onOpenAddModal,
@@ -138,6 +154,9 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
     return presets.map((preset, idx) => {
       const isCustom = isCustomCaseId(preset.id);
       const customRecord = customCaseMap.get(preset.id);
+      const isSold = Boolean(
+        customRecord?.dealStatus === "SOLD" || soldCasesMap?.has(preset.id)
+      );
       const canDelete =
         isCustom &&
         (!customRecord ||
@@ -145,7 +164,7 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
       const caseNumberLabel = customRecord
         ? `Case ${customRecord.caseNumber}`
         : `Case ${idx + 1}`;
-      const meta = getOverviewMeta(preset, isCustom, customRecord);
+      const meta = getOverviewMeta(preset, isCustom, customRecord, isSold);
       const parties = getCasePartySummary(preset, customCaseMap);
       const formattedPlate = formatIndianPlate(parties.vehicleNumber);
 
@@ -168,7 +187,7 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
         },
       };
     });
-  }, [presets, customCaseMap, currentUserId]);
+  }, [presets, customCaseMap, soldCasesMap, currentUserId]);
 
   const filteredEntries = useMemo(
     () => filterDealCases(indexedEntries, searchQuery),
@@ -500,12 +519,15 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
                     </p>
                   </div>
 
-                  {/* Column 4: Case Status + subtle "Open →" hover indicator — strictly aligned vertically */}
+                  {/* Column 4: Case Status (or bold SOLD stamp) + subtle "Open →" hover indicator */}
                   <div className="flex items-center justify-between gap-2.5 shrink-0">
                     <span
-                      className={`inline-flex items-center justify-center w-[108px] px-2.5 py-1 rounded-md text-[12px] font-medium border whitespace-nowrap shrink-0 ${meta.pillClass}`}
+                      data-testid={meta.isSold ? `case-row-sold-${entry.id}` : undefined}
+                      className={`inline-flex items-center justify-center w-[108px] px-2.5 py-1 rounded-md text-[12px] border whitespace-nowrap shrink-0 ${
+                        meta.isSold ? "border-2 -rotate-1" : "font-medium"
+                      } ${meta.pillClass}`}
                     >
-                      {meta.pillLabel}
+                      {meta.isSold ? "✓ SOLD" : meta.pillLabel}
                     </span>
 
                     <span className="inline-flex items-center justify-end gap-1 w-[52px] text-[12.5px] font-medium text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-hover:text-[var(--accent)] transition-all duration-150 whitespace-nowrap shrink-0">

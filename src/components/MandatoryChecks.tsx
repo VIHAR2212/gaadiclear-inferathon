@@ -118,7 +118,7 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
             key={item.id}
             data-testid={`rto-check-${item.id}`}
             data-state={item.state}
-            className="px-4 py-3 flex flex-wrap sm:flex-nowrap items-start justify-between gap-2.5"
+            className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
           >
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
               {item.state === "passed" && (
@@ -155,7 +155,7 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 mt-0.5">
+            <div className="flex items-center justify-end sm:justify-start gap-2 shrink-0 pl-6 sm:pl-0">
               {inlineAction && (
                 <button
                   type="button"

@@ -9,8 +9,11 @@ import {
   getNextCustomCaseNumber,
   isCustomCaseId,
   isValidShareCode,
+  mergeArtifactsById,
   normalizeShareCode,
+  parseCaseReceiptsList,
   parseCustomCaseRecord,
+  parseVerifiedDocsSnapshot,
 } from "@/lib/cases/custom-cases";
 import {
   buildAdaptiveDealCaseDbRow,
@@ -407,6 +410,15 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
+  const providedShareCode = normalizeShareCode(
+    String(body?.shareCode ?? body?.share_code ?? "")
+  );
+  const hasValidShareCode = Boolean(
+    providedShareCode &&
+      existing.shareCode &&
+      providedShareCode === normalizeShareCode(existing.shareCode)
+  );
+
   const isCreator = existing.userId
     ? Boolean(actor.userId) && existing.userId === actor.userId
     : !supabase;
@@ -415,6 +427,13 @@ export async function PATCH(req: NextRequest) {
     typeof body?.sellerCanEdit === "boolean" ||
     typeof body?.buyer_can_edit === "boolean" ||
     typeof body?.seller_can_edit === "boolean";
+
+  if (wantsPermissionToggle && existing.dealStatus === "SOLD") {
+    return NextResponse.json(
+      { ok: false, error: "This vehicle deal is marked SOLD and permissions are permanently locked." },
+      { status: 409 }
+    );
+  }
 
   if (wantsPermissionToggle && !isCreator) {
     return NextResponse.json(
@@ -437,6 +456,13 @@ export async function PATCH(req: NextRequest) {
     body?.brokerEmail !== undefined ||
     body?.broker_email !== undefined;
 
+  if (wantsTermsEdit && existing.dealStatus === "SOLD") {
+    return NextResponse.json(
+      { ok: false, error: "This vehicle deal is marked SOLD and terms are permanently locked." },
+      { status: 409 }
+    );
+  }
+
   if (wantsTermsEdit && !canUserEditDealTerms(existing, actor.userId || null)) {
     return NextResponse.json(
       {
@@ -452,13 +478,46 @@ export async function PATCH(req: NextRequest) {
     body?.analysisJson !== undefined ||
     body?.analysis_json !== undefined ||
     body?.uploadedArtifacts !== undefined ||
-    body?.loanCleared !== undefined;
+    body?.uploaded_artifacts !== undefined ||
+    body?.verifiedDocs !== undefined ||
+    body?.verified_docs !== undefined ||
+    body?.loanCleared !== undefined ||
+    body?.loan_cleared !== undefined;
 
-  if (wantsAnalysisUpdate && !canUserAccessDeal(existing, actor.userId || null)) {
+  if (
+    wantsAnalysisUpdate &&
+    !canUserAccessDeal(existing, actor.userId || null) &&
+    !hasValidShareCode
+  ) {
     return NextResponse.json(
       { ok: false, error: "You do not have permission to update verification state on this deal." },
       { status: 403 }
     );
+  }
+
+  const wantsSettlementUpdate =
+    body?.dealStatus !== undefined ||
+    body?.deal_status !== undefined ||
+    body?.soldAt !== undefined ||
+    body?.sold_at !== undefined ||
+    body?.caseReceipts !== undefined ||
+    body?.case_receipts !== undefined;
+
+  if (wantsSettlementUpdate) {
+    const isSellerOnly =
+      Boolean(actor.userId) &&
+      existing.sellerUserId === actor.userId &&
+      existing.userId !== actor.userId &&
+      existing.buyerUserId !== actor.userId;
+    const canSettle =
+      !isSellerOnly &&
+      (canUserAccessDeal(existing, actor.userId || null) || hasValidShareCode);
+    if (!canSettle) {
+      return NextResponse.json(
+        { ok: false, error: "Only the Broker or Buyer can update settlement and payment receipts." },
+        { status: 403 }
+      );
+    }
   }
 
   const nextBuyerCanEdit =
@@ -474,6 +533,53 @@ export async function PATCH(req: NextRequest) {
       : typeof body?.seller_can_edit === "boolean"
       ? body.seller_can_edit
       : existing.sellerCanEdit;
+
+  const incomingVerifiedDocs = parseVerifiedDocsSnapshot(
+    body?.verifiedDocs ?? body?.verified_docs
+  );
+  const mergedVerifiedDocs = incomingVerifiedDocs
+    ? {
+        rcVerified: Boolean(existing.verifiedDocs?.rcVerified || incomingVerifiedDocs.rcVerified),
+        nocVerified: Boolean(existing.verifiedDocs?.nocVerified || incomingVerifiedDocs.nocVerified),
+        insuranceVerified: Boolean(
+          existing.verifiedDocs?.insuranceVerified || incomingVerifiedDocs.insuranceVerified
+        ),
+        pucVerified: Boolean(existing.verifiedDocs?.pucVerified || incomingVerifiedDocs.pucVerified),
+        uploadedItems: mergeArtifactsById(
+          existing.verifiedDocs?.uploadedItems,
+          incomingVerifiedDocs.uploadedItems
+        ).slice(-16),
+        updatedAt: new Date().toISOString(),
+      }
+    : existing.verifiedDocs;
+
+  const incomingUploadedArtifacts = Array.isArray(
+    body?.uploadedArtifacts ?? body?.uploaded_artifacts
+  )
+    ? mergeArtifactsById(
+        existing.uploadedArtifacts,
+        (body?.uploadedArtifacts ?? body?.uploaded_artifacts) as CustomCaseRecord["uploadedArtifacts"]
+      ).slice(-16)
+    : existing.uploadedArtifacts;
+
+  const incomingReceipts = parseCaseReceiptsList(body?.caseReceipts ?? body?.case_receipts);
+  const mergedCaseReceipts = incomingReceipts
+    ? parseCaseReceiptsList([...(existing.caseReceipts ?? []), ...incomingReceipts])
+    : existing.caseReceipts;
+
+  const requestedStatus = String(body?.dealStatus ?? body?.deal_status ?? "")
+    .trim()
+    .toUpperCase();
+  const nextDealStatus =
+    existing.dealStatus === "SOLD" || requestedStatus === "SOLD" ? "SOLD" : "ACTIVE";
+  const nextSoldAt =
+    nextDealStatus === "SOLD"
+      ? existing.soldAt ||
+        (typeof (body?.soldAt ?? body?.sold_at) === "string" &&
+        String(body?.soldAt ?? body?.sold_at).trim()
+          ? String(body?.soldAt ?? body?.sold_at).trim()
+          : new Date().toISOString())
+      : null;
 
   const updated = parseCustomCaseRecord({
     ...existing,
@@ -509,15 +615,18 @@ export async function PATCH(req: NextRequest) {
     loanCleared:
       typeof body?.loanCleared === "boolean"
         ? body.loanCleared
-        : existing.loanCleared,
+        : typeof body?.loan_cleared === "boolean"
+        ? body.loan_cleared
+        : Boolean(existing.loanCleared || mergedVerifiedDocs?.nocVerified),
+    dealStatus: nextDealStatus,
+    soldAt: nextSoldAt,
+    verifiedDocs: mergedVerifiedDocs,
+    caseReceipts: mergedCaseReceipts,
     analysisJson:
       body?.analysisJson !== undefined || body?.analysis_json !== undefined
         ? body?.analysisJson ?? body?.analysis_json
         : existing.analysisJson,
-    uploadedArtifacts:
-      Array.isArray(body?.uploadedArtifacts)
-        ? body.uploadedArtifacts
-        : existing.uploadedArtifacts,
+    uploadedArtifacts: incomingUploadedArtifacts,
   });
 
   if (!updated) {

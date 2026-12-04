@@ -63,6 +63,13 @@ export async function POST(req: NextRequest) {
   const dealId = cleanShort(body?.dealId, `GC-${regNumber || caseId || "DEAL"}`, 64);
   const sellerName = cleanShort(body?.sellerName, "Registered Seller", 80);
   const buyerName = cleanShort(body?.buyerName, "Verified Buyer", 80);
+  const brokerName = cleanShort(body?.brokerName, "", 80);
+  const shareCode = cleanShort(body?.shareCode, "", 16).replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const orderId = cleanShort(body?.orderId, "", 80);
+  const dealSold =
+    typeof body?.dealSold === "boolean"
+      ? body.dealSold
+      : flowType === "ESCROW_TO_SELLER" || flowType === "DIRECT_PAYMENT";
   const transactionRef = cleanShort(
     body?.transactionRef,
     `TXN-${Date.now().toString(36).toUpperCase()}`,
@@ -89,6 +96,22 @@ export async function POST(req: NextRequest) {
     Number.isFinite(fullDealBalanceInr) && fullDealBalanceInr > 0
       ? Math.round(fullDealBalanceInr)
       : safeAmountInr;
+
+  const rawAgreed = Number(body?.agreedPriceInr);
+  const rawToken = Number(body?.tokenPaidInr);
+  const rawChallan = Number(body?.challanFinesInr);
+  const safeAgreedPriceInr =
+    Number.isFinite(rawAgreed) && rawAgreed >= 0 && rawAgreed <= 100_000_000
+      ? Math.round(rawAgreed)
+      : undefined;
+  const safeTokenPaidInr =
+    Number.isFinite(rawToken) && rawToken >= 0 && rawToken <= 100_000_000
+      ? Math.round(rawToken)
+      : undefined;
+  const safeChallanFinesInr =
+    Number.isFinite(rawChallan) && rawChallan >= 0 && rawChallan <= 10_000_000
+      ? Math.round(rawChallan)
+      : undefined;
 
   const sellerEmail = normalizeReceiptEmail(
     typeof body?.sellerEmail === "string" ? body.sellerEmail : ""
@@ -135,15 +158,22 @@ export async function POST(req: NextRequest) {
     regNumber,
     carModel,
     ...(chassisLast5 ? { chassisLast5 } : {}),
+    ...(shareCode ? { shareCode } : {}),
     flowType,
     amountInr: safeAmountInr,
     fullDealBalanceInr: safeFullBalanceInr,
+    ...(safeAgreedPriceInr !== undefined ? { agreedPriceInr: safeAgreedPriceInr } : {}),
+    ...(safeTokenPaidInr !== undefined ? { tokenPaidInr: safeTokenPaidInr } : {}),
+    ...(safeChallanFinesInr !== undefined ? { challanFinesInr: safeChallanFinesInr } : {}),
     transactionRef,
+    ...(orderId ? { orderId } : {}),
     sellerName,
     buyerName,
+    ...(brokerName ? { brokerName } : {}),
     ...(sellerEmail ? { sellerEmail } : {}),
     ...(buyerEmail ? { buyerEmail } : {}),
     ...(brokerEmail ? { brokerEmail } : {}),
+    dealSold,
     recipients: resolved.recipients,
     to: resolved.to,
     cc: resolved.cc,

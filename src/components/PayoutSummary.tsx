@@ -18,12 +18,15 @@ import {
   getPlainStatusMeta,
 } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
+import { formatIstTimestamp } from "@/lib/logs/case-logs";
 
 interface VehicleAnchorCardProps {
   analysis: DealAnalysisResult;
   language: UiLanguage;
   showRawJson?: boolean;
   hidePayment?: boolean;
+  isSold?: boolean;
+  soldAt?: string | null;
   onDownloadPdf?: () => void;
   onToggleRawJson?: () => void;
   onReplayIntro?: () => void;
@@ -39,6 +42,8 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
   language,
   showRawJson = false,
   hidePayment = false,
+  isSold = false,
+  soldAt,
   onDownloadPdf,
   onToggleRawJson,
   onReplayIntro,
@@ -87,27 +92,47 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
       {/* Inset clipped 2px Signal Ochre top bar in dark mode (zero rounded-corner taper, zero dropdown clipping) */}
       <span aria-hidden="true" className="gc-anchor-accent-bar" />
 
-      {/* Top Row: Single-Line Car Model + Verification Pill + Icon-Only PDF + Overflow Menu */}
+      {/* Top Row: Single-Line Car Model + Angled SOLD Stamp + Verification Pill + Icon-Only PDF + Overflow Menu */}
       <div className="relative flex items-center justify-between gap-2">
-        <h2 className="text-[14px] sm:text-[16px] font-semibold tracking-[-0.02em] text-[var(--anchor-ink)] leading-snug min-w-0 truncate">
-          {compactModelName}
-        </h2>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h2 className="text-[14px] sm:text-[16px] font-semibold tracking-[-0.02em] text-[var(--anchor-ink)] leading-snug min-w-0 truncate">
+            {compactModelName}
+          </h2>
+          {isSold && (
+            <span
+              data-testid="deal-room-sold-stamp"
+              className="inline-flex items-center px-2 py-0.5 rounded border-2 border-emerald-500 bg-emerald-500/15 text-emerald-400 font-mono text-[10px] sm:text-[10.5px] font-extrabold uppercase tracking-[0.12em] -rotate-2 whitespace-nowrap shrink-0 select-none"
+            >
+              SOLD · VERIFIED SETTLEMENT
+            </span>
+          )}
+        </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <span
-            className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[11.5px] sm:text-[12px] font-medium whitespace-nowrap ${statusPillClass}`}
-          >
-            {statusMeta.tone === "emerald" && (
-              <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" strokeWidth={2.25} aria-hidden="true" />
-            )}
-            {statusMeta.tone === "amber" && (
-              <AlertTriangle className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" aria-hidden="true" />
-            )}
-            {statusMeta.tone === "rose" && (
-              <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
-            )}
-            <span>{localizedStatusLabel}</span>
-          </span>
+          {isSold ? (
+            <span
+              data-testid="deal-room-sold-pill"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] sm:text-[12px] font-bold whitespace-nowrap bg-emerald-500/18 text-emerald-400 border border-emerald-500/40"
+            >
+              <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" strokeWidth={2.75} aria-hidden="true" />
+              <span>SOLD</span>
+            </span>
+          ) : (
+            <span
+              className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[11.5px] sm:text-[12px] font-medium whitespace-nowrap ${statusPillClass}`}
+            >
+              {statusMeta.tone === "emerald" && (
+                <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" strokeWidth={2.25} aria-hidden="true" />
+              )}
+              {statusMeta.tone === "amber" && (
+                <AlertTriangle className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              {statusMeta.tone === "rose" && (
+                <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+              )}
+              <span>{localizedStatusLabel}</span>
+            </span>
+          )}
 
           {onDownloadPdf && (
             <button
@@ -185,13 +210,15 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
             data-testid="anchor-seller-mode-pill"
             className="text-[11px] font-medium text-[var(--anchor-muted)] whitespace-nowrap shrink-0"
           >
-            RTO · Papers · Chat
+            RTO · Papers · Chat · Receipt
           </span>
         ) : (
           <div className="flex items-baseline gap-1.5 shrink-0">
             <span className="text-[11px] font-medium text-[var(--anchor-muted)]">
-              <span className="sm:hidden">{shortBalanceLabel}</span>
-              <span className="hidden sm:inline">{dict.finalPayableLabel}</span>
+              <span className="sm:hidden">{isSold ? "Settled" : shortBalanceLabel}</span>
+              <span className="hidden sm:inline">
+                {isSold ? "Final Settled" : dict.finalPayableLabel}
+              </span>
             </span>
             <span className="font-mono text-[15px] sm:text-[17px] font-semibold tabular-nums text-[var(--anchor-ink)] tracking-[-0.01em]">
               {formatInr(analysis.escrow_calculation.net_payable_on_clearance_inr)}
@@ -199,6 +226,25 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
           </div>
         )}
       </div>
+
+      {isSold && (
+        <div
+          role="status"
+          data-testid="deal-completed-sold-banner"
+          className="rounded-lg bg-emerald-500/12 border border-emerald-500/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium text-emerald-400"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+            <span>
+              Deal Completed · Vehicle Marked SOLD
+              {soldAt ? ` on ${formatIstTimestamp(soldAt)}` : ""}
+            </span>
+          </span>
+          <span className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-emerald-300/90">
+            Locked
+          </span>
+        </div>
+      )}
     </section>
   );
 });

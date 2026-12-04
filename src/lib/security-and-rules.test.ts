@@ -79,6 +79,7 @@ import { POST as receiptsSendPost } from "../app/api/receipts/send/route";
 import {
   computeRazorpayOrderAmount,
   extractRazorpayErrorDescription,
+  isRazorpayMaxAmountError,
 } from "./escrow/razorpay";
 import {
   buildReceiptEmailHtml,
@@ -93,6 +94,7 @@ import {
 } from "./auth/validation";
 import {
   buildCustomCasePreset,
+  buildVerifiedDocsSnapshot,
   canUserAccessDeal,
   canUserEditDealTerms,
   generateShareCode,
@@ -2210,7 +2212,7 @@ test("Cross-Device Share Code Join & Clean Owner Card Footer: GET/POST join with
   }
 });
 
-test("High-Value Razorpay Escrow Cap, Multi-Party Email Receipt Routing, HTML Escaping & Party Emails on Cases", async () => {
+test("High-Value Full-Balance Razorpay Escrow, Multi-Party Email Receipt Routing, HTML Escaping & Party Emails on Cases", async () => {
   const prevKeyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
   const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
   const prevResend = process.env.RESEND_API_KEY;
@@ -2224,12 +2226,12 @@ test("High-Value Razorpay Escrow Cap, Multi-Party Email Receipt Routing, HTML Es
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   try {
-    // 1. High-value ₹17,00,000 BMW escrow_hold caps Razorpay gateway order at ₹50,000 (5000000 paise)
+    // 1. High-value ₹17,00,000 BMW escrow_hold charges FULL balance (no ₹50,000 cap)
     const computed = computeRazorpayOrderAmount(1_700_000, { mode: "escrow_hold" });
-    assert.equal(computed.gatewayAmountInr, 50_000);
-    assert.equal(computed.amountPaise, 5_000_000);
+    assert.equal(computed.gatewayAmountInr, 1_700_000);
+    assert.equal(computed.amountPaise, 170_000_000);
     assert.equal(computed.fullDealBalanceInr, 1_700_000);
-    assert.equal(computed.cappedForTestUpi, true);
+    assert.equal(computed.cappedForTestUpi, false);
 
     const rzpOrderRes = await razorpayOrderPost(
       new NextRequest("http://localhost:3000/api/razorpay/order", {
@@ -2246,17 +2248,21 @@ test("High-Value Razorpay Escrow Cap, Multi-Party Email Receipt Routing, HTML Es
     assert.equal(rzpOrderRes.status, 200);
     const rzpOrderData = await rzpOrderRes.json();
     assert.equal(rzpOrderData.ok, true);
-    assert.equal(rzpOrderData.amountPaise, 5_000_000);
-    assert.equal(rzpOrderData.gatewayAmountInr, 50_000);
+    assert.equal(rzpOrderData.amountPaise, 170_000_000);
+    assert.equal(rzpOrderData.amount, 170_000_000);
+    assert.equal(rzpOrderData.gatewayAmountInr, 1_700_000);
+    assert.equal(rzpOrderData.displayAmountInr, 1_700_000);
     assert.equal(rzpOrderData.fullDealBalanceInr, 1_700_000);
-    assert.equal(rzpOrderData.cappedForTestUpi, true);
+    assert.equal(rzpOrderData.cappedForTestUpi, false);
 
-    // Razorpay error parser surfaces exact error.description cleanly
+    // Razorpay error parser & max-amount detector surface exact error.description cleanly
     const parsedErr = extractRazorpayErrorDescription(
       { error: { description: "Amount exceeds maximum amount allowed." } },
       400
     );
     assert.match(parsedErr, /Amount exceeds maximum amount allowed/);
+    assert.equal(isRazorpayMaxAmountError(parsedErr), true);
+    assert.equal(isRazorpayMaxAmountError("Invalid API key"), false);
 
     // 2. Strict multi-party email recipient routing across all 3 payment flows
     const emails = {
@@ -2516,5 +2522,247 @@ test("Form 35 NOC, Insurance & PUC Upload Sync: binary PDF uploads immediately v
     else delete process.env.USE_MOCK_SIE;
   }
 });
+
+test("Cross-Device verified_docs Hydration, Full Balance ₹15,98,500 Escrow, SOLD Permanent Lock & Receipt Sync", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevKeyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  const prevResend = process.env.RESEND_API_KEY;
+
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  delete process.env.RAZORPAY_KEY_SECRET;
+  delete process.env.RESEND_API_KEY;
+
+  try {
+    // 1. ₹15,98,500 full Balance to Pay -> 159,850,000 paise (never capped at ₹50,000)
+    const exactOrder = computeRazorpayOrderAmount(1_598_500, { mode: "escrow_hold" });
+    assert.equal(exactOrder.amountPaise, 159_850_000);
+    assert.equal(exactOrder.gatewayAmountInr, 1_598_500);
+    assert.equal(exactOrder.cappedForTestUpi, false);
+
+    // 2. Broker creates a case on Laptop
+    const createRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "MH 02 BM 9999",
+          carName: "BMW X1 sDrive18i 2022",
+          sellerName: "Karan Malhotra",
+          buyerName: "Nikhil Deshpande",
+          sellerEmail: "karan@example.in",
+          buyerEmail: "nikhil@example.in",
+          brokerEmail: "broker@example.in",
+          agreedPriceInr: 1_650_000,
+          tokenPaidInr: 50_000,
+          challanFinesInr: 1_500,
+          loanActive: true,
+          userId: "user-broker-laptop",
+        }),
+      })
+    );
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+    const shareCode: string = created.case.shareCode;
+    assert.equal(isValidShareCode(shareCode), true);
+
+    // 3. Sync verified_docs (NOC + Insurance + PUC) using shareCode (cross-device participant sync)
+    const basePreset = buildCustomCasePreset(created.case);
+    const verifiedSnapshot = buildVerifiedDocsSnapshot(
+      {
+        ...basePreset.expectedResult,
+        extracted_records: {
+          ...basePreset.expectedResult.extracted_records,
+          hypothecation: {
+            ...basePreset.expectedResult.extracted_records.hypothecation,
+            form_35_noc_verified: true,
+          },
+        },
+      },
+      [
+        {
+          id: "art-sync-noc",
+          format: "pdf_doc",
+          language: "en-IN",
+          sender: "seller",
+          label: "Form 35 Bank NOC — icici_noc.pdf",
+          rawContent:
+            "Verified — Hypothecation Terminated. Form 35 Bank NOC confirmed via ICICI Bank. Loan Closed.",
+          sieModelUsed: "lightonai/LightOnOCR-2-1B",
+        },
+        {
+          id: "art-sync-ins",
+          format: "pdf_doc",
+          language: "en-IN",
+          sender: "seller",
+          label: "Vehicle Insurance Policy — hdfc_ergo.pdf",
+          rawContent:
+            "Comprehensive Insurance Verified. Policy Active till Mar 2027.",
+          sieModelUsed: "lightonai/LightOnOCR-2-1B",
+        },
+        {
+          id: "art-sync-puc",
+          format: "pdf_doc",
+          language: "en-IN",
+          sender: "seller",
+          label: "PUC Emission Certificate — puc_2026.pdf",
+          rawContent:
+            "PUC Verified — Emission Test Passed. Valid till Oct 2026.",
+          sieModelUsed: "lightonai/LightOnOCR-2-1B",
+        },
+      ]
+    );
+
+    const syncDocsRes = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: created.case.id,
+          shareCode,
+          loanCleared: true,
+          verifiedDocs: verifiedSnapshot,
+        }),
+      })
+    );
+    assert.equal(syncDocsRes.status, 200);
+
+    // 4. Buyer / Seller joins on a separate phone via 10-char share code -> all 5 RTO checks are OK
+    const joinRes = await casesJoinGet(
+      new NextRequest(
+        `http://localhost:3000/api/cases/join?code=${encodeURIComponent(shareCode)}&role=seller`
+      )
+    );
+    assert.equal(joinRes.status, 200);
+    const joined = await joinRes.json();
+    assert.equal(joined.ok, true);
+    assert.equal(joined.role, "seller");
+    assert.equal(joined.case.verifiedDocs.nocVerified, true);
+    assert.equal(joined.case.verifiedDocs.insuranceVerified, true);
+    assert.equal(joined.case.verifiedDocs.pucVerified, true);
+
+    const hydratedPreset = buildCustomCasePreset(joined.case);
+    const fiveChecks = buildFiveMandatoryChecks(
+      hydratedPreset.expectedResult,
+      hydratedPreset.artifacts,
+      "en"
+    );
+    assert.equal(fiveChecks.length, 5);
+    for (const row of fiveChecks) {
+      assert.equal(row.state, "passed", `Expected check ${row.id} to be passed on phone`);
+      assert.equal(row.stateLabel, "OK");
+    }
+
+    // 5. Generate receipt with full breakdown & mark case as SOLD
+    const rcptRes = await receiptsSendPost(
+      new NextRequest("http://localhost:3000/api/receipts/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseId: created.case.id,
+          dealId: hydratedPreset.expectedResult.deal_id,
+          shareCode,
+          regNumber: "MH02BM9999",
+          carModel: "BMW X1 sDrive18i 2022",
+          chassisLast5: "99991",
+          flowType: "ESCROW_TO_SELLER",
+          amountInr: 1_598_500,
+          fullDealBalanceInr: 1_598_500,
+          agreedPriceInr: 1_650_000,
+          tokenPaidInr: 50_000,
+          challanFinesInr: 1_500,
+          orderId: "order_test_full_1598500",
+          transactionRef: "pay_test_full_1598500",
+          sellerName: "Karan Malhotra",
+          buyerName: "Nikhil Deshpande",
+          brokerName: "GaadiClear Broker",
+          sellerEmail: "karan@example.in",
+          buyerEmail: "nikhil@example.in",
+          brokerEmail: "broker@example.in",
+          dealSold: true,
+        }),
+      })
+    );
+    assert.equal(rcptRes.status, 200);
+    const rcptPayload = await rcptRes.json();
+    assert.equal(rcptPayload.receipt.agreedPriceInr, 1_650_000);
+    assert.equal(rcptPayload.receipt.tokenPaidInr, 50_000);
+    assert.equal(rcptPayload.receipt.challanFinesInr, 1_500);
+    assert.equal(rcptPayload.receipt.shareCode, shareCode);
+    assert.equal(rcptPayload.receipt.dealSold, true);
+
+    const soldAtIso = "2026-04-06T10:30:00.000Z";
+    const markSoldRes = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: created.case.id,
+          userId: "user-broker-laptop",
+          dealStatus: "SOLD",
+          soldAt: soldAtIso,
+          caseReceipts: [rcptPayload.receipt],
+        }),
+      })
+    );
+    assert.equal(markSoldRes.status, 200);
+    const soldCasePayload = await markSoldRes.json();
+    assert.equal(soldCasePayload.case.dealStatus, "SOLD");
+    assert.equal(soldCasePayload.case.soldAt, soldAtIso);
+    assert.equal(soldCasePayload.case.caseReceipts.length, 1);
+
+    // 6. Once SOLD, terms editing is permanently locked in both helper and API (HTTP 409)
+    assert.equal(
+      canUserEditDealTerms(soldCasePayload.case, "user-broker-laptop"),
+      false
+    );
+    const blockedEditRes = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: created.case.id,
+          userId: "user-broker-laptop",
+          agreedPriceInr: 1_900_000,
+        }),
+      })
+    );
+    assert.equal(blockedEditRes.status, 409);
+
+    // 7. Seller joining via share code sees SOLD status & synced receipt
+    const sellerAfterSoldRes = await casesJoinGet(
+      new NextRequest(
+        `http://localhost:3000/api/cases/join?code=${encodeURIComponent(shareCode)}&role=seller`
+      )
+    );
+    assert.equal(sellerAfterSoldRes.status, 200);
+    const sellerAfterSold = await sellerAfterSoldRes.json();
+    assert.equal(sellerAfterSold.case.dealStatus, "SOLD");
+    assert.equal(sellerAfterSold.case.caseReceipts.length, 1);
+    assert.equal(sellerAfterSold.case.caseReceipts[0].amountInr, 1_598_500);
+
+    await casesDelete(
+      new NextRequest(
+        `http://localhost:3000/api/cases?id=${encodeURIComponent(created.case.id)}&userId=user-broker-laptop`,
+        { method: "DELETE" }
+      )
+    );
+  } finally {
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (prevKeyId !== undefined) process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = prevKeyId;
+    else delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    if (prevKeySecret !== undefined) process.env.RAZORPAY_KEY_SECRET = prevKeySecret;
+    else delete process.env.RAZORPAY_KEY_SECRET;
+    if (prevResend !== undefined) process.env.RESEND_API_KEY = prevResend;
+    else delete process.env.RESEND_API_KEY;
+  }
+});
+
 
 
