@@ -1376,7 +1376,9 @@ test("Supabase Integration: server-only config guard, /api/cases CRUD with Case 
     assert.equal(deleteRes.status, 200);
 
     // 6. GET /api/approve returns receipts and supabaseConnected boolean cleanly
-    const receiptsRes = await approveGet();
+    const receiptsRes = await approveGet(
+      new NextRequest("http://localhost:3000/api/approve")
+    );
     assert.equal(receiptsRes.status, 200);
     const receiptsBody = await receiptsRes.json();
     assert.equal(receiptsBody.ok, true);

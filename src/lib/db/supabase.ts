@@ -1,5 +1,9 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { CustomCaseRecord, parseCustomCaseRecord } from "@/lib/cases/custom-cases";
+import {
+  CustomCaseRecord,
+  isCustomCaseId,
+  parseCustomCaseRecord,
+} from "@/lib/cases/custom-cases";
 
 export interface DealCaseDbRow {
   id: string;
@@ -136,13 +140,32 @@ export function sanitizeUserId(raw: unknown): string {
   return SAFE_USER_ID_PATTERN.test(trimmed) ? trimmed : "";
 }
 
+export interface ResolvedRequestActor {
+  userId: string;
+  userEmail: string;
+  verified: boolean;
+  rejectedUnsignedIdentity: boolean;
+}
+
+const DEMO_ACTOR_ID_PATTERN = /^demo-(?:judge|user)-[a-z0-9_-]{1,80}$/i;
+
+/**
+ * Returns true strictly for local/preview demo actor IDs (e.g. demo-judge-gaadiclear or demo-user-...).
+ */
+export function isDemoActorId(userId?: string | null): boolean {
+  if (typeof userId !== "string") return false;
+  const trimmed = userId.trim();
+  return trimmed === "demo-judge-gaadiclear" || DEMO_ACTOR_ID_PATTERN.test(trimmed);
+}
+
 /**
  * Verifies an optional `Authorization: Bearer <token>` header against Supabase Auth.
  * When present and valid, returns the verified Supabase user so spoofed client userIds cannot override it.
  */
 export async function verifySupabaseBearerUser(
-  req: Request
+  req?: Request | null
 ): Promise<{ id: string; email: string } | null> {
+  if (!req) return null;
   const authHeader = req.headers.get("authorization") || "";
   if (!authHeader.toLowerCase().startsWith("bearer ")) {
     return null;
@@ -169,6 +192,105 @@ export async function verifySupabaseBearerUser(
   } catch {
     return null;
   }
+}
+
+/**
+ * Resolves the calling actor for API routes.
+ * - When Supabase is configured: verifies Bearer token via Supabase Auth and rejects unsigned non-demo userIds
+ *   or invalid Bearer tokens with `rejectedUnsignedIdentity: true` (so routes return HTTP 401).
+ * - Demo Judge / local demo IDs remain usable for interactive demo sessions.
+ * - When Supabase is not configured (offline/test fallback): accepts sanitized fallback userId/email.
+ */
+export async function resolveRequestActor(
+  req?: Request | null,
+  fallbackUserId?: unknown,
+  fallbackEmail?: unknown
+): Promise<ResolvedRequestActor> {
+  const verifiedUser = await verifySupabaseBearerUser(req);
+  if (verifiedUser) {
+    return {
+      userId: verifiedUser.id,
+      userEmail: verifiedUser.email,
+      verified: true,
+      rejectedUnsignedIdentity: false,
+    };
+  }
+
+  const candidateId = sanitizeUserId(fallbackUserId);
+  const candidateEmail =
+    typeof fallbackEmail === "string"
+      ? fallbackEmail.trim().toLowerCase().slice(0, 160)
+      : "";
+
+  const authHeader = req?.headers.get("authorization") || "";
+  const providedBearer = authHeader.toLowerCase().startsWith("bearer ");
+
+  if (isSupabaseConfigured()) {
+    if (providedBearer || (candidateId && !isDemoActorId(candidateId))) {
+      return {
+        userId: "",
+        userEmail: "",
+        verified: false,
+        rejectedUnsignedIdentity: true,
+      };
+    }
+
+    if (candidateId && isDemoActorId(candidateId)) {
+      return {
+        userId: candidateId,
+        userEmail: candidateEmail,
+        verified: false,
+        rejectedUnsignedIdentity: false,
+      };
+    }
+
+    return {
+      userId: "",
+      userEmail: "",
+      verified: false,
+      rejectedUnsignedIdentity: false,
+    };
+  }
+
+  return {
+    userId: candidateId,
+    userEmail: candidateEmail,
+    verified: false,
+    rejectedUnsignedIdentity: false,
+  };
+}
+
+/**
+ * Looks up a canonical custom deal case by ID from Supabase public.deal_cases
+ * with clean fallback to the in-memory store when offline.
+ */
+export async function findCustomCaseById(
+  caseId: string
+): Promise<CustomCaseRecord | null> {
+  const trimmed = typeof caseId === "string" ? caseId.trim() : "";
+  if (!trimmed || !isCustomCaseId(trimmed)) {
+    return null;
+  }
+
+  const supabase = getSupabaseAdminClient();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from("deal_cases")
+        .select("*")
+        .eq("id", trimmed)
+        .maybeSingle();
+
+      if (!error && data) {
+        const mapped = mapDbRowToCustomCase(data);
+        if (mapped) return mapped;
+      }
+    } catch {
+      // Fall through to local fallback store
+    }
+  }
+
+  return getFallbackCasesStore().find((item) => item.id === trimmed) ?? null;
 }
 
 const globalForSchemaCache = globalThis as typeof globalThis & {
