@@ -485,12 +485,19 @@ export async function analyzeDealCase(
   ]);
 
   if (matchOut && extraArtifacts && extraArtifacts.length > 0) {
+    const usedPdfFailover = extraArtifacts.some(
+      (a) => a.format === "pdf_doc" && a.sieModelUsed === SIE_MODELS.PHOTO_OCR
+    );
     result.sie_trace.push({
       step: "Uploaded Document & Car Match",
-      model: `${SIE_MODELS.EMBEDDING} + ${SIE_MODELS.RERANKER}`,
+      model: usedPdfFailover
+        ? `${SIE_MODELS.PHOTO_OCR} (PDF failover) + ${SIE_MODELS.RERANKER}`
+        : `${SIE_MODELS.EMBEDDING} + ${SIE_MODELS.RERANKER}`,
       latency_ms: matchOut.latencyMs,
       status: matchOut.confidence >= 0.75 ? "ok" : "warning",
-      summary: `Processed ${extraArtifacts.length} uploaded file(s) and verified top-${matchOut.candidatesEvaluated} vehicle matches in parallel.`,
+      summary: usedPdfFailover
+        ? `Processed ${extraArtifacts.length} uploaded file(s) with GLM-OCR failover while LightOnOCR warmed, and verified top-${matchOut.candidatesEvaluated} vehicle matches.`
+        : `Processed ${extraArtifacts.length} uploaded file(s) and verified top-${matchOut.candidatesEvaluated} vehicle matches in parallel.`,
     });
   }
 

@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { toFile } from "openai";
 import {
   buildSieExtractUrl,
+  callSiePdfOcrWithFailover,
   getSieApiKey,
   getSieBaseUrl,
   getSieClient,
   isLiveSieEnabled,
+  PDF_OCR_COLD_START_RETRY_DELAY_MS,
+  PDF_OCR_FAILOVER_HEALTH_DETAIL,
   SIE_MODELS,
 } from "@/lib/sie/client";
 
@@ -191,14 +194,8 @@ async function probeSingleModel(
     }
 
     if (spec.id === "pdf-ocr") {
-      const res = await fetch(buildSieExtractUrl(spec.model, baseUrl), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: spec.model,
+      const pdfResult = await callSiePdfOcrWithFailover(
+        {
           items: [
             {
               images: [
@@ -209,19 +206,34 @@ async function probeSingleModel(
               ],
             },
           ],
-        }),
-        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      });
+        },
+        {
+          timeoutMs: PROBE_TIMEOUT_MS,
+          retryDelayMs: PDF_OCR_COLD_START_RETRY_DELAY_MS,
+          baseUrl,
+          apiKey,
+        }
+      );
       const latencyMs = Date.now() - started;
-      if (!res.ok) {
+      if (pdfResult.ok) {
         return {
           ...spec,
-          status: "ERROR",
+          status: "OK",
           latencyMs,
-          reason: await extractHttpReason(res),
+          reason: pdfResult.usedFailover
+            ? PDF_OCR_FAILOVER_HEALTH_DETAIL
+            : "Live SIE 200 OK",
         };
       }
-      return { ...spec, status: "OK", latencyMs, reason: "Live SIE 200 OK" };
+      const reason = pdfResult.errorResponse
+        ? await extractHttpReason(pdfResult.errorResponse)
+        : pdfResult.errorMessage || `HTTP ${pdfResult.status || "Error"}`;
+      return {
+        ...spec,
+        status: "ERROR",
+        latencyMs,
+        reason,
+      };
     }
 
     if (spec.id === "audio-stt") {

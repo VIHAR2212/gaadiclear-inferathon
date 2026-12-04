@@ -1,6 +1,7 @@
 import { IncomingArtifact, InputFormat } from "@/types/deal";
 import {
   callSieExtract,
+  callSiePdfOcrWithFailover,
   callSieTranscribe,
   getSieClient,
   isLiveSieEnabled,
@@ -434,7 +435,7 @@ export async function extractUploadedArtifact(params: {
   const format = detectArtifactFormat(params.mimeType, sanitizedFilename);
   const docCategory = params.docCategory ?? "auto";
   const genericLabel = getGenericArtifactLabel(format, docCategory);
-  const modelUsed = getSieModelForFormat(format);
+  let modelUsed: string = getSieModelForFormat(format);
 
   let rawContent = "";
   let liveSieUsed = false;
@@ -467,7 +468,7 @@ export async function extractUploadedArtifact(params: {
       }
     } else if (format === "pdf_doc" && params.buffer.byteLength <= MAX_OCR_BINARY_BYTES) {
       const base64 = params.buffer.toString("base64");
-      const sieRes = await callSieExtract(SIE_MODELS.PDF_OCR, {
+      const pdfResult = await callSiePdfOcrWithFailover({
         items: [
           {
             document: {
@@ -477,10 +478,13 @@ export async function extractUploadedArtifact(params: {
           },
         ],
       });
-      const pdfText = extractTextFromSieResponse(sieRes);
-      if (pdfText) {
+      const pdfText = extractTextFromSieResponse(pdfResult.data);
+      if (pdfResult.ok && pdfText) {
         rawContent = pdfText.slice(0, 1500);
         liveSieUsed = true;
+        if (pdfResult.usedFailover) {
+          modelUsed = pdfResult.modelUsed;
+        }
       }
     } else if (format === "voice_note") {
       const transcript = await callSieTranscribe(

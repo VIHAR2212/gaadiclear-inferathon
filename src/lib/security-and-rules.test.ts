@@ -29,7 +29,14 @@ import {
   sanitizeFilename,
   validateUploadedFile,
 } from "./sie/extractors";
-import { buildSieExtractUrl, SIE_MODELS, SIE_TIMEOUT_MS } from "./sie/client";
+import {
+  buildSieExtractUrl,
+  callSiePdfOcrWithFailover,
+  PDF_OCR_COLD_START_RETRY_DELAY_MS,
+  PDF_OCR_FAILOVER_HEALTH_DETAIL,
+  SIE_MODELS,
+  SIE_TIMEOUT_MS,
+} from "./sie/client";
 import { matchVehicleWithSie, getTopDeterministicCandidates } from "./sie/matcher";
 import {
   analyzeDealCase,
@@ -64,6 +71,12 @@ import {
   POST as caseLogsPost,
   PUT as caseLogsPut,
 } from "../app/api/case-logs/route";
+import { POST as authSignupPost } from "../app/api/auth/signup/route";
+import {
+  evaluatePasswordStrength,
+  formatFriendlyAuthError,
+  isValidEmailAddress,
+} from "./auth/validation";
 import {
   canUserAccessDeal,
   canUserEditDealTerms,
@@ -72,6 +85,12 @@ import {
   resolveActiveDealRole,
   resolveUserDealRole,
 } from "./cases/custom-cases";
+import {
+  filterDealCases,
+  getAutoSuggestMatches,
+  SearchableCaseEntry,
+  splitHighlightSegments,
+} from "./cases/case-search";
 import { evaluateCaseLogVerdict, formatIstTimestamp } from "./logs/case-logs";
 import {
   getSupabaseAdminClient,
@@ -593,7 +612,8 @@ test("CRITICAL-1: Vercel-safe tmpdir audit log & HMAC-SHA256 stateless dealState
   assert.equal(validCheck.valid, true);
 
   // Tampering with token payload or signature must be rejected
-  const tamperedToken = `${analyzeData.dealStateToken.slice(0, -2)}00`;
+  const tamperedSuffix = analyzeData.dealStateToken.endsWith("00") ? "ff" : "00";
+  const tamperedToken = `${analyzeData.dealStateToken.slice(0, -2)}${tamperedSuffix}`;
   const tamperedCheck = verifyDealStateToken(tamperedToken, "GC-2026-MH12-8841", "case-1");
   assert.equal(tamperedCheck.valid, false);
 
@@ -1743,6 +1763,334 @@ test("Upgrade 3 — Tamper-Proof Per-Case Logs: append-only GET/POST with auto f
   assert.equal(putRes.status, 405);
   assert.equal(patchRes.status, 405);
   assert.equal(delRes.status, 405);
+});
+
+test("Auth Sign Up & Password Strength: validates 4 strength rules, formats bounce errors, and supports server-side auto-confirmed signup fallback", async () => {
+  // 1. Email validation accepts short/generic Indian/demo emails that Supabase bounce-filters block
+  assert.equal(isValidEmailAddress("gaadi@gmail.com"), true);
+  assert.equal(isValidEmailAddress("  Demo@Gmail.COM  "), true);
+  assert.equal(isValidEmailAddress("invalid-email"), false);
+  assert.equal(isValidEmailAddress("user@nodot"), false);
+  assert.equal(isValidEmailAddress("bad email@gmail.com"), false);
+
+  // 2. Live 4-rule password strength meter levels & exact hex colors
+  const s0 = evaluatePasswordStrength("abc");
+  assert.equal(s0.passedCount, 0);
+  assert.equal(s0.label, "Weak");
+  assert.equal(s0.color, "#EF4444");
+  assert.equal(s0.isStrong, false);
+
+  const s1 = evaluatePasswordStrength("abcdefgh");
+  assert.equal(s1.passedCount, 1);
+  assert.equal(s1.label, "Weak");
+  assert.equal(s1.color, "#EF4444");
+  assert.equal(s1.isStrong, false);
+
+  const s2 = evaluatePasswordStrength("Abcdefgh");
+  assert.equal(s2.passedCount, 2);
+  assert.equal(s2.label, "Fair");
+  assert.equal(s2.color, "#F59E0B");
+  assert.equal(s2.isStrong, false);
+
+  const s3 = evaluatePasswordStrength("Abcdefg1");
+  assert.equal(s3.passedCount, 3);
+  assert.equal(s3.label, "Good");
+  assert.equal(s3.color, "#38BDF8");
+  assert.equal(s3.isStrong, false);
+
+  const s4 = evaluatePasswordStrength("Gaadi@2026");
+  assert.equal(s4.passedCount, 4);
+  assert.equal(s4.label, "Strong");
+  assert.equal(s4.color, "#10B981");
+  assert.equal(s4.isStrong, true);
+
+  // 3. Friendly auth error replaces raw Supabase bounce message
+  const friendlyBounce = formatFriendlyAuthError('Email address "gaadi@gmail.com" is invalid');
+  assert.ok(!friendlyBounce.includes('"gaadi@gmail.com" is invalid'));
+  assert.match(friendlyBounce, /valid email address/i);
+
+  const friendlyDuplicate = formatFriendlyAuthError("User already registered");
+  assert.equal(
+    friendlyDuplicate,
+    "An account with this email already exists. Please switch to Sign In."
+  );
+
+  // 4. Server-side POST /api/auth/signup validation & offline fallback
+  const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  try {
+    const badEmailRes = await authSignupPost(
+      new NextRequest("http://localhost:3000/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "not-an-email", password: "Gaadi@2026" }),
+      })
+    );
+    assert.equal(badEmailRes.status, 400);
+
+    const weakPwdRes = await authSignupPost(
+      new NextRequest("http://localhost:3000/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "gaadi@gmail.com", password: "weak" }),
+      })
+    );
+    assert.equal(weakPwdRes.status, 400);
+
+    const okRes = await authSignupPost(
+      new NextRequest("http://localhost:3000/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "  Gaadi@Gmail.com ", password: "Gaadi@2026" }),
+      })
+    );
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.equal(okBody.ok, true);
+    assert.equal(okBody.fallbackLocal, true);
+    assert.equal(okBody.user.email, "gaadi@gmail.com");
+    assert.match(okBody.user.id, /^local-\d+$/);
+    assert.equal("password" in okBody, false);
+    assert.equal("password" in okBody.user, false);
+  } finally {
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+  }
+});
+
+test("PDF OCR Cold-Start Recovery: retries LightOnOCR after 1.5s on HTTP 503/429 and seamlessly fails over to GLM-OCR", async () => {
+  assert.equal(PDF_OCR_COLD_START_RETRY_DELAY_MS, 1500);
+  assert.equal(
+    PDF_OCR_FAILOVER_HEALTH_DETAIL,
+    "Live SIE 200 OK (GLM-OCR failover active while LightOnOCR warms)"
+  );
+
+  // 1. Cold start 503 on attempt 1 -> retries LightOnOCR once -> succeeds 200 without failover
+  const callsRetryOk: string[] = [];
+  let retryAttempt = 0;
+  const retryOkResult = await callSiePdfOcrWithFailover(
+    { items: [{ document: { data: "AAAA", format: "pdf" } }] },
+    {
+      apiKey: "test-sie-key",
+      baseUrl: "https://api.superlinked.com/v1",
+      retryDelayMs: 5,
+      fetchFn: async (input) => {
+        callsRetryOk.push(String(input));
+        retryAttempt += 1;
+        if (retryAttempt === 1) {
+          return new Response(
+            JSON.stringify({
+              detail: "Capacity for model 'lightonai/LightOnOCR-2-1B' is starting",
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({ text: "Form 35 NOC Verified" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    }
+  );
+  assert.equal(retryOkResult.ok, true);
+  assert.equal(retryOkResult.retried, true);
+  assert.equal(retryOkResult.usedFailover, false);
+  assert.equal(retryOkResult.modelUsed, SIE_MODELS.PDF_OCR);
+  assert.equal(retryOkResult.data?.text, "Form 35 NOC Verified");
+  assert.deepEqual(callsRetryOk, [
+    "https://api.superlinked.com/v1/extract/lightonai/LightOnOCR-2-1B",
+    "https://api.superlinked.com/v1/extract/lightonai/LightOnOCR-2-1B",
+  ]);
+
+  // 2. Cold start 429 then 503 -> seamlessly fails over to zai-org/GLM-OCR
+  const callsFailover: string[] = [];
+  let failoverAttempt = 0;
+  const failoverResult = await callSiePdfOcrWithFailover(
+    { items: [{ document: { data: "AAAA", format: "pdf" } }] },
+    {
+      apiKey: "test-sie-key",
+      baseUrl: "https://api.superlinked.com/v1",
+      retryDelayMs: 5,
+      fetchFn: async (input) => {
+        const url = String(input);
+        callsFailover.push(url);
+        failoverAttempt += 1;
+        if (failoverAttempt === 1) {
+          return new Response("warming up", { status: 429 });
+        }
+        if (failoverAttempt === 2) {
+          return new Response(
+            JSON.stringify({
+              detail: "Capacity for model 'lightonai/LightOnOCR-2-1B' is starting",
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({ text: "Extracted via GLM-OCR failover" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    }
+  );
+  assert.equal(failoverResult.ok, true);
+  assert.equal(failoverResult.retried, true);
+  assert.equal(failoverResult.usedFailover, true);
+  assert.equal(failoverResult.modelUsed, SIE_MODELS.PHOTO_OCR);
+  assert.equal(failoverResult.data?.text, "Extracted via GLM-OCR failover");
+  assert.deepEqual(callsFailover, [
+    "https://api.superlinked.com/v1/extract/lightonai/LightOnOCR-2-1B",
+    "https://api.superlinked.com/v1/extract/lightonai/LightOnOCR-2-1B",
+    "https://api.superlinked.com/v1/extract/zai-org/GLM-OCR",
+  ]);
+
+  // 3. Non-cold-start 400 error returns immediately without waiting or failover
+  const callsBadReq: string[] = [];
+  const badReqResult = await callSiePdfOcrWithFailover(
+    { items: [] },
+    {
+      apiKey: "test-sie-key",
+      baseUrl: "https://api.superlinked.com/v1",
+      retryDelayMs: 5,
+      fetchFn: async (input) => {
+        callsBadReq.push(String(input));
+        return new Response(JSON.stringify({ error: "Malformed payload" }), { status: 400 });
+      },
+    }
+  );
+  assert.equal(badReqResult.ok, false);
+  assert.equal(badReqResult.retried, false);
+  assert.equal(badReqResult.usedFailover, false);
+  assert.equal(badReqResult.status, 400);
+  assert.equal(callsBadReq.length, 1);
+});
+
+test("Deal Case Search & Auto-Suggest: filters by title/car/seller/buyer/plate, caps suggestions at 5, and highlights matched substrings safely", () => {
+  const entries: SearchableCaseEntry<string>[] = [
+    {
+      id: "case-1",
+      caseNumberLabel: "Case 1",
+      title: "All Papers Clear",
+      vehicleNumber: "MH12AB4589",
+      formattedPlate: "MH 12 AB 4589",
+      carName: "Hyundai i20 Asta 2021",
+      sellerName: "Rohan Deshmukh",
+      buyerName: "Aditya Joshi",
+      statusLabel: "Safe",
+      payload: "case-1",
+    },
+    {
+      id: "case-2",
+      caseNumberLabel: "Case 2",
+      title: "Marathi Voice + Slip",
+      vehicleNumber: "MH14JK7721",
+      formattedPlate: "MH 14 JK 7721",
+      carName: "Honda City V MT Silver (2021)",
+      sellerName: "Santosh Shinde",
+      buyerName: "Pratik Kulkarni",
+      statusLabel: "Challan Cut",
+      payload: "case-2",
+    },
+    {
+      id: "case-3",
+      caseNumberLabel: "Case 3",
+      title: "Unknown UPI + Note",
+      vehicleNumber: "MH01DR3310",
+      formattedPlate: "MH 01 DR 3310",
+      carName: "Maruti Swift ZXI 2020",
+      sellerName: "Imran Shaikh",
+      buyerName: "Ramesh Kulkarni",
+      statusLabel: "Clarify",
+      payload: "case-3",
+    },
+    {
+      id: "case-4",
+      caseNumberLabel: "Case 4",
+      title: "Bank Loan Pending",
+      vehicleNumber: "MH02EX9012",
+      formattedPlate: "MH 02 EX 9012",
+      carName: "Tata Nexon XZ+ 2022",
+      sellerName: "Vivek Nair",
+      buyerName: "Rohit Sharma",
+      statusLabel: "Loan Locked",
+      payload: "case-4",
+    },
+    {
+      id: "case-5",
+      caseNumberLabel: "Case 5",
+      title: "Rude Message Fixed",
+      vehicleNumber: "MH02EX9012",
+      formattedPlate: "MH 02 EX 9012",
+      carName: "Tata Nexon XZ+ 2022",
+      sellerName: "Vivek Nair",
+      buyerName: "Rohit Sharma",
+      statusLabel: "Fixed",
+      payload: "case-5",
+    },
+    {
+      id: "case-6",
+      caseNumberLabel: "Case 6",
+      title: "Custom Maruti Deal",
+      vehicleNumber: "MH03B2651",
+      formattedPlate: "MH 03 B 2651",
+      carName: "Maruti Brezza ZXI 2023",
+      sellerName: "Kiran Patil",
+      buyerName: "Rohan Kale",
+      statusLabel: "Custom",
+      payload: "case-6",
+    },
+  ];
+
+  // Empty query returns all entries in original order
+  assert.equal(filterDealCases(entries, "").length, 6);
+  assert.equal(getAutoSuggestMatches(entries, "").length, 0);
+
+  // "mar" matches Marathi Voice (Case 2) + Maruti Swift (Case 3) + Maruti Brezza (Case 6)
+  const marMatches = filterDealCases(entries, "mar").map((e) => e.id);
+  assert.ok(marMatches.includes("case-2"));
+  assert.ok(marMatches.includes("case-3"));
+  assert.ok(marMatches.includes("case-6"));
+
+  // "roh" matches Rohan Deshmukh (Case 1), Rohit Sharma (Case 4 & 5), Rohan Kale (Case 6)
+  const rohMatches = filterDealCases(entries, "roh").map((e) => e.id);
+  assert.ok(rohMatches.includes("case-1"));
+  assert.ok(rohMatches.includes("case-4"));
+  assert.ok(rohMatches.includes("case-5"));
+
+  // "nex" matches Tata Nexon cases 4 & 5
+  assert.deepEqual(
+    filterDealCases(entries, "nex").map((e) => e.id),
+    ["case-4", "case-5"]
+  );
+
+  // Space-insensitive plate query "mh12" matches formatted "MH 12 AB 4589"
+  assert.deepEqual(
+    filterDealCases(entries, "mh12").map((e) => e.id),
+    ["case-1"]
+  );
+
+  // Auto-suggest caps at 5 items even when all 6 match "mh"
+  assert.equal(filterDealCases(entries, "mh").length, 6);
+  assert.equal(getAutoSuggestMatches(entries, "mh", 5).length, 5);
+
+  // No match returns empty array
+  assert.equal(filterDealCases(entries, "nonexistent-xyz").length, 0);
+
+  // Substring highlighting (direct & space-insensitive Indian plate)
+  assert.deepEqual(splitHighlightSegments("Tata Nexon XZ+ 2022", "nex"), [
+    { text: "Tata ", match: false },
+    { text: "Nex", match: true },
+    { text: "on XZ+ 2022", match: false },
+  ]);
+  assert.deepEqual(splitHighlightSegments("MH 12 AB 4589", "mh12"), [
+    { text: "MH 12", match: true },
+    { text: " AB 4589", match: false },
+  ]);
 });
 
 

@@ -2,14 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
   ArrowLeft,
   ArrowRight,
   Calculator,
   ClipboardCheck,
   FileCheck2,
   History,
-  Loader2,
   LogIn,
   LogOut,
   Moon,
@@ -50,7 +48,7 @@ import { AddCaseModal } from "@/components/AddCaseModal";
 import { AuthModal } from "@/components/AuthModal";
 import { JoinCaseModal } from "@/components/JoinCaseModal";
 import { DealAccessBar } from "@/components/DealAccessBar";
-import { SieHealthPanel } from "@/components/SieHealthPanel";
+import { FloatingSieDiagnostics } from "@/components/FloatingSieDiagnostics";
 import { CaseLogsPanel } from "@/components/CaseLogsPanel";
 import { WelcomeSplash } from "@/components/WelcomeSplash";
 import { useToast } from "@/components/ToastProvider";
@@ -133,7 +131,6 @@ export default function GaadiClearDashboard() {
   const [savingDealAccess, setSavingDealAccess] = useState<boolean>(false);
   const [sieHealth, setSieHealth] = useState<SieHealthResponse | null>(null);
   const [testingSie, setTestingSie] = useState<boolean>(false);
-  const [showSieDiagnostics, setShowSieDiagnostics] = useState<boolean>(false);
   const [uploadedArtifacts, setUploadedArtifacts] = useState<IncomingArtifact[]>([]);
   const [analysis, setAnalysis] = useState<DealAnalysisResult>(ALL_PRESETS[0].expectedResult);
   const [dealStateToken, setDealStateToken] = useState<string | null>(null);
@@ -638,7 +635,6 @@ export default function GaadiClearDashboard() {
 
   const handleTestAllSieModels = useCallback(async () => {
     setTestingSie(true);
-    setShowSieDiagnostics(true);
     try {
       const res = await fetch("/api/sie-health");
       const data = (await res.json()) as SieHealthResponse;
@@ -1300,7 +1296,7 @@ export default function GaadiClearDashboard() {
 
       {/* ZONE 1 — Unified Full-Bleed Finder Dock (Header + HSRP Plate Lookup + Preset Chips) */}
       <header className="bg-[var(--bg-dock)] border-b border-[var(--border)]">
-        <div className="max-w-[920px] mx-auto px-3.5 sm:px-6 h-[52px] flex items-center justify-between gap-2.5">
+        <div className="max-w-[1120px] mx-auto px-3.5 sm:px-6 h-[52px] flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 shrink-0">
             <a
               href="#top"
@@ -1465,7 +1461,12 @@ export default function GaadiClearDashboard() {
       </header>
 
       {/* WORKSPACE CANVAS (#EAE7DF stone light / #0E0E0D deep carbon dark) — 14px gap below Finder Dock */}
-      <div id="top" className="max-w-[760px] mx-auto px-3.5 sm:px-6 pt-3.5 pb-4 sm:py-5">
+      <div
+        id="top"
+        className={`${
+          activeTab === "deals" && !selectedPreset ? "max-w-[1120px]" : "max-w-[760px]"
+        } mx-auto px-3.5 sm:px-6 pt-4 pb-6 sm:py-6 transition-[max-width] duration-200`}
+      >
         <main className="space-y-3">
           {activeTab === "calculator" && <OwnCarCalculator language={language} />}
 
@@ -1475,87 +1476,6 @@ export default function GaadiClearDashboard() {
 
           {activeTab === "deals" && (
             <>
-              {/* Sleek SIE 8-Model Engine Status Strip & Live Diagnostics */}
-              <div
-                data-testid="sie-status-strip"
-                className="rounded-xl bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] border border-[var(--border)] px-3.5 py-2.5 space-y-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span
-                      data-testid="top-sie-mode-badge"
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap ${
-                        sieHealth?.mode === "LIVE_SIE"
-                          ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-300"
-                          : "bg-[var(--warn-bg)] border-[var(--warn-ink)]/25 text-[var(--warn-ink)]"
-                      }`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          sieHealth?.mode === "LIVE_SIE"
-                            ? "bg-emerald-500"
-                            : "bg-[var(--warn-ink)]"
-                        }`}
-                      />
-                      <span>
-                        {sieHealth?.mode === "LIVE_SIE"
-                          ? "Live SIE Connected"
-                          : "Mock Fallback"}
-                      </span>
-                    </span>
-                    <span className="text-[12px] text-[var(--ink-secondary)] whitespace-nowrap">
-                      SIE 8-Model Engine
-                    </span>
-                    {sieHealth && sieHealth.models.length > 0 && (
-                      <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
-                        {sieHealth.summary.okCount}/{sieHealth.summary.total} OK ·{" "}
-                        {sieHealth.latencyMs} ms
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {showSieDiagnostics && sieHealth && sieHealth.models.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowSieDiagnostics(false)}
-                        className="text-[11.5px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] px-2 py-1"
-                      >
-                        Hide
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={testingSie}
-                      onClick={handleTestAllSieModels}
-                      data-testid="top-test-sie-btn"
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-strong)] text-[12px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50 transition-colors whitespace-nowrap"
-                    >
-                      {testingSie ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Activity className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-                      )}
-                      <span>
-                        {testingSie ? "Testing 8 Models..." : "Test All 8 SIE Models"}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {showSieDiagnostics && sieHealth && sieHealth.models.length > 0 && (
-                  <div className="pt-2 border-t border-[var(--border)]">
-                    <SieHealthPanel
-                      health={sieHealth}
-                      testing={testingSie}
-                      onRunTest={handleTestAllSieModels}
-                      hideHeader
-                    />
-                  </div>
-                )}
-              </div>
-
               {/* Ad-Hoc Vahan Car Kundli + 2FA Results (when user searched a plate) */}
               {activeKundli && (
                 <VahanKundliResults
@@ -1942,6 +1862,13 @@ export default function GaadiClearDashboard() {
           setAuthReason(null);
         }}
         onAuthenticated={handleAuthenticated}
+      />
+
+      {/* Floating Bottom-Right Circular SIE 8-Model Diagnostics Icon & Popover */}
+      <FloatingSieDiagnostics
+        health={sieHealth}
+        testing={testingSie}
+        onRunTest={handleTestAllSieModels}
       />
     </div>
   );
