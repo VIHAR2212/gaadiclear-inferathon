@@ -36,6 +36,10 @@ export interface SieHealthResponse {
 }
 
 const PROBE_TIMEOUT_MS = 8_000;
+const LIVE_PROBE_CACHE_TTL_MS = 15_000;
+
+let cachedLiveProbe: { baseUrl: string; expiresAt: number; payload: SieHealthResponse } | null =
+  null;
 
 // Tiny valid 1x1 white PNG (68 bytes) for lightweight OCR probe
 const TINY_PNG_BASE64 =
@@ -443,6 +447,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(payload);
   }
 
+  if (
+    cachedLiveProbe &&
+    cachedLiveProbe.baseUrl === baseUrl &&
+    Date.now() < cachedLiveProbe.expiresAt
+  ) {
+    return NextResponse.json(cachedLiveProbe.payload);
+  }
+
   const models = await Promise.all(
     EIGHT_SIE_MODELS.map((spec) => probeSingleModel(spec, apiKey, baseUrl))
   );
@@ -456,6 +468,12 @@ export async function GET(req: NextRequest) {
     latencyMs: Date.now() - startedAll,
     summary: { okCount, total: models.length },
     models,
+  };
+
+  cachedLiveProbe = {
+    baseUrl,
+    expiresAt: Date.now() + LIVE_PROBE_CACHE_TTL_MS,
+    payload,
   };
 
   return NextResponse.json(payload);

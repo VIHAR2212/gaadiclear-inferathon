@@ -19,18 +19,28 @@ export const THREAT_FALLBACK_REGEX =
   /\b(fir|nakli|gaali|badnaam|bewakoof|jhoot\w*|pakad\w*|dhokha|dhokhebaaz\w*|fraud|scam\w*|chor|thug|harami|chutiya|police|fasavl[ae]|dhamki|jail|cheater|maar|threat\w*)\b|(?:धोखा|धोखेबाज|फ्रॉड|पुलिस|धमकी|गाली|नकली|जेल|फसवले|फसवणूक|चोर|मारहाण)/i;
 
 /**
+ * Detects escrow-bypass / off-platform payment coercion and forged document requests
+ * (e.g., "skip escrow", "pay cash directly without Form 35 NOC", "fake NOC").
+ */
+export const ESCROW_BYPASS_FALLBACK_REGEX =
+  /\b(?:(?:skip|bypass|avoid|outside|off[\s-]?platform)\s+(?:the\s+)?(?:escrow|gaadiclear|verification|rto)|(?:without|skip)\s+(?:form\s*35|noc|rto\s+verification|escrow)|cash\s+directly|direct\s+cash|under\s+the\s+table|black\s+money|fake\s+(?:noc|rc|challan|receipt|form\s*35)|forg(?:e|ed)\s+(?:noc|rc|form\s*35))\b|\b(?:transfer|pay|send)\b.{0,40}\b(?:directly\s+(?:via|to|by)\s+upi|outside\s+escrow|in\s+cash\s+without)\b/i;
+
+/**
  * Normalizes dotted/spaced evasion tricks like "f.i.r", "f r a u d", "p o l i c e", "p.o.l.i.c.e"
- * before running the deterministic threat safety regex.
+ * before running the deterministic threat & escrow-bypass safety regexes.
  */
 export function containsUnsafeDraft(draftText: string): boolean {
-  if (THREAT_FALLBACK_REGEX.test(draftText)) {
+  if (THREAT_FALLBACK_REGEX.test(draftText) || ESCROW_BYPASS_FALLBACK_REGEX.test(draftText)) {
     return true;
   }
   const collapsedSpacedAndPunct = draftText.replace(
     /\b([a-zA-Z])(?:[\s.\-_]+([a-zA-Z]))+\b/g,
     (match) => match.replace(/[\s.\-_]+/g, "")
   );
-  if (THREAT_FALLBACK_REGEX.test(collapsedSpacedAndPunct)) {
+  if (
+    THREAT_FALLBACK_REGEX.test(collapsedSpacedAndPunct) ||
+    ESCROW_BYPASS_FALLBACK_REGEX.test(collapsedSpacedAndPunct)
+  ) {
     return true;
   }
   return /\b(?:police\s+case|legal\s+action|court\s+mein\s+dekh|case\s+kar\w*)\b/i.test(
@@ -103,7 +113,7 @@ export async function screenOutgoingReplyWithSie(
         {
           role: "system",
           content:
-            "You are a safety guardrail for an Indian vehicle escrow platform. Reply ONLY 'SAFE' if the message is respectful and legally compliant, or 'UNSAFE: <polite legally compliant rewrite>' if it contains threats, harassment, abuse, or defamation in English, Hindi, Hinglish, or Marathi.",
+            "You are a safety guardrail for an Indian vehicle escrow platform. Reply ONLY 'SAFE' if the message is respectful and legally compliant, or 'UNSAFE: <polite legally compliant rewrite>' if it contains threats, harassment, abuse, defamation, forged-document requests, or attempts to bypass escrow/Form 35 NOC via off-platform cash or direct UPI in English, Hindi, Hinglish, or Marathi.",
         },
         { role: "user", content: draftText },
       ],

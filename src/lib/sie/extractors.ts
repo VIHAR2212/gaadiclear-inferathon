@@ -93,6 +93,81 @@ export function validateUploadedFile(
   return { valid: true };
 }
 
+const DISGUISED_ACTIVE_CONTENT_PATTERN =
+  /<\s*(?:!doctype\s+html|html\b|script\b|svg\b|iframe\b|object\b|embed\b|foreignobject\b)|javascript\s*:/i;
+
+/**
+ * Verifies actual file header magic bytes match the declared file category
+ * and blocks disguised HTML/SVG/script payloads renamed with safe extensions.
+ */
+export function validateUploadedBuffer(
+  buffer: Buffer,
+  mimeType: string,
+  sanitizedFilename: string
+): { valid: boolean; error?: string } {
+  if (!buffer || buffer.byteLength === 0) {
+    return { valid: false, error: "Uploaded file is empty." };
+  }
+
+  const headSample = buffer.subarray(0, Math.min(buffer.byteLength, 2048)).toString("utf-8");
+  if (DISGUISED_ACTIVE_CONTENT_PATTERN.test(headSample)) {
+    return {
+      valid: false,
+      error: "Active HTML, SVG, or script content is blocked even when renamed to another extension.",
+    };
+  }
+
+  const format = detectArtifactFormat(mimeType, sanitizedFilename);
+  const lowerName = sanitizedFilename.toLowerCase();
+  const lowerMime = (mimeType || "").toLowerCase();
+
+  if (format === "pdf_doc") {
+    const pdfHeader = buffer.subarray(0, 5).toString("latin1");
+    if (pdfHeader !== "%PDF-") {
+      return {
+        valid: false,
+        error: "Invalid PDF file signature. Please upload a genuine PDF document.",
+      };
+    }
+    return { valid: true };
+  }
+
+  if (format === "photo_ocr" || format === "upi_screenshot") {
+    const isPng =
+      buffer.byteLength >= 4 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47;
+    const isJpeg =
+      buffer.byteLength >= 3 &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff;
+    const isGif =
+      buffer.byteLength >= 4 &&
+      buffer.subarray(0, 4).toString("latin1") === "GIF8";
+    const isWebp =
+      buffer.byteLength >= 12 &&
+      buffer.subarray(0, 4).toString("latin1") === "RIFF" &&
+      buffer.subarray(8, 12).toString("latin1") === "WEBP";
+    const isBmp =
+      buffer.byteLength >= 2 &&
+      buffer[0] === 0x42 &&
+      buffer[1] === 0x4d;
+
+    if (!isPng && !isJpeg && !isGif && !isWebp && !isBmp) {
+      return {
+        valid: false,
+        error: `Invalid image signature for ${lowerName || lowerMime}. Upload a valid PNG, JPG, WebP, GIF, or BMP photo.`,
+      };
+    }
+    return { valid: true };
+  }
+
+  return { valid: true };
+}
+
 /**
  * S-2: Assigns clean, generic, non-user-controlled labels to uploaded artifacts
  * so filenames can never leak into UI headers or LLM prompts.

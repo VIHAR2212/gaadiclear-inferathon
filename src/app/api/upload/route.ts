@@ -8,6 +8,7 @@ import {
   MAX_OCR_BINARY_BYTES,
   parseUploadDocumentCategory,
   sanitizeFilename,
+  validateUploadedBuffer,
   validateUploadedFile,
 } from "@/lib/sie/extractors";
 import { analyzeDealCase } from "@/lib/sie/pipeline";
@@ -19,9 +20,17 @@ import {
 import { getPresetOrDefault } from "@/lib/data/presets";
 import {
   buildCustomCasePreset,
+  canUserAccessDeal,
+  CustomCaseRecord,
   isCustomCaseId,
   parseCustomCaseRecord,
 } from "@/lib/cases/custom-cases";
+import {
+  findCustomCaseById,
+  isDemoActorId,
+  isSupabaseConfigured,
+  resolveRequestActor,
+} from "@/lib/db/supabase";
 import { generateVahanCarKundli } from "@/lib/rto/kundli";
 
 export const maxDuration = 60;
@@ -37,6 +46,7 @@ export async function POST(req: NextRequest) {
     const customCaseRaw = formData.get("customCase");
     const docCategoryRaw = formData.get("docCategory");
     const senderRaw = formData.get("sender");
+    const userIdRaw = formData.get("userId");
     const caseId = typeof caseIdRaw === "string" ? caseIdRaw.trim() : "";
     const demoSample = typeof demoSampleRaw === "string" ? demoSampleRaw.trim() : "";
     const docCategory = parseUploadDocumentCategory(
@@ -46,27 +56,67 @@ export async function POST(req: NextRequest) {
       senderRaw === "seller" || senderRaw === "buyer" ? senderRaw : "seller";
 
     let selected = getPresetOrDefault(caseId);
+    let canonicalCustomCase: CustomCaseRecord | null = null;
     if (isCustomCaseId(caseId)) {
-      let parsedJson: unknown = null;
-      if (typeof customCaseRaw === "string" && customCaseRaw.trim()) {
-        try {
-          parsedJson = JSON.parse(customCaseRaw);
-        } catch {
-          parsedJson = null;
-        }
-      }
-      const parsedCustom = parseCustomCaseRecord(parsedJson);
-      if (!parsedCustom || parsedCustom.id !== caseId) {
+      const actor = await resolveRequestActor(req, userIdRaw);
+      if (actor.rejectedUnsignedIdentity) {
         return NextResponse.json(
-          { ok: false, error: "Invalid custom case details." },
-          { status: 400 }
+          { ok: false, error: "Valid authentication token required to upload to this deal." },
+          { status: 401 }
         );
       }
-      selected = buildCustomCasePreset(parsedCustom);
+
+      canonicalCustomCase = await findCustomCaseById(caseId);
+      if (canonicalCustomCase) {
+        if (
+          canonicalCustomCase.userId &&
+          !canUserAccessDeal(canonicalCustomCase, actor.userId || null)
+        ) {
+          return NextResponse.json(
+            { ok: false, error: "You do not have permission to upload documents to this private deal." },
+            { status: 403 }
+          );
+        }
+        selected = buildCustomCasePreset(canonicalCustomCase);
+      } else {
+        let parsedJson: unknown = null;
+        if (typeof customCaseRaw === "string" && customCaseRaw.trim()) {
+          try {
+            parsedJson = JSON.parse(customCaseRaw);
+          } catch {
+            parsedJson = null;
+          }
+        }
+        const parsedCustom = parseCustomCaseRecord(parsedJson);
+        if (!parsedCustom || parsedCustom.id !== caseId) {
+          return NextResponse.json(
+            { ok: false, error: "Invalid custom case details." },
+            { status: 400 }
+          );
+        }
+        selected = buildCustomCasePreset(parsedCustom);
+      }
     }
 
     // HIGH-1: Verified server-side Form 35 PDF fixture for the interactive "Try Sample NOC" button
     if (demoSample === "form35_noc_pdf") {
+      // Never permit synthetic sample Form 35 NOC to unlock a live non-demo user custom deal
+      if (
+        isCustomCaseId(caseId) &&
+        isSupabaseConfigured() &&
+        canonicalCustomCase?.userId &&
+        !isDemoActorId(canonicalCustomCase.userId)
+      ) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Sample Form 35 NOC fixtures are restricted to demo cases. Upload the genuine bank-issued Form 35 NOC PDF for live deals.",
+          },
+          { status: 403 }
+        );
+      }
+
       const hyp = selected.expectedResult.extracted_records.hypothecation;
       if (!hyp.active_on_rc) {
         return NextResponse.json(
@@ -195,6 +245,14 @@ export async function POST(req: NextRequest) {
 
     const arrayBuffer = await fileEntry.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+
+    const bufferValidation = validateUploadedBuffer(buffer, mimeType, sanitizedFilename);
+    if (!bufferValidation.valid) {
+      return NextResponse.json(
+        { ok: false, error: bufferValidation.error },
+        { status: 400 }
+      );
+    }
 
     const extracted = await extractUploadedArtifact({
       buffer,

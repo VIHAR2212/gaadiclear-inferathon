@@ -43,12 +43,17 @@ interface StoredDealState {
 
 const DEAL_STATE_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 
+const MAX_RUNTIME_CUSTOM_DEALS = 300;
+const MAX_RUNTIME_REPLAY_KEYS = 1000;
+const BUILTIN_CASE_ID_SET = new Set(ALL_PRESETS.map((p) => p.id));
+
 interface GaadiClearRuntimeStore {
   ephemeralFallbackSecret: string;
   verifiedDealsByCase: Map<string, StoredDealState>;
   verifiedDealsByDealId: Map<string, StoredDealState>;
   uploadedArtifactsByCase: Map<string, IncomingArtifact[]>;
   releasedEscrowKeys: Set<string>;
+  verifiedEscrowPaymentKeys: Set<string>;
 }
 
 const globalForAudit = globalThis as typeof globalThis & {
@@ -63,13 +68,38 @@ const runtimeStore: GaadiClearRuntimeStore =
     verifiedDealsByDealId: new Map<string, StoredDealState>(),
     uploadedArtifactsByCase: new Map<string, IncomingArtifact[]>(),
     releasedEscrowKeys: new Set<string>(),
+    verifiedEscrowPaymentKeys: new Set<string>(),
   });
+
+// Ensure older hot-reloaded globals also carry verifiedEscrowPaymentKeys
+if (!runtimeStore.verifiedEscrowPaymentKeys) {
+  runtimeStore.verifiedEscrowPaymentKeys = new Set<string>();
+}
 
 // Server-side verified state store keyed by caseId and dealId (shared across Next.js route bundles)
 const verifiedDealsByCase = runtimeStore.verifiedDealsByCase;
 const verifiedDealsByDealId = runtimeStore.verifiedDealsByDealId;
 const uploadedArtifactsByCase = runtimeStore.uploadedArtifactsByCase;
 const releasedEscrowKeys = runtimeStore.releasedEscrowKeys;
+const verifiedEscrowPaymentKeys = runtimeStore.verifiedEscrowPaymentKeys;
+
+function pruneCustomEntries<T>(map: Map<string, T>, maxSize: number): void {
+  if (map.size <= maxSize) return;
+  for (const key of Array.from(map.keys())) {
+    if (map.size <= maxSize) break;
+    if (!BUILTIN_CASE_ID_SET.has(key)) {
+      map.delete(key);
+    }
+  }
+}
+
+function pruneSet(set: Set<string>, maxSize: number): void {
+  if (set.size <= maxSize) return;
+  for (const key of Array.from(set)) {
+    if (set.size <= maxSize) break;
+    set.delete(key);
+  }
+}
 
 let stateVersionCounter = 1;
 let auditRecordsCache: AuditReceipt[] | null = null;
@@ -122,6 +152,8 @@ export function saveVerifiedDealState(
   };
   verifiedDealsByCase.set(caseId, entry);
   verifiedDealsByDealId.set(enforced.deal_id, entry);
+  pruneCustomEntries(verifiedDealsByCase, MAX_RUNTIME_CUSTOM_DEALS);
+  pruneCustomEntries(verifiedDealsByDealId, MAX_RUNTIME_CUSTOM_DEALS);
   return enforced;
 }
 
@@ -136,6 +168,7 @@ export function addUploadedArtifactForCase(
   const existing = uploadedArtifactsByCase.get(caseId) || [];
   const next = [...existing.slice(-9), artifact];
   uploadedArtifactsByCase.set(caseId, next);
+  pruneCustomEntries(uploadedArtifactsByCase, MAX_RUNTIME_CUSTOM_DEALS);
   return [...next];
 }
 
@@ -331,6 +364,20 @@ export function isEscrowAlreadyReleased(dealId: string, releaseKey: number | str
 
 export function markEscrowReleased(dealId: string, releaseKey: number | string): void {
   releasedEscrowKeys.add(`${dealId}::${releaseKey}`);
+  pruneSet(releasedEscrowKeys, MAX_RUNTIME_REPLAY_KEYS);
+}
+
+/**
+ * Replay guard for Razorpay escrow funding verification so a single (orderId, paymentId)
+ * pair cannot be replayed to mint duplicate ESCROW_FUNDED audit receipts.
+ */
+export function isEscrowFundingRecorded(orderId: string, paymentId: string): boolean {
+  return verifiedEscrowPaymentKeys.has(`${orderId}::${paymentId}`);
+}
+
+export function markEscrowFundingRecorded(orderId: string, paymentId: string): void {
+  verifiedEscrowPaymentKeys.add(`${orderId}::${paymentId}`);
+  pruneSet(verifiedEscrowPaymentKeys, MAX_RUNTIME_REPLAY_KEYS);
 }
 
 export function invalidateAuditRecordsCache(): void {

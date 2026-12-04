@@ -14,9 +14,11 @@ import {
 import { getPresetOrDefault } from "@/lib/data/presets";
 import {
   buildCustomCasePreset,
+  canUserAccessDeal,
   isCustomCaseId,
   parseCustomCaseRecord,
 } from "@/lib/cases/custom-cases";
+import { findCustomCaseById, resolveRequestActor } from "@/lib/db/supabase";
 
 export const maxDuration = 60;
 
@@ -60,14 +62,36 @@ export async function POST(req: NextRequest) {
 
     let selected = getPresetOrDefault(caseId);
     if (isCustomCaseId(caseId)) {
-      const parsedCustom = parseCustomCaseRecord(body?.customCase);
-      if (!parsedCustom || parsedCustom.id !== caseId) {
+      const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
+      if (actor.rejectedUnsignedIdentity) {
         return NextResponse.json(
-          { ok: false, error: "Invalid custom case details." },
-          { status: 400 }
+          { ok: false, error: "Valid authentication token required to analyze this private deal." },
+          { status: 401 }
         );
       }
-      selected = buildCustomCasePreset(parsedCustom);
+
+      const canonicalCustom = await findCustomCaseById(caseId);
+      if (canonicalCustom) {
+        if (
+          canonicalCustom.userId &&
+          !canUserAccessDeal(canonicalCustom, actor.userId || null)
+        ) {
+          return NextResponse.json(
+            { ok: false, error: "You do not have permission to access this private deal." },
+            { status: 403 }
+          );
+        }
+        selected = buildCustomCasePreset(canonicalCustom);
+      } else {
+        const parsedCustom = parseCustomCaseRecord(body?.customCase);
+        if (!parsedCustom || parsedCustom.id !== caseId) {
+          return NextResponse.json(
+            { ok: false, error: "Invalid custom case details." },
+            { status: 400 }
+          );
+        }
+        selected = buildCustomCasePreset(parsedCustom);
+      }
     }
 
     if (!preserveUploads) {

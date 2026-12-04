@@ -88,13 +88,9 @@ export function evaluateCaseLogVerdict(input: CreateCaseLogInput): {
   verdict: CaseLogVerdict;
   verdictReason: string;
 } {
-  if (input.verdict && input.verdictReason) {
-    return { verdict: input.verdict, verdictReason: input.verdictReason };
-  }
-
   const combined = `${input.action} ${input.details}`.toLowerCase();
 
-  // 1. Red: Fraud / False Document Alert
+  // 1. Red: Fraud / False Document Alert (cannot be overridden by caller-supplied VERIFIED_MATCH)
   if (
     input.guardrailBlocked ||
     input.chassisMismatch ||
@@ -113,7 +109,7 @@ export function evaluateCaseLogVerdict(input: CreateCaseLogInput): {
     };
   }
 
-  // 2. Amber: Deal Mismatch · Review Needed
+  // 2. Amber: Deal Mismatch · Review Needed (cannot be downgraded to VERIFIED_MATCH)
   if (
     input.dealTermsChanged ||
     input.thirdPartyUpiMismatch ||
@@ -127,6 +123,14 @@ export function evaluateCaseLogVerdict(input: CreateCaseLogInput): {
         ? "Deal price, token, or fine split was modified away from original terms — all parties should review."
         : "Details require manual confirmation against the agreed deal terms.",
     };
+  }
+
+  // Allow caller to escalate severity explicitly, never to downgrade an alert
+  if (
+    (input.verdict === "FRAUD_ALERT" || input.verdict === "DEAL_MISMATCH") &&
+    input.verdictReason
+  ) {
+    return { verdict: input.verdict, verdictReason: input.verdictReason };
   }
 
   // 3. Green: Matches Deal · Verified

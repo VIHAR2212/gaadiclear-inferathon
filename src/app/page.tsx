@@ -362,8 +362,14 @@ export default function GaadiClearDashboard() {
     setCaseLogs(mergeAndSortCaseLogs(local, seeded));
 
     const controller = new AbortController();
+    const headers: HeadersInit = {};
+    if (authUser?.accessToken) {
+      headers.Authorization = `Bearer ${authUser.accessToken}`;
+    }
+    const userParam = authUser?.id ? `&userId=${encodeURIComponent(authUser.id)}` : "";
     setLoadingCaseLogs(true);
-    fetch(`/api/case-logs?caseId=${encodeURIComponent(selectedCaseId)}`, {
+    fetch(`/api/case-logs?caseId=${encodeURIComponent(selectedCaseId)}${userParam}`, {
+      headers,
       signal: controller.signal,
     })
       .then((res) => res.json())
@@ -381,7 +387,7 @@ export default function GaadiClearDashboard() {
       });
 
     return () => controller.abort();
-  }, [selectedCaseId]);
+  }, [authUser?.accessToken, authUser?.id, selectedCaseId]);
 
   const sellerReadOnly = useMemo<boolean>(() => {
     if (!activeCustomCase) return isSellerRole;
@@ -430,20 +436,25 @@ export default function GaadiClearDashboard() {
       const customRecord = options?.customCaseRecord ?? customCaseMap.get(preset.id);
 
       try {
+        const headers: HeadersInit = { "Content-Type": "application/json" };
+        if (authUser?.accessToken) {
+          headers.Authorization = `Bearer ${authUser.accessToken}`;
+        }
         const res = await fetch("/api/analyze", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({
             caseId: preset.id,
             customMessage: options?.overrideMsg,
             preserveUploads: Boolean(options?.preserveUploads),
             clarificationReply: options?.clarificationReply,
+            userId: authUser?.id,
             ...(customRecord ? { customCase: customRecord } : {}),
           }),
           signal: controller.signal,
         });
         const data = await res.json();
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) return null;
 
         if (!res.ok || !data.ok || !data.result) {
           if (!options?.silent) {
@@ -452,25 +463,28 @@ export default function GaadiClearDashboard() {
               data.error || dict.errors.analyzeFailed
             );
           }
-          return;
+          return null;
         }
-        setAnalysis(data.result);
+        const resolved = data.result as DealAnalysisResult;
+        setAnalysis(resolved);
         setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
         if (options?.clarificationReply) {
           toast.success(
             dict.toasts.clarificationSavedTitle,
             `${dict.finalPayableLabel}: ${formatInr(
-              data.result.escrow_calculation.net_payable_on_clearance_inr
+              resolved.escrow_calculation.net_payable_on_clearance_inr
             )}`
           );
         }
+        return resolved;
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
-          return;
+          return null;
         }
         if (!options?.silent) {
           toast.error(dict.toasts.dealCheckFailedTitle, dict.errors.analyzeNetwork);
         }
+        return null;
       } finally {
         if (!controller.signal.aborted && !options?.silent) {
           setLoading(false);
@@ -478,6 +492,8 @@ export default function GaadiClearDashboard() {
       }
     },
     [
+      authUser?.accessToken,
+      authUser?.id,
       customCaseMap,
       dict.errors.analyzeFailed,
       dict.errors.analyzeNetwork,
@@ -527,10 +543,17 @@ export default function GaadiClearDashboard() {
       };
 
       try {
+        const headers: HeadersInit = { "Content-Type": "application/json" };
+        if (authUser?.accessToken) {
+          headers.Authorization = `Bearer ${authUser.accessToken}`;
+        }
         const res = await fetch("/api/case-logs", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(fullInput),
+          headers,
+          body: JSON.stringify({
+            ...fullInput,
+            userId: authUser?.id,
+          }),
         });
         const data = await res.json();
         const saved: CaseAuditLogEntry =
@@ -927,27 +950,27 @@ export default function GaadiClearDashboard() {
   );
 
   const handleTestCustomMessage = useCallback(
-    (e: React.FormEvent) => {
+    async (e: React.FormEvent) => {
       e.preventDefault();
       if (!selectedPreset || !customDraft.trim()) return;
       const draftText = customDraft.trim();
-      const likelyUnsafe =
-        /\b(fraud|dhokhebaaz|police|fir|cheater|jail|dhamki|scam|idiot|stupid|threat|court|steal|fake)\b/i.test(
-          draftText
-        );
-      void appendCaseLog({
-        caseId: selectedPreset.id,
-        action: likelyUnsafe
-          ? "WhatsApp Draft Blocked & Rewritten by Qwen3Guard"
-          : "WhatsApp Message Safety Checked",
-        details: likelyUnsafe
-          ? `Draft flagged by Qwen/Qwen3Guard-Gen-4B: "${draftText.slice(0, 120)}"`
-          : `Verified safe draft: "${draftText.slice(0, 120)}"`,
-        guardrailBlocked: likelyUnsafe,
-      });
-      runPipeline(selectedPreset, {
+      const analyzed = await runPipeline(selectedPreset, {
         overrideMsg: draftText,
         preserveUploads: uploadedArtifacts.length > 0,
+      });
+      if (!analyzed) return;
+      const wasBlocked =
+        !analyzed.outgoing_message.guardrail_passed ||
+        Boolean(analyzed.outgoing_message.blocked_original_draft);
+      void appendCaseLog({
+        caseId: selectedPreset.id,
+        action: wasBlocked
+          ? "WhatsApp Draft Blocked & Rewritten by Qwen3Guard"
+          : "WhatsApp Message Safety Checked",
+        details: wasBlocked
+          ? `Draft flagged by Qwen/Qwen3Guard-Gen-4B: "${draftText.slice(0, 120)}"`
+          : `Verified safe draft: "${draftText.slice(0, 120)}"`,
+        guardrailBlocked: wasBlocked,
       });
     },
     [appendCaseLog, customDraft, runPipeline, selectedPreset, uploadedArtifacts.length]
@@ -977,8 +1000,16 @@ export default function GaadiClearDashboard() {
       setWhatsappReceipt(null);
       setPayoutReceipt(null);
       try {
+        const headers: HeadersInit = {};
+        if (authUser?.accessToken) {
+          headers.Authorization = `Bearer ${authUser.accessToken}`;
+        }
+        if (authUser?.id && !formData.has("userId")) {
+          formData.append("userId", authUser.id);
+        }
         const res = await fetch("/api/upload", {
           method: "POST",
+          headers,
           body: formData,
         });
         const data = await res.json();
@@ -1029,6 +1060,8 @@ export default function GaadiClearDashboard() {
     },
     [
       appendCaseLog,
+      authUser?.accessToken,
+      authUser?.id,
       dict.errors.uploadInvalid,
       dict.errors.uploadNetwork,
       dict.errors.uploadSuccessPrefix,
@@ -1102,13 +1135,18 @@ export default function GaadiClearDashboard() {
       }
       setSubmittingAction(action);
       try {
+        const headers: HeadersInit = { "Content-Type": "application/json" };
+        if (authUser?.accessToken) {
+          headers.Authorization = `Bearer ${authUser.accessToken}`;
+        }
         const res = await fetch("/api/approve", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({
             dealId: analysis.deal_id,
             caseId: selectedPreset.id,
             action,
+            userId: authUser?.id,
             expectedNetPayableInr: analysis.escrow_calculation.net_payable_on_clearance_inr,
             dealStateToken: dealStateToken || undefined,
           }),
@@ -1153,6 +1191,8 @@ export default function GaadiClearDashboard() {
       analysis.deal_id,
       analysis.escrow_calculation.net_payable_on_clearance_inr,
       appendCaseLog,
+      authUser?.accessToken,
+      authUser?.id,
       dealStateToken,
       dict.approvalReceipts.savedProofPrefix,
       dict.errors.approvalBlocked,
@@ -1230,6 +1270,10 @@ export default function GaadiClearDashboard() {
   const hasPendingLoanNoc =
     analysis.extracted_records.hypothecation.active_on_rc &&
     !analysis.extracted_records.hypothecation.form_35_noc_verified;
+
+  const canUseSampleNoc =
+    hasPendingLoanNoc &&
+    (!activeCustomCase || !supabaseConnected || Boolean(authUser?.isDemoJudge));
 
   const activeWorkflowOrder = isSellerRole ? SELLER_WORKFLOW_ORDER : FULL_WORKFLOW_ORDER;
 
@@ -1472,7 +1516,13 @@ export default function GaadiClearDashboard() {
 
           {activeTab === "checklist" && <RtoChecklist language={language} />}
 
-          {activeTab === "receipts" && <AuditReceiptsPanel language={language} />}
+          {activeTab === "receipts" && (
+            <AuditReceiptsPanel
+              language={language}
+              userId={authUser?.id ?? null}
+              accessToken={authUser?.accessToken ?? null}
+            />
+          )}
 
           {activeTab === "deals" && (
             <>
@@ -1645,18 +1695,20 @@ export default function GaadiClearDashboard() {
                               : "Upload Form 35 NOC to unlock payout."}
                           </span>
                           <div className="flex items-center gap-1.5">
-                            <AstryxButton
-                              variant="secondary"
-                              disabled={uploading}
-                              onClick={handleTrySampleNoc}
-                              className="min-h-[36px] px-3 py-1 text-xs"
-                            >
-                              <FileCheck2
-                                className="w-3.5 h-3.5 text-[var(--ok-ink)]"
-                                aria-hidden="true"
-                              />
-                              <span>{dict.trySampleNoc}</span>
-                            </AstryxButton>
+                            {canUseSampleNoc && (
+                              <AstryxButton
+                                variant="secondary"
+                                disabled={uploading}
+                                onClick={handleTrySampleNoc}
+                                className="min-h-[36px] px-3 py-1 text-xs"
+                              >
+                                <FileCheck2
+                                  className="w-3.5 h-3.5 text-[var(--ok-ink)]"
+                                  aria-hidden="true"
+                                />
+                                <span>{dict.trySampleNoc}</span>
+                              </AstryxButton>
+                            )}
                             <AstryxButton
                               variant="ghost"
                               onClick={() => setDealStep("papers")}
@@ -1696,7 +1748,7 @@ export default function GaadiClearDashboard() {
                       loading={loading}
                       uploading={uploading}
                       language={language}
-                      showSampleNocButton={hasPendingLoanNoc}
+                      showSampleNocButton={canUseSampleNoc}
                       showSampleInsuranceButton={!insuranceUploaded}
                       showSamplePucButton={!pucUploaded}
                       showGuardrailForm={false}

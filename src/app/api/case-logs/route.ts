@@ -8,7 +8,15 @@ import {
   getSeededCaseLogs,
   mergeAndSortCaseLogs,
 } from "@/lib/logs/case-logs";
-import { getSupabaseAdminClient } from "@/lib/db/supabase";
+import { canUserAccessDeal, isCustomCaseId } from "@/lib/cases/custom-cases";
+import {
+  findCustomCaseById,
+  getSupabaseAdminClient,
+  resolveRequestActor,
+} from "@/lib/db/supabase";
+
+const VALID_CASE_LOG_ID_PATTERN = /^(?:case-[1-5]|custom-[A-Za-z0-9_-]{1,50})$/i;
+const MAX_CASE_LOG_BUCKETS = 200;
 
 const globalForCaseLogs = globalThis as typeof globalThis & {
   __gaadiclearCaseLogsStore?: Map<string, CaseAuditLogEntry[]>;
@@ -21,9 +29,20 @@ function getMemoryCaseLogsStore(): Map<string, CaseAuditLogEntry[]> {
   return globalForCaseLogs.__gaadiclearCaseLogsStore;
 }
 
+function pruneCaseLogsStore(store: Map<string, CaseAuditLogEntry[]>): void {
+  if (store.size <= MAX_CASE_LOG_BUCKETS) return;
+  for (const key of Array.from(store.keys())) {
+    if (store.size <= MAX_CASE_LOG_BUCKETS) break;
+    if (!/^case-[1-5]$/i.test(key)) {
+      store.delete(key);
+    }
+  }
+}
+
 function sanitizeCaseId(raw: unknown): string {
   if (typeof raw !== "string") return "";
-  return raw.trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  const cleaned = raw.trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  return VALID_CASE_LOG_ID_PATTERN.test(cleaned) ? cleaned : "";
 }
 
 function sanitizeRole(raw: unknown): CaseLogRole {
@@ -72,9 +91,27 @@ export async function GET(req: NextRequest) {
   const caseId = sanitizeCaseId(req.nextUrl.searchParams.get("caseId"));
   if (!caseId) {
     return NextResponse.json(
-      { ok: false, error: "Query parameter 'caseId' is required." },
+      { ok: false, error: "A valid 'caseId' query parameter is required." },
       { status: 400 }
     );
+  }
+
+  if (isCustomCaseId(caseId)) {
+    const queryUserId = req.nextUrl.searchParams.get("userId") ?? "";
+    const actor = await resolveRequestActor(req, queryUserId);
+    if (actor.rejectedUnsignedIdentity) {
+      return NextResponse.json(
+        { ok: false, error: "Valid authentication token required to read private deal logs." },
+        { status: 401 }
+      );
+    }
+    const deal = await findCustomCaseById(caseId);
+    if (deal && deal.userId && !canUserAccessDeal(deal, actor.userId || null)) {
+      return NextResponse.json(
+        { ok: false, error: "You do not have permission to view logs for this private deal." },
+        { status: 403 }
+      );
+    }
   }
 
   const seeded = getSeededCaseLogs(caseId);
@@ -130,14 +167,38 @@ export async function POST(req: NextRequest) {
 
   if (!caseId || !action) {
     return NextResponse.json(
-      { ok: false, error: "Both 'caseId' and 'action' are required to append a case log." },
+      { ok: false, error: "Both a valid 'caseId' and 'action' are required to append a case log." },
       { status: 400 }
     );
   }
 
+  const actor = await resolveRequestActor(
+    req,
+    body.userId ?? body.user_id,
+    body.actorEmail ?? body.actor_email
+  );
+  if (actor.rejectedUnsignedIdentity) {
+    return NextResponse.json(
+      { ok: false, error: "Valid authentication token required to append private deal logs." },
+      { status: 401 }
+    );
+  }
+
+  if (isCustomCaseId(caseId)) {
+    const deal = await findCustomCaseById(caseId);
+    if (deal && deal.userId && !canUserAccessDeal(deal, actor.userId || null)) {
+      return NextResponse.json(
+        { ok: false, error: "You do not have permission to log events on this private deal." },
+        { status: 403 }
+      );
+    }
+  }
+
   const role = sanitizeRole(body.role);
   const actorEmail =
-    sanitizeText(body.actorEmail ?? body.actor_email, 160).toLowerCase() ||
+    (actor.verified && actor.userEmail
+      ? actor.userEmail.toLowerCase()
+      : sanitizeText(body.actorEmail ?? body.actor_email, 160).toLowerCase()) ||
     "judge@gaadiclear.in";
   const actorName =
     sanitizeText(body.actorName ?? body.actor_name, 100) ||
@@ -178,6 +239,7 @@ export async function POST(req: NextRequest) {
   const store = getMemoryCaseLogsStore();
   const current = store.get(caseId) ?? [];
   store.set(caseId, [entry, ...current].slice(0, 120));
+  pruneCaseLogsStore(store);
 
   let supabaseConnected = false;
   const supabase = getSupabaseAdminClient();

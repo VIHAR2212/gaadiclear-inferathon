@@ -15,31 +15,21 @@ import {
   isSupabaseConfigured,
   mapCustomCaseToDbRow,
   mapDbRowToCustomCase,
-  sanitizeUserId,
+  resolveRequestActor,
   setFallbackCasesStore,
-  verifySupabaseBearerUser,
 } from "@/lib/db/supabase";
 
 const BUILTIN_CASE_ID_PATTERN = /^case-[1-5]$/i;
 
-async function resolveActor(
-  req: NextRequest,
-  fallbackUserId?: unknown,
-  fallbackEmail?: unknown
-): Promise<{ userId: string; userEmail: string }> {
-  const verified = await verifySupabaseBearerUser(req);
-  if (verified) {
-    return { userId: verified.id, userEmail: verified.email };
-  }
-  const userId = sanitizeUserId(fallbackUserId);
-  const userEmail =
-    typeof fallbackEmail === "string" ? fallbackEmail.trim().toLowerCase().slice(0, 160) : "";
-  return { userId, userEmail };
-}
-
 export async function GET(req: NextRequest) {
   const queryUserId = req.nextUrl.searchParams.get("userId") ?? "";
-  const actor = await resolveActor(req, queryUserId);
+  const actor = await resolveRequestActor(req, queryUserId);
+  if (actor.rejectedUnsignedIdentity) {
+    return NextResponse.json(
+      { ok: false, error: "Valid authentication token required to access private deals." },
+      { status: 401 }
+    );
+  }
   const actorId = actor.userId;
 
   const supabase = getSupabaseAdminClient();
@@ -133,13 +123,25 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const actor = await resolveActor(
+  const actor = await resolveRequestActor(
     req,
     body?.userId ?? body?.user_id,
     body?.userEmail ?? body?.user_email
   );
+  if (actor.rejectedUnsignedIdentity) {
+    return NextResponse.json(
+      { ok: false, error: "Valid authentication token required to create a deal." },
+      { status: 401 }
+    );
+  }
 
   const supabase = getSupabaseAdminClient();
+  if (supabase && !actor.userId) {
+    return NextResponse.json(
+      { ok: false, error: "Please sign in before creating a private deal." },
+      { status: 401 }
+    );
+  }
   let existingCases: CustomCaseRecord[] = getFallbackCasesStore();
 
   if (supabase) {
@@ -179,8 +181,8 @@ export async function POST(req: NextRequest) {
   if (rawId) {
     candidate = parseCustomCaseRecord({
       ...body,
-      userId: actor.userId || body.userId || body.user_id || "",
-      userEmail: actor.userEmail || body.userEmail || body.user_email || "",
+      userId: actor.userId,
+      userEmail: actor.userEmail,
       creatorRole,
     });
   }
@@ -332,7 +334,13 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  const actor = await resolveActor(req, body?.userId ?? body?.user_id);
+  const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
+  if (actor.rejectedUnsignedIdentity) {
+    return NextResponse.json(
+      { ok: false, error: "Valid authentication token required to update this deal." },
+      { status: 401 }
+    );
+  }
   const supabase = getSupabaseAdminClient();
 
   let existing: CustomCaseRecord | null = null;
@@ -361,7 +369,9 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  const isCreator = !existing.userId || existing.userId === actor.userId;
+  const isCreator = existing.userId
+    ? Boolean(actor.userId) && existing.userId === actor.userId
+    : !supabase;
   const wantsPermissionToggle =
     typeof body?.buyerCanEdit === "boolean" ||
     typeof body?.sellerCanEdit === "boolean" ||
@@ -503,7 +513,13 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("id")?.trim() || "";
   const queryUserId = req.nextUrl.searchParams.get("userId") || "";
-  const actor = await resolveActor(req, queryUserId);
+  const actor = await resolveRequestActor(req, queryUserId);
+  if (actor.rejectedUnsignedIdentity) {
+    return NextResponse.json(
+      { ok: false, error: "Valid authentication token required to delete this deal." },
+      { status: 401 }
+    );
+  }
 
   if (!id) {
     return NextResponse.json(
@@ -536,7 +552,14 @@ export async function DELETE(req: NextRequest) {
         .eq("id", id)
         .maybeSingle();
 
-      if (existingRow?.user_id && existingRow.user_id !== actor.userId) {
+      if (!existingRow) {
+        return NextResponse.json(
+          { ok: false, error: "Deal case not found." },
+          { status: 404 }
+        );
+      }
+
+      if (!actor.userId || (existingRow.user_id && existingRow.user_id !== actor.userId)) {
         return NextResponse.json(
           { ok: false, error: "Only the deal creator can delete this case." },
           { status: 403 }

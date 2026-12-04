@@ -19,7 +19,15 @@ interface ServerAuditReceipt {
   snapshot_hash: string;
 }
 
-export function AuditReceiptsPanel({ language }: { language: UiLanguage }) {
+export function AuditReceiptsPanel({
+  language,
+  userId = null,
+  accessToken = null,
+}: {
+  language: UiLanguage;
+  userId?: string | null;
+  accessToken?: string | null;
+}) {
   const dict = getDictionary(language);
   const r = dict.receipts;
 
@@ -29,7 +37,12 @@ export function AuditReceiptsPanel({ language }: { language: UiLanguage }) {
   const loadReceipts = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/approve");
+      const headers: HeadersInit = {};
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+      const query = userId ? `?userId=${encodeURIComponent(userId)}` : "";
+      const res = await fetch(`/api/approve${query}`, { headers });
       const data = await res.json();
       if (data.ok && Array.isArray(data.receipts)) {
         setReceipts(data.receipts as ServerAuditReceipt[]);
@@ -39,7 +52,7 @@ export function AuditReceiptsPanel({ language }: { language: UiLanguage }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [accessToken, userId]);
 
   useEffect(() => {
     loadReceipts();

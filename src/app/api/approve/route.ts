@@ -20,12 +20,53 @@ import {
 } from "@/lib/rules/rto-engine";
 import { containsUnsafeDraft } from "@/lib/sie/pipeline";
 import { DealAnalysisResult } from "@/types/deal";
+import {
+  canUserAccessDeal,
+  isCustomCaseId,
+  resolveActiveDealRole,
+} from "@/lib/cases/custom-cases";
+import { findCustomCaseById, resolveRequestActor } from "@/lib/db/supabase";
 
 const ALLOWED_ACTIONS = new Set<ApprovalAction>(["SEND_WHATSAPP_REPLY", "RELEASE_ESCROW"]);
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const queryUserId = req?.nextUrl?.searchParams.get("userId") ?? "";
+  const actor = await resolveRequestActor(req, queryUserId);
+  if (actor.rejectedUnsignedIdentity) {
+    return NextResponse.json(
+      { ok: false, error: "Valid authentication token required to view private audit receipts." },
+      { status: 401 }
+    );
+  }
+
   const { receipts, supabaseConnected } = await fetchAuditReceiptsWithFallback(50);
-  return NextResponse.json({ ok: true, supabaseConnected, receipts });
+
+  // Filter private custom-* deal receipts so strangers cannot inspect another user's private deals
+  const visibleReceipts: AuditReceipt[] = [];
+  const accessCache = new Map<string, boolean>();
+  for (const item of receipts) {
+    if (!isCustomCaseId(item.case_id)) {
+      visibleReceipts.push(item);
+      continue;
+    }
+    let allowed = accessCache.get(item.case_id);
+    if (allowed === undefined) {
+      const deal = await findCustomCaseById(item.case_id);
+      if (!deal) {
+        allowed = false;
+      } else if (!deal.userId) {
+        allowed = !supabaseConnected;
+      } else {
+        allowed = canUserAccessDeal(deal, actor.userId || null);
+      }
+      accessCache.set(item.case_id, allowed);
+    }
+    if (allowed) {
+      visibleReceipts.push(item);
+    }
+  }
+
+  return NextResponse.json({ ok: true, supabaseConnected, receipts: visibleReceipts });
 }
 
 export async function POST(req: NextRequest) {
@@ -102,6 +143,40 @@ export async function POST(req: NextRequest) {
       resolvedCaseId = canonical.caseId;
       resolvedDeal = canonical.deal;
       releaseKey = `v${canonical.version}`;
+    }
+
+    // Server-side RBAC enforcement for custom deals (never rely on client-only Seller restriction)
+    if (isCustomCaseId(resolvedCaseId)) {
+      const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
+      if (actor.rejectedUnsignedIdentity) {
+        return NextResponse.json(
+          { ok: false, error: "Valid authentication token required to approve this private deal." },
+          { status: 401 }
+        );
+      }
+      const canonicalCustom = await findCustomCaseById(resolvedCaseId);
+      if (canonicalCustom) {
+        if (
+          canonicalCustom.userId &&
+          !canUserAccessDeal(canonicalCustom, actor.userId || null)
+        ) {
+          return NextResponse.json(
+            { ok: false, error: "You do not have permission to approve actions on this private deal." },
+            { status: 403 }
+          );
+        }
+        const actorRole = resolveActiveDealRole(canonicalCustom, actor.userId || null);
+        if (action === "RELEASE_ESCROW" && actorRole === "seller") {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                "Seller accounts cannot release escrow payout. Only the Buyer or Broker can approve payout.",
+            },
+            { status: 403 }
+          );
+        }
+      }
     }
 
     // Re-run all mandatory RTO & confidence invariants server-side

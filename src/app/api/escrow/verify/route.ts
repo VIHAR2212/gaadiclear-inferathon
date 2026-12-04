@@ -2,13 +2,16 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getRazorpayServerConfig,
+  validateEscrowAmountInr,
   verifyRazorpaySignature,
 } from "@/lib/escrow/razorpay";
 import {
   AuditReceipt,
   computeAuditHmac,
   getCanonicalDealRecord,
+  isEscrowFundingRecorded,
   loadAuditRecords,
+  markEscrowFundingRecorded,
   persistAuditReceiptToSupabase,
   saveAuditRecords,
 } from "@/lib/audit/store";
@@ -100,12 +103,30 @@ export async function POST(req: NextRequest) {
     typeof body?.razorpay_signature === "string" ? body.razorpay_signature.trim() : "";
   const requestedMockMode = body?.mockMode === true;
 
-  if (!dealId || !orderId || !paymentId) {
+  if (
+    !dealId ||
+    !orderId ||
+    !paymentId ||
+    dealId.length > 80 ||
+    orderId.length > 120 ||
+    paymentId.length > 120
+  ) {
     return NextResponse.json(
       {
         ok: false,
         verified: false,
-        error: "dealId, razorpay_order_id, and razorpay_payment_id are required.",
+        error: "Valid dealId, razorpay_order_id, and razorpay_payment_id are required.",
+      },
+      { status: 400 }
+    );
+  }
+
+  if (amountInr !== undefined && !validateEscrowAmountInr(amountInr).valid) {
+    return NextResponse.json(
+      {
+        ok: false,
+        verified: false,
+        error: "Escrow amount must be between ₹100 and ₹5,00,00,000.",
       },
       { status: 400 }
     );
@@ -123,7 +144,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (isEscrowFundingRecorded(orderId, paymentId)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          verified: false,
+          error: "This escrow payment has already been verified and recorded.",
+        },
+        { status: 409 }
+      );
+    }
+
     const verifiedAt = new Date().toISOString();
+    markEscrowFundingRecorded(orderId, paymentId);
     const { receipt, persisted } = await recordEscrowFundedReceipt({
       dealId,
       caseId,
@@ -171,7 +204,19 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (isEscrowFundingRecorded(orderId, paymentId)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        verified: false,
+        error: "This Razorpay payment has already been verified and recorded.",
+      },
+      { status: 409 }
+    );
+  }
+
   const verifiedAt = new Date().toISOString();
+  markEscrowFundingRecorded(orderId, paymentId);
   const { receipt, persisted } = await recordEscrowFundedReceipt({
     dealId,
     caseId,

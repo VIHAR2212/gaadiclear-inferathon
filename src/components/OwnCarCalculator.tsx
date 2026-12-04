@@ -51,6 +51,7 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
 
   const activeAbortRef = useRef<AbortController | null>(null);
   const lastFetchedPlateRef = useRef<string>("");
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const evaluation = useMemo(() => evaluateCustomCarDeal(form, language), [form, language]);
   const own2FA = useMemo(
@@ -137,6 +138,7 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
   useEffect(() => {
     return () => {
       activeAbortRef.current?.abort();
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
 
@@ -152,7 +154,8 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
     try {
       await navigator.clipboard.writeText(evaluation.whatsappMessage);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
     } catch {
       // Clipboard blocked in restricted sandbox; silently ignore
     }

@@ -9,9 +9,8 @@ import {
   getFallbackCasesStore,
   getSupabaseAdminClient,
   mapDbRowToCustomCase,
-  sanitizeUserId,
+  resolveRequestActor,
   setFallbackCasesStore,
-  verifySupabaseBearerUser,
 } from "@/lib/db/supabase";
 
 export async function POST(req: NextRequest) {
@@ -46,11 +45,11 @@ export async function POST(req: NextRequest) {
   }
   const role: JoinRole = roleRaw;
 
-  const verified = await verifySupabaseBearerUser(req);
-  const actorId = verified?.id || sanitizeUserId(body?.userId ?? body?.user_id);
-  if (!actorId) {
+  const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
+  const actorId = actor.userId;
+  if (!actorId || actor.rejectedUnsignedIdentity) {
     return NextResponse.json(
-      { ok: false, error: "Please sign in before joining a shared deal." },
+      { ok: false, error: "Please sign in with a valid account before joining a shared deal." },
       { status: 401 }
     );
   }
