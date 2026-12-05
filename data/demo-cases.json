@@ -151,21 +151,28 @@
           "summary": "Verified HDFC Form 35 termination and ₹0 Parivahan balance."
         },
         {
-          "step": "3. PII Redaction",
+          "step": "3. Semantic Vehicle Encoding",
+          "model": "Snowflake/snowflake-arctic-embed-l-v2.0",
+          "latency_ms": 52,
+          "status": "ok",
+          "summary": "Encoded RC & Form 35 clauses via /v1/embeddings (0.98 cosine match to MH12AB4589)."
+        },
+        {
+          "step": "4. PII Redaction",
           "model": "numind/NuNER_Zero-span",
           "latency_ms": 61,
           "status": "ok",
           "summary": "Masked owner Aadhaar, phone number, and Pune street address."
         },
         {
-          "step": "4. RTO Rule Gate",
+          "step": "5. RTO Rule Gate",
           "model": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
           "latency_ms": 14,
           "status": "ok",
           "summary": "All 3 mandatory RTO transfer rules passed."
         },
         {
-          "step": "5. Outgoing Guardrail",
+          "step": "6. Outgoing Guardrail",
           "model": "Qwen/Qwen3Guard-Gen-4B",
           "latency_ms": 48,
           "status": "ok",
@@ -327,6 +334,24 @@
         "label": "Blurry Handwritten Note Photo",
         "rawContent": "Challan [smudged: 3500 / 5500?] fifty-fifty...",
         "sieModelUsed": "zai-org/GLM-OCR"
+      },
+      {
+        "id": "c3",
+        "format": "pdf_doc",
+        "language": "en-IN",
+        "sender": "seller",
+        "label": "Vehicle Insurance Policy (PDF)",
+        "rawContent": "MOTOR INSURANCE POLICY CERTIFICATE | Policy No: POL-MH01-11042-2026 | Insurer: ICICI Lombard General Insurance | Coverage: Comprehensive | Vehicle Reg: MH01DR3310 | Chassis ending: 11042 | Valid till: 18 Nov 2027 | Status: ACTIVE & VERIFIED.",
+        "sieModelUsed": "lightonai/LightOnOCR-2-1B"
+      },
+      {
+        "id": "c4",
+        "format": "pdf_doc",
+        "language": "en-IN",
+        "sender": "seller",
+        "label": "PUC Certificate (PDF)",
+        "rawContent": "POLLUTION UNDER CONTROL (PUC) CERTIFICATE | PUC No: PUC-MH01-3310-71 | Vehicle Reg: MH01DR3310 | Emission Norm: BS-VI Petrol | CO Level: 0.03% (Pass) | Valid till: 12 Aug 2027 | Status: EMISSION CHECK CLEAR.",
+        "sieModelUsed": "lightonai/LightOnOCR-2-1B"
       }
     ],
     "expectedResult": {

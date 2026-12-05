@@ -49,7 +49,7 @@ interface ArtifactStreamProps {
 }
 
 const UPLOAD_CATEGORIES: readonly { id: UploadDocumentCategory; label: string }[] = [
-  { id: "auto", label: "RC / General" },
+  { id: "rc", label: "RC Smart Card" },
   { id: "form35_noc", label: "Form 35 NOC" },
   { id: "insurance", label: "Vehicle Insurance" },
   { id: "puc", label: "PUC Certificate" },
@@ -118,7 +118,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
   className = "",
 }: ArtifactStreamProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [docCategory, setDocCategory] = useState<UploadDocumentCategory>("auto");
+  const [docCategory, setDocCategory] = useState<UploadDocumentCategory>("rc");
   const dict = getDictionary(language);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {

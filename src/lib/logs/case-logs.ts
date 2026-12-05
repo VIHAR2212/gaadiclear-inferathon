@@ -95,17 +95,19 @@ export function evaluateCaseLogVerdict(input: CreateCaseLogInput): {
     input.guardrailBlocked ||
     input.chassisMismatch ||
     input.falseLoanClosureClaim ||
-    /\b(fraud|fake|forged|tampered|chassis\s+mismatch|blocked\s+by\s+qwen3guard|threat|abusive|loan\s+closed\s+without\s+noc|false\s+claim)\b/i.test(
+    /\b(fraud|spoofing\s+blocked|fake|forged|tampered|chassis\s+mismatch|vehicle\s+mismatch|wrong\s+document\s+type|unverified\s+vehicle|security\s+block|malicious\s+active\s+script|prompt[\s-]*injection|expired\s+document|blocked\s+by\s+qwen3guard|threat|abusive|loan\s+closed\s+without\s+noc|false\s+claim)\b/i.test(
       combined
     )
   ) {
     return {
       verdict: "FRAUD_ALERT",
-      verdictReason: input.guardrailBlocked
-        ? "Flagged by Qwen/Qwen3Guard-Gen-4B safety & anti-fraud guardrail."
-        : input.chassisMismatch
-        ? "Uploaded document chassis/registration conflicts with official Vahan Car Kundli."
-        : "Claim contradicts official Vahan RTO / Bank Hypothecation record.",
+      verdictReason:
+        input.verdictReason ||
+        (input.guardrailBlocked
+          ? "Flagged by Qwen/Qwen3Guard-Gen-4B safety & anti-fraud guardrail."
+          : input.chassisMismatch
+          ? "Uploaded document chassis/registration conflicts with official Vahan Car Kundli."
+          : "Claim or uploaded document failed GaadiClear anti-spoofing & RTO verification."),
     };
   }
 

@@ -1,11 +1,11 @@
 import { IncomingArtifact, InputFormat } from "@/types/deal";
 import {
   callSieExtract,
-  callSiePdfOcrWithFailover,
-  callSieTranscribe,
+  extractWithSieOcr,
   getSieClient,
   isLiveSieEnabled,
   SIE_MODELS,
+  transcribeWithSieStt,
 } from "./client";
 
 export const MAX_OCR_BINARY_BYTES = 4 * 1024 * 1024; // 4 MB cap for base64 OCR payloads
@@ -556,6 +556,76 @@ export interface ExtractedUploadResult {
   liveSieUsed: boolean;
 }
 
+export interface RawUploadExtraction {
+  rawText: string;
+  modelUsed: string;
+  liveSieUsed: boolean;
+}
+
+export async function extractRawTextFromUpload(params: {
+  buffer: Buffer;
+  mimeType: string;
+  sanitizedFilename: string;
+  format: InputFormat;
+  extractLocalPdfText?: (buf: Buffer) => string;
+}): Promise<RawUploadExtraction> {
+  const { buffer, mimeType, sanitizedFilename, format } = params;
+  let modelUsed: string = getSieModelForFormat(format);
+  let rawText = "";
+  let liveSieUsed = false;
+
+  if (format === "whatsapp_text") {
+    rawText = buffer.toString("utf-8").replace(/\0/g, "").trim().slice(0, 3500);
+  } else if (isLiveSieEnabled()) {
+    if (
+      (format === "photo_ocr" || format === "upi_screenshot") &&
+      buffer.byteLength <= MAX_OCR_BINARY_BYTES
+    ) {
+      const base64 = buffer.toString("base64");
+      const ocrOut = await extractWithSieOcr({
+        kind: "photo",
+        base64Data: base64,
+        format: getImageFormatTag(mimeType, sanitizedFilename),
+      });
+      if (ocrOut.text) {
+        rawText = ocrOut.text.slice(0, 3500);
+        modelUsed = ocrOut.modelUsed;
+        liveSieUsed = ocrOut.live;
+      }
+    } else if (format === "pdf_doc" && buffer.byteLength <= MAX_OCR_BINARY_BYTES) {
+      const base64 = buffer.toString("base64");
+      const ocrOut = await extractWithSieOcr({
+        kind: "pdf",
+        base64Data: base64,
+        format: "pdf",
+      });
+      if (ocrOut.text) {
+        rawText = ocrOut.text.slice(0, 3500);
+        modelUsed = ocrOut.modelUsed;
+        liveSieUsed = ocrOut.live;
+      }
+    } else if (format === "voice_note") {
+      const sttOut = await transcribeWithSieStt({
+        buffer,
+        safeFilename: sanitizedFilename,
+        mimeType,
+      });
+      if (sttOut.text) {
+        rawText = sttOut.text.slice(0, 3500);
+        modelUsed = sttOut.modelUsed;
+        liveSieUsed = sttOut.live;
+      }
+    }
+  }
+
+  // Extract readable embedded PDF text when offline or if live OCR returned empty
+  if (format === "pdf_doc" && !rawText && params.extractLocalPdfText) {
+    rawText = params.extractLocalPdfText(buffer).slice(0, 3500);
+  }
+
+  return { rawText, modelUsed, liveSieUsed };
+}
+
 export async function extractUploadedArtifact(params: {
   buffer: Buffer;
   mimeType: string;
@@ -564,73 +634,31 @@ export async function extractUploadedArtifact(params: {
   sender?: "buyer" | "seller" | "third_party";
   docCategory?: UploadDocumentCategory;
   dealContext?: UploadDealContext;
+  preExtractedText?: string;
+  preExtractedModelUsed?: string;
+  preExtractedLiveSie?: boolean;
 }): Promise<ExtractedUploadResult> {
   const start = Date.now();
   const sanitizedFilename = sanitizeFilename(params.rawFilename);
   const format = detectArtifactFormat(params.mimeType, sanitizedFilename);
   const requestedCategory = params.docCategory ?? "auto";
-  let modelUsed: string = getSieModelForFormat(format);
+  let modelUsed: string = params.preExtractedModelUsed || getSieModelForFormat(format);
 
   let rawContent = "";
-  let liveSieUsed = false;
+  let liveSieUsed = Boolean(params.preExtractedLiveSie);
 
-  if (format === "whatsapp_text") {
-    rawContent = params.buffer.toString("utf-8").replace(/\0/g, "").trim().slice(0, 1500);
-  } else if (isLiveSieEnabled()) {
-    // Route binary uploads directly to specialist SIE Serverless models (bounded to 4 MB base64 OCR cap)
-    if (
-      (format === "photo_ocr" || format === "upi_screenshot") &&
-      params.buffer.byteLength <= MAX_OCR_BINARY_BYTES
-    ) {
-      const base64 = params.buffer.toString("base64");
-      const sieRes = await callSieExtract(SIE_MODELS.PHOTO_OCR, {
-        items: [
-          {
-            images: [
-              {
-                data: base64,
-                format: getImageFormatTag(params.mimeType, sanitizedFilename),
-              },
-            ],
-          },
-        ],
-      });
-      const ocrText = extractTextFromSieResponse(sieRes);
-      if (ocrText) {
-        rawContent = ocrText.slice(0, 1500);
-        liveSieUsed = true;
-      }
-    } else if (format === "pdf_doc" && params.buffer.byteLength <= MAX_OCR_BINARY_BYTES) {
-      const base64 = params.buffer.toString("base64");
-      const pdfResult = await callSiePdfOcrWithFailover({
-        items: [
-          {
-            document: {
-              data: base64,
-              format: "pdf",
-            },
-          },
-        ],
-      });
-      const pdfText = extractTextFromSieResponse(pdfResult.data);
-      if (pdfResult.ok && pdfText) {
-        rawContent = pdfText.slice(0, 1500);
-        liveSieUsed = true;
-        if (pdfResult.usedFailover) {
-          modelUsed = pdfResult.modelUsed;
-        }
-      }
-    } else if (format === "voice_note") {
-      const transcript = await callSieTranscribe(
-        params.buffer,
-        sanitizedFilename,
-        params.mimeType
-      );
-      if (transcript) {
-        rawContent = transcript.slice(0, 1500);
-        liveSieUsed = true;
-      }
-    }
+  if (typeof params.preExtractedText === "string") {
+    rawContent = params.preExtractedText.slice(0, 1500);
+  } else {
+    const rawExtracted = await extractRawTextFromUpload({
+      buffer: params.buffer,
+      mimeType: params.mimeType,
+      sanitizedFilename,
+      format,
+    });
+    rawContent = rawExtracted.rawText.slice(0, 1500);
+    modelUsed = rawExtracted.modelUsed;
+    liveSieUsed = rawExtracted.liveSieUsed;
   }
 
   // If plain text uploaded and live SIE is enabled, normalize via Qwen/Qwen3.8-27B-FP8 (S-2 safe prompt)

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   analyzeDealCase,
+  buildAiTraceForDeal,
   ChallanSplitOption,
   ClarificationReply,
 } from "@/lib/sie/pipeline";
-import { getSieMode } from "@/lib/sie/client";
+import { getSieMode, isLiveSieEnabled } from "@/lib/sie/client";
 import {
   clearUploadedArtifactsForCase,
   getUploadedArtifactsForCase,
@@ -107,11 +108,13 @@ export async function POST(req: NextRequest) {
     );
     const verified = saveVerifiedDealState(selected.id, result);
     const dealStateToken = issueDealStateToken(selected.id, verified);
+    const ai_trace = buildAiTraceForDeal(verified, isLiveSieEnabled());
 
     return NextResponse.json({
       ok: true,
       sieMode: getSieMode(),
       result: verified,
+      ai_trace,
       dealStateToken,
     });
   } catch (error) {

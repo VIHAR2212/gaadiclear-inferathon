@@ -6,6 +6,7 @@ import {
   computeAuditHmac,
   fetchAuditReceiptsWithFallback,
   getCanonicalDealRecord,
+  getUploadedArtifactsForCase,
   isEscrowAlreadyReleased,
   loadAuditRecords,
   markEscrowReleased,
@@ -21,11 +22,20 @@ import {
 import { containsUnsafeDraft } from "@/lib/sie/pipeline";
 import { DealAnalysisResult } from "@/types/deal";
 import {
+  buildCustomCasePreset,
   canUserAccessDeal,
+  CustomCaseRecord,
   isCustomCaseId,
+  mergeArtifactsById,
   resolveActiveDealRole,
 } from "@/lib/cases/custom-cases";
 import { findCustomCaseById, resolveRequestActor } from "@/lib/db/supabase";
+import { getPresetById } from "@/lib/data/presets";
+import {
+  ESCROW_FIVE_CHECK_LOCK_ERROR,
+  evaluateDealClearance,
+  isPaymentRoleAuthorized,
+} from "@/lib/security/document-firewall";
 
 const ALLOWED_ACTIONS = new Set<ApprovalAction>(["SEND_WHATSAPP_REPLY", "RELEASE_ESCROW"]);
 
@@ -145,7 +155,25 @@ export async function POST(req: NextRequest) {
       releaseKey = `v${canonical.version}`;
     }
 
+    const rawActorRole =
+      typeof body?.actorRole === "string"
+        ? body.actorRole.trim()
+        : typeof body?.role === "string"
+        ? body.role.trim()
+        : "";
+
+    if (action === "RELEASE_ESCROW" && !isPaymentRoleAuthorized(rawActorRole)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: ESCROW_FIVE_CHECK_LOCK_ERROR,
+        },
+        { status: 403 }
+      );
+    }
+
     // Server-side RBAC enforcement for custom deals (never rely on client-only Seller restriction)
+    let canonicalCustom: CustomCaseRecord | null = null;
     if (isCustomCaseId(resolvedCaseId)) {
       const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
       if (actor.rejectedUnsignedIdentity) {
@@ -154,7 +182,7 @@ export async function POST(req: NextRequest) {
           { status: 401 }
         );
       }
-      const canonicalCustom = await findCustomCaseById(resolvedCaseId);
+      canonicalCustom = await findCustomCaseById(resolvedCaseId);
       if (canonicalCustom) {
         if (
           canonicalCustom.userId &&
@@ -219,6 +247,35 @@ export async function POST(req: NextRequest) {
             status: enforcedDeal.status,
           },
           { status: 400 }
+        );
+      }
+
+      // Zero-Trust 5-Check Clearance Gate (RC, Loan NOC, Fines & UPI, Vehicle Insurance, PUC + not SOLD)
+      const casePresetArtifacts = canonicalCustom
+        ? buildCustomCasePreset(canonicalCustom).artifacts
+        : getPresetById(resolvedCaseId)?.artifacts ?? [];
+      const mergedArtifacts = mergeArtifactsById(
+        casePresetArtifacts,
+        getUploadedArtifactsForCase(resolvedCaseId)
+      );
+      const clearance = evaluateDealClearance({
+        analysis: enforcedDeal,
+        artifacts: mergedArtifacts,
+        dealStatus: canonicalCustom?.dealStatus ?? "OPEN",
+        verifiedDocs: canonicalCustom?.verifiedDocs ?? null,
+      });
+
+      if (!clearance.isDealFullyCleared) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: ESCROW_FIVE_CHECK_LOCK_ERROR,
+            missingChecks: clearance.missingCheckNames,
+            checks: clearance.checks,
+            dealId: enforcedDeal.deal_id,
+            status: enforcedDeal.status,
+          },
+          { status: 403 }
         );
       }
 

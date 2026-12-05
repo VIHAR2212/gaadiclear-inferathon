@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { DealAnalysisResult } from "@/types/deal";
+import { DealAnalysisResult, IncomingArtifact } from "@/types/deal";
 import {
+  AlertTriangle,
   Check,
   FileText,
   Lock,
@@ -21,6 +22,8 @@ import {
   normalizeReceiptEmail,
   OfficialReceiptRecord,
 } from "@/lib/receipts/email-receipts";
+import { evaluateDealClearance } from "@/lib/security/document-firewall";
+import type { ActiveDealRole, VerifiedDocsSnapshot } from "@/lib/cases/custom-cases";
 
 export interface ClientAuditReceipt {
   receipt_id: string;
@@ -79,6 +82,12 @@ declare global {
 
 interface ApprovalGateProps {
   analysis: DealAnalysisResult;
+  artifacts?: readonly IncomingArtifact[];
+  verifiedDocs?: VerifiedDocsSnapshot | null;
+  dealStateToken?: string | null;
+  authUserId?: string | null;
+  authAccessToken?: string | null;
+  actorRole?: ActiveDealRole;
   caseId: string;
   sellerName: string;
   buyerName: string;
@@ -110,6 +119,12 @@ interface ApprovalGateProps {
 
 export const ApprovalGate = React.memo(function ApprovalGate({
   analysis,
+  artifacts = [],
+  verifiedDocs = null,
+  dealStateToken = null,
+  authUserId = null,
+  authAccessToken = null,
+  actorRole = "broker",
   caseId,
   sellerName,
   buyerName,
@@ -136,9 +151,27 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   const dict = getDictionary(language);
   const toast = useToast();
   const eligibility = React.useMemo(() => evaluateEscrowEligibility(analysis), [analysis]);
-  const canPay = analysis.escrow_calculation.payout_unlocked && eligibility.eligible;
+  const clearance = React.useMemo(
+    () =>
+      evaluateDealClearance({
+        analysis,
+        artifacts,
+        dealStatus: isSold ? "SOLD" : "OPEN",
+        verifiedDocs,
+      }),
+    [analysis, artifacts, isSold, verifiedDocs]
+  );
+  const isRoleBlocked = sellerReadOnly || actorRole === "seller";
+  const canPay =
+    !isRoleBlocked &&
+    clearance.isDealFullyCleared &&
+    analysis.escrow_calculation.payout_unlocked &&
+    eligibility.eligible;
   const formattedNet = formatInr(analysis.escrow_calculation.net_payable_on_clearance_inr);
-  const lockReason = !canPay && !isSold ? eligibility.lockReason || dict.errors.lockedFallback : null;
+  const lockReason =
+    !canPay && !isSold
+      ? clearance.lockBannerText || eligibility.lockReason || dict.errors.lockedFallback
+      : null;
 
   const [fundingLoading, setFundingLoading] = useState(false);
   const [editingEmails, setEditingEmails] = useState(false);
@@ -275,16 +308,31 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   };
 
   const handleLockEscrowFunds = async () => {
+    if (!canPay || isRoleBlocked) {
+      toast.error(
+        "Escrow & Payment Locked",
+        lockReason ||
+          "All 5 RTO & document checks must be verified green before Broker or Buyer can initiate payment."
+      );
+      return;
+    }
     setFundingLoading(true);
     try {
+      const headers: HeadersInit = { "Content-Type": "application/json" };
+      if (authAccessToken) {
+        headers.Authorization = `Bearer ${authAccessToken}`;
+      }
       const orderRes = await fetch("/api/escrow/order", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           dealId: analysis.deal_id,
           caseId,
           amountInr: escrowAmountInr,
           mode: "escrow_hold",
+          actorRole,
+          ...(authUserId ? { userId: authUserId } : {}),
+          ...(dealStateToken ? { dealStateToken } : {}),
         }),
       });
       const orderData = await orderRes.json();
@@ -583,6 +631,31 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           </div>
         ) : (
           <>
+            {/* Zero-Trust 5-Check Payment Lock Checklist Banner */}
+            {!canPay && clearance.missingCheckNames.length > 0 && (
+              <div
+                role="status"
+                data-testid="payment-locked-checklist-banner"
+                className="px-4 py-3 border-b border-amber-500/30 bg-amber-500/10 space-y-2"
+              >
+                <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-amber-800 [html[data-ax-mode='dark']_&]:text-amber-300">
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{clearance.lockBannerText}</span>
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {clearance.missingCheckNames.map((item) => (
+                    <span
+                      key={item}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-[11px] font-medium text-rose-700 [html[data-ax-mode='dark']_&]:text-rose-300"
+                    >
+                      <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                      <span>{item}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* STAGE 1 — Lock Full Deal Balance in Escrow */}
             <div className="px-4 py-3 border-b border-[var(--border)]">
               {escrowFunding ? (
@@ -631,7 +704,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                   </div>
                   <AstryxButton
                     variant="secondary"
-                    disabled={sellerReadOnly || fundingLoading || submittingAction !== null}
+                    disabled={isRoleBlocked || !canPay || fundingLoading || submittingAction !== null}
                     onClick={handleLockEscrowFunds}
                     data-testid="lock-escrow-funds-btn"
                     className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"

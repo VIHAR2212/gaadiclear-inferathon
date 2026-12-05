@@ -7,6 +7,29 @@ import {
   RAZORPAY_TEST_FALLBACK_AMOUNT_INR,
   validateEscrowAmountInr,
 } from "@/lib/escrow/razorpay";
+import {
+  ESCROW_FIVE_CHECK_LOCK_ERROR,
+  evaluateDealClearance,
+  isPaymentRoleAuthorized,
+} from "@/lib/security/document-firewall";
+import {
+  findCustomCaseById,
+  isSupabaseConfigured,
+  resolveRequestActor,
+} from "@/lib/db/supabase";
+import {
+  buildCustomCasePreset,
+  canUserAccessDeal,
+  isCustomCaseId,
+  mergeArtifactsById,
+  resolveActiveDealRole,
+} from "@/lib/cases/custom-cases";
+import {
+  getCanonicalDealRecord,
+  getUploadedArtifactsForCase,
+  verifyDealStateToken,
+} from "@/lib/audit/store";
+import { getPresetById } from "@/lib/data/presets";
 
 const RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders";
 
@@ -94,6 +117,16 @@ export async function POST(req: NextRequest) {
   const dealId = typeof body?.dealId === "string" ? body.dealId.trim() : "";
   const caseId = typeof body?.caseId === "string" ? body.caseId.trim() : undefined;
   const mode = typeof body?.mode === "string" ? body.mode.trim().toLowerCase() : "";
+  const rawActorRole =
+    typeof body?.actorRole === "string"
+      ? body.actorRole.trim()
+      : typeof body?.role === "string"
+      ? body.role.trim()
+      : "";
+  const dealStateToken =
+    typeof body?.dealStateToken === "string" && body.dealStateToken.trim().length > 0
+      ? body.dealStateToken.trim()
+      : undefined;
   const amountValidation = validateEscrowAmountInr(body?.amountInr);
 
   if (!dealId || dealId.length > 64) {
@@ -108,6 +141,125 @@ export async function POST(req: NextRequest) {
       { ok: false, error: amountValidation.error || "Invalid escrow amount." },
       { status: 400 }
     );
+  }
+
+  // Zero-Trust Role Gate: Sellers can NEVER initiate escrow or payment
+  if (!isPaymentRoleAuthorized(rawActorRole)) {
+    return NextResponse.json(
+      { ok: false, error: ESCROW_FIVE_CHECK_LOCK_ERROR },
+      { status: 403 }
+    );
+  }
+
+  // Zero-Trust 5-Check Clearance Gate anchored on authoritative server deal records
+  if (caseId && isCustomCaseId(caseId)) {
+    const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
+    if (actor.rejectedUnsignedIdentity) {
+      return NextResponse.json(
+        { ok: false, error: "Valid authentication token required to initiate escrow on this deal." },
+        { status: 401 }
+      );
+    }
+
+    const canonicalCustom = await findCustomCaseById(caseId);
+    if (canonicalCustom) {
+      if (
+        canonicalCustom.userId &&
+        !canUserAccessDeal(canonicalCustom, actor.userId || null)
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "You do not have permission to initiate escrow on this private deal." },
+          { status: 403 }
+        );
+      }
+      const resolvedRole = resolveActiveDealRole(
+        canonicalCustom,
+        actor.userId || null,
+        rawActorRole === "seller" ? "seller" : null
+      );
+      if (!isPaymentRoleAuthorized(resolvedRole)) {
+        return NextResponse.json(
+          { ok: false, error: ESCROW_FIVE_CHECK_LOCK_ERROR },
+          { status: 403 }
+        );
+      }
+
+      const preset = buildCustomCasePreset(canonicalCustom);
+      const canonicalState = getCanonicalDealRecord(dealId, caseId);
+      const tokenCheck = dealStateToken
+        ? verifyDealStateToken(dealStateToken, dealId, caseId)
+        : null;
+      const effectiveDeal =
+        tokenCheck?.valid
+          ? tokenCheck.deal
+          : canonicalState?.deal ?? canonicalCustom.analysisJson ?? preset.expectedResult;
+      const mergedArtifacts = mergeArtifactsById(
+        preset.artifacts,
+        getUploadedArtifactsForCase(caseId)
+      );
+      const clearance = evaluateDealClearance({
+        analysis: effectiveDeal,
+        artifacts: mergedArtifacts,
+        dealStatus: canonicalCustom.dealStatus,
+        verifiedDocs: canonicalCustom.verifiedDocs,
+      });
+
+      if (!clearance.isDealFullyCleared) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: ESCROW_FIVE_CHECK_LOCK_ERROR,
+            missingChecks: clearance.missingCheckNames,
+            checks: clearance.checks,
+          },
+          { status: 403 }
+        );
+      }
+    } else if (isSupabaseConfigured()) {
+      return NextResponse.json(
+        { ok: false, error: ESCROW_FIVE_CHECK_LOCK_ERROR },
+        { status: 403 }
+      );
+    }
+  } else {
+    const builtInPreset = caseId ? getPresetById(caseId) : undefined;
+    const canonical = getCanonicalDealRecord(dealId, caseId);
+    const tokenCheck = dealStateToken
+      ? verifyDealStateToken(dealStateToken, dealId, caseId)
+      : null;
+
+    const targetCaseId =
+      (tokenCheck?.valid ? tokenCheck.payload.caseId : undefined) ||
+      canonical?.caseId ||
+      builtInPreset?.id;
+    const targetPreset = targetCaseId ? getPresetById(targetCaseId) : builtInPreset;
+    const effectiveDeal =
+      (tokenCheck?.valid ? tokenCheck.deal : undefined) ||
+      canonical?.deal ||
+      targetPreset?.expectedResult;
+
+    if (effectiveDeal && targetCaseId) {
+      const mergedArtifacts = mergeArtifactsById(
+        targetPreset?.artifacts ?? [],
+        getUploadedArtifactsForCase(targetCaseId)
+      );
+      const clearance = evaluateDealClearance({
+        analysis: effectiveDeal,
+        artifacts: mergedArtifacts,
+        dealStatus: "OPEN",
+      });
+      if (!clearance.isDealFullyCleared) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: ESCROW_FIVE_CHECK_LOCK_ERROR,
+            missingChecks: clearance.missingCheckNames,
+            checks: clearance.checks,
+          },
+          { status: 403 }
+        );
+      }
+    }
   }
 
   const { keyId, keySecret, liveEnabled } = getRazorpayServerConfig();

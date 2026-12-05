@@ -4,6 +4,7 @@ import {
   createVerifiedDemoNocArtifact,
   createVerifiedDemoPucArtifact,
   detectArtifactFormat,
+  extractRawTextFromUpload,
   extractUploadedArtifact,
   MAX_OCR_BINARY_BYTES,
   parseUploadDocumentCategory,
@@ -11,7 +12,8 @@ import {
   validateUploadedBuffer,
   validateUploadedFile,
 } from "@/lib/sie/extractors";
-import { analyzeDealCase } from "@/lib/sie/pipeline";
+import { analyzeDealCase, buildAiTraceForDeal } from "@/lib/sie/pipeline";
+import { isLiveSieEnabled } from "@/lib/sie/client";
 import {
   addUploadedArtifactForCase,
   issueDealStateToken,
@@ -24,6 +26,7 @@ import {
   CustomCaseRecord,
   isCustomCaseId,
   parseCustomCaseRecord,
+  resolveActiveDealRole,
 } from "@/lib/cases/custom-cases";
 import {
   findCustomCaseById,
@@ -32,10 +35,62 @@ import {
   resolveRequestActor,
 } from "@/lib/db/supabase";
 import { generateVahanCarKundli } from "@/lib/rto/kundli";
+import {
+  extractReadablePdfText,
+  mapCategoryToExpectedDocType,
+  mapExpectedDocTypeToCategory,
+  normalizeRegNumber,
+  parseExpectedDocType,
+  scanPdfActiveContent,
+  screenDocumentWithQwenGuard,
+  validateDocumentTypeMatch,
+  validateFutureExpiryDate,
+  validateVehicleOwnershipInText,
+} from "@/lib/security/document-firewall";
+import {
+  recordCaseAuditLogServer,
+  sanitizeCaseLogRole,
+} from "@/lib/logs/server-case-logs";
+import type { CaseLogRole } from "@/lib/logs/case-logs";
 
 export const maxDuration = 60;
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB overall (audio), 4 MB for image/PDF OCR
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB overall limit
+
+async function rejectWithFraudLog(params: {
+  caseId: string;
+  role: CaseLogRole;
+  actorEmail: string;
+  actorName: string;
+  filename: string;
+  error: string;
+  status?: number;
+  guardrailBlocked?: boolean;
+  chassisMismatch?: boolean;
+}) {
+  const { entry } = await recordCaseAuditLogServer({
+    caseId: params.caseId,
+    role: params.role,
+    actorEmail: params.actorEmail,
+    actorName: params.actorName,
+    action: "FRAUD / SPOOFING BLOCKED",
+    details: `File: ${params.filename} · ${params.error}`,
+    verdict: "FRAUD_ALERT",
+    verdictReason: params.error,
+    guardrailBlocked: params.guardrailBlocked,
+    chassisMismatch: params.chassisMismatch,
+  });
+
+  return NextResponse.json(
+    {
+      ok: false,
+      error: params.error,
+      fraudBlocked: true,
+      fraudLog: entry,
+    },
+    { status: params.status ?? 422 }
+  );
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -45,20 +100,42 @@ export async function POST(req: NextRequest) {
     const demoSampleRaw = formData.get("demoSample");
     const customCaseRaw = formData.get("customCase");
     const docCategoryRaw = formData.get("docCategory");
+    const expectedDocTypeRaw = formData.get("expectedDocType");
+    const expectedRegRaw = formData.get("expectedRegNumber");
+    const expectedChassisRaw = formData.get("expectedChassisLast5");
     const senderRaw = formData.get("sender");
     const userIdRaw = formData.get("userId");
+    const actorRoleRaw = formData.get("actorRole");
+    const actorEmailRaw = formData.get("actorEmail");
+    const actorNameRaw = formData.get("actorName");
+
     const caseId = typeof caseIdRaw === "string" ? caseIdRaw.trim() : "";
     const demoSample = typeof demoSampleRaw === "string" ? demoSampleRaw.trim() : "";
-    const docCategory = parseUploadDocumentCategory(
+    const explicitExpectedDocType = parseExpectedDocType(
+      typeof expectedDocTypeRaw === "string" ? expectedDocTypeRaw : ""
+    );
+    const parsedDocCategory = parseUploadDocumentCategory(
       typeof docCategoryRaw === "string" ? docCategoryRaw : ""
     );
+    const effectiveExpectedDocType =
+      explicitExpectedDocType ?? mapCategoryToExpectedDocType(parsedDocCategory);
+    const docCategory =
+      parsedDocCategory !== "auto"
+        ? parsedDocCategory
+        : mapExpectedDocTypeToCategory(effectiveExpectedDocType);
+
     const sender =
       senderRaw === "seller" || senderRaw === "buyer" ? senderRaw : "seller";
+
+    const actor = await resolveRequestActor(
+      req,
+      userIdRaw,
+      typeof actorEmailRaw === "string" ? actorEmailRaw : undefined
+    );
 
     let selected = getPresetOrDefault(caseId);
     let canonicalCustomCase: CustomCaseRecord | null = null;
     if (isCustomCaseId(caseId)) {
-      const actor = await resolveRequestActor(req, userIdRaw);
       if (actor.rejectedUnsignedIdentity) {
         return NextResponse.json(
           { ok: false, error: "Valid authentication token required to upload to this deal." },
@@ -98,9 +175,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const logRole: CaseLogRole = canonicalCustomCase
+      ? resolveActiveDealRole(canonicalCustomCase, actor.userId || null)
+      : sanitizeCaseLogRole(actorRoleRaw || (sender === "buyer" ? "buyer" : "broker"));
+    const logEmail =
+      (actor.verified && actor.userEmail
+        ? actor.userEmail.toLowerCase()
+        : typeof actorEmailRaw === "string" && actorEmailRaw.trim()
+        ? actorEmailRaw.trim().toLowerCase()
+        : "participant@gaadiclear.in");
+    const logActorName =
+      typeof actorNameRaw === "string" && actorNameRaw.trim()
+        ? actorNameRaw.trim().slice(0, 80)
+        : logRole === "seller"
+        ? "Seller"
+        : logRole === "buyer"
+        ? "Buyer"
+        : "Broker";
+
     // HIGH-1: Verified server-side Form 35 PDF fixture for the interactive "Try Sample NOC" button
     if (demoSample === "form35_noc_pdf") {
-      // Never permit synthetic sample Form 35 NOC to unlock a live non-demo user custom deal
       if (
         isCustomCaseId(caseId) &&
         isSupabaseConfigured() &&
@@ -139,6 +233,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         sanitizedFilename: "bank_form35_noc_sample.pdf",
+        effectiveCategory: "form35_noc",
         artifact: demoArtifact,
         result: verified,
         dealStateToken,
@@ -164,6 +259,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         sanitizedFilename: "vehicle_insurance_policy_sample.pdf",
+        effectiveCategory: "insurance",
         artifact: demoArtifact,
         result: verified,
         dealStateToken,
@@ -187,6 +283,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         sanitizedFilename: "puc_certificate_sample.pdf",
+        effectiveCategory: "puc",
         artifact: demoArtifact,
         result: verified,
         dealStateToken,
@@ -196,6 +293,17 @@ export async function POST(req: NextRequest) {
     if (!(fileEntry instanceof File)) {
       return NextResponse.json(
         { ok: false, error: "Please attach a photo, PDF, or voice note file." },
+        { status: 400 }
+      );
+    }
+
+    if (!effectiveExpectedDocType) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Select a specific document type (RC, FORM_35_NOC, INSURANCE, PUC, or VOICE_NOTE) before uploading.",
+        },
         { status: 400 }
       );
     }
@@ -220,14 +328,36 @@ export async function POST(req: NextRequest) {
 
     const validation = validateUploadedFile(mimeType, sanitizedFilename);
     if (!validation.valid) {
-      return NextResponse.json(
-        { ok: false, error: validation.error },
-        { status: 400 }
-      );
+      return rejectWithFraudLog({
+        caseId: selected.id,
+        role: logRole,
+        actorEmail: logEmail,
+        actorName: logActorName,
+        filename: sanitizedFilename,
+        error: validation.error || "Unsupported file type.",
+        status: 400,
+      });
     }
 
-    // HIGH-4: Cap base64 OCR payloads (images & PDFs) at 4 MB to avoid 413 Payload Too Large
     const detectedFormat = detectArtifactFormat(mimeType, sanitizedFilename);
+
+    // Reject raw .txt files for official RTO PDF/image document slots
+    if (
+      effectiveExpectedDocType !== "VOICE_NOTE" &&
+      detectedFormat === "whatsapp_text"
+    ) {
+      return rejectWithFraudLog({
+        caseId: selected.id,
+        role: logRole,
+        actorEmail: logEmail,
+        actorName: logActorName,
+        filename: sanitizedFilename,
+        error:
+          "Invalid File Format: Plain text files cannot verify official RC, Form 35 NOC, Insurance, or PUC documents. Upload a genuine PDF or photo.",
+        status: 422,
+      });
+    }
+
     if (
       (detectedFormat === "photo_ocr" ||
         detectedFormat === "upi_screenshot" ||
@@ -246,16 +376,153 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await fileEntry.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
+    // 1. Magic-byte signature & HTML/SVG disguised active-content check
     const bufferValidation = validateUploadedBuffer(buffer, mimeType, sanitizedFilename);
     if (!bufferValidation.valid) {
-      return NextResponse.json(
-        { ok: false, error: bufferValidation.error },
-        { status: 400 }
-      );
+      return rejectWithFraudLog({
+        caseId: selected.id,
+        role: logRole,
+        actorEmail: logEmail,
+        actorName: logActorName,
+        filename: sanitizedFilename,
+        error: bufferValidation.error || "Invalid file signature.",
+        status: 422,
+        guardrailBlocked: true,
+      });
     }
 
-    const dealReg = selected.expectedResult.vehicle_match.registration_number;
-    const dealChassis5 = selected.expectedResult.vehicle_match.chassis_last_5;
+    // 2. Malicious PDF active-content byte scan BEFORE OCR
+    if (detectedFormat === "pdf_doc") {
+      const pdfScan = scanPdfActiveContent(buffer);
+      if (!pdfScan.safe) {
+        return rejectWithFraudLog({
+          caseId: selected.id,
+          role: logRole,
+          actorEmail: logEmail,
+          actorName: logActorName,
+          filename: sanitizedFilename,
+          error: pdfScan.error || "Security Block: Malicious active script detected inside PDF.",
+          status: 422,
+          guardrailBlocked: true,
+        });
+      }
+    }
+
+    // 3. Extract text via SIE OCR / STT (+ local PDF text extractor for uncompressed/offline PDFs)
+    const rawExtracted = await extractRawTextFromUpload({
+      buffer,
+      mimeType,
+      sanitizedFilename,
+      format: detectedFormat,
+      extractLocalPdfText: extractReadablePdfText,
+    });
+
+    // 4. Prompt-Injection & Adversarial Content Firewall (Qwen/Qwen3Guard-Gen-4B + deterministic patterns)
+    const textForFirewall =
+      rawExtracted.rawText ||
+      (detectedFormat === "pdf_doc" ? extractReadablePdfText(buffer) : "");
+    const guardCheck = await screenDocumentWithQwenGuard(textForFirewall);
+    if (!guardCheck.safe) {
+      return rejectWithFraudLog({
+        caseId: selected.id,
+        role: logRole,
+        actorEmail: logEmail,
+        actorName: logActorName,
+        filename: sanitizedFilename,
+        error:
+          guardCheck.error ||
+          "Security Block: Adversarial / prompt-injection content detected in document.",
+        status: 422,
+        guardrailBlocked: true,
+      });
+    }
+
+    // Canonical vehicle identity (server deal record takes precedence over caller hints to prevent spoofing)
+    const dealReg = normalizeRegNumber(selected.expectedResult.vehicle_match.registration_number);
+    const dealChassis5 = normalizeRegNumber(
+      selected.expectedResult.vehicle_match.chassis_last_5
+    ).slice(-5);
+    const expectedRegNumber =
+      dealReg ||
+      normalizeRegNumber(typeof expectedRegRaw === "string" ? expectedRegRaw : "");
+    const expectedChassisLast5 =
+      dealChassis5 ||
+      normalizeRegNumber(typeof expectedChassisRaw === "string" ? expectedChassisRaw : "").slice(
+        -5
+      );
+
+    // Preserve legacy offline minimal-PDF stub behavior ONLY when:
+    // - caller did NOT send explicit expectedDocType, AND
+    // - live SIE is disabled (USE_MOCK_SIE="true"), AND
+    // - minimal PDF stub contains zero readable text.
+    // All UI uploads send explicit expectedDocType + expectedRegNumber so users can NEVER bypass the firewall.
+    const isLegacyOfflineMinimalStub =
+      !explicitExpectedDocType &&
+      !isLiveSieEnabled() &&
+      detectedFormat === "pdf_doc" &&
+      textForFirewall.trim().length === 0;
+
+    if (effectiveExpectedDocType !== "VOICE_NOTE" && !isLegacyOfflineMinimalStub) {
+      // 5. Strict Document-Type Validation (Keyword rules + MoritzLaurer/deberta-v3-large-zeroshot-v2.0)
+      const docTypeCheck = await validateDocumentTypeMatch({
+        expectedDocType: effectiveExpectedDocType,
+        extractedText: textForFirewall,
+      });
+      if (!docTypeCheck.valid) {
+        return rejectWithFraudLog({
+          caseId: selected.id,
+          role: logRole,
+          actorEmail: logEmail,
+          actorName: logActorName,
+          filename: sanitizedFilename,
+          error:
+            docTypeCheck.error ||
+            "Wrong Document Type: Uploaded file does not match the required document slot.",
+          status: 422,
+        });
+      }
+
+      // 6. Strict Vehicle Registration & Chassis Anti-Spoofing Check
+      const vehicleCheck = validateVehicleOwnershipInText({
+        extractedText: textForFirewall,
+        expectedRegNumber,
+        expectedChassisLast5,
+      });
+      if (!vehicleCheck.valid) {
+        return rejectWithFraudLog({
+          caseId: selected.id,
+          role: logRole,
+          actorEmail: logEmail,
+          actorName: logActorName,
+          filename: sanitizedFilename,
+          error:
+            vehicleCheck.error ||
+            `Unverified Vehicle: Document does not match [${expectedRegNumber}].`,
+          status: 422,
+          chassisMismatch: true,
+        });
+      }
+
+      // 7. Future Expiry Date Check for INSURANCE and PUC
+      const expiryCheck = validateFutureExpiryDate({
+        extractedText: textForFirewall,
+        expectedDocType: effectiveExpectedDocType,
+      });
+      if (!expiryCheck.valid) {
+        return rejectWithFraudLog({
+          caseId: selected.id,
+          role: logRole,
+          actorEmail: logEmail,
+          actorName: logActorName,
+          filename: sanitizedFilename,
+          error:
+            expiryCheck.error ||
+            "Expired Document: Uploaded Insurance or PUC certificate is expired.",
+          status: 422,
+        });
+      }
+    }
+
     const dealFinancier = selected.expectedResult.extracted_records.hypothecation.financier;
     const dealOwner =
       canonicalCustomCase?.sellerName ||
@@ -274,6 +541,9 @@ export async function POST(req: NextRequest) {
         financier: dealFinancier,
         ownerName: dealOwner,
       },
+      preExtractedText: rawExtracted.rawText,
+      preExtractedModelUsed: rawExtracted.modelUsed,
+      preExtractedLiveSie: rawExtracted.liveSieUsed,
     });
 
     const allUploadedForCase = addUploadedArtifactForCase(selected.id, extracted.artifact);
@@ -289,9 +559,11 @@ export async function POST(req: NextRequest) {
       ok: true,
       sanitizedFilename: extracted.sanitizedFilename,
       effectiveCategory: extracted.effectiveCategory,
+      expectedDocType: effectiveExpectedDocType,
       loanActive,
       artifact: extracted.artifact,
       result: verified,
+      ai_trace: buildAiTraceForDeal(verified, isLiveSieEnabled()),
       dealStateToken,
     });
   } catch (error) {

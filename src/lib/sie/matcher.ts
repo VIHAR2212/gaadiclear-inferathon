@@ -1,4 +1,9 @@
-import { callSieRerank, getSieClient, isLiveSieEnabled, SIE_MODELS } from "./client";
+import {
+  computeCosineSimilarity,
+  encodeWithSieEmbeddings,
+  isLiveSieEnabled,
+  scoreWithSieRerankerAndRules,
+} from "./client";
 
 export interface VehicleCandidate {
   record_id: string;
@@ -138,26 +143,11 @@ export function getTopDeterministicCandidates(
     .slice(0, limit);
 }
 
-function cosineSimilarity(a: number[], b: number[]): number {
-  if (!a.length || a.length !== b.length) return 0;
-  let dot = 0;
-  let normA = 0;
-  let normB = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
-  }
-  const denom = Math.sqrt(normA) * Math.sqrt(normB);
-  return denom === 0 ? 0 : dot / denom;
-}
-
 async function scoreWithSnowflakeEmbedding(
   queryText: string,
   candidates: VehicleCandidate[]
 ): Promise<number[]> {
-  const client = getSieClient();
-  if (!client || !isLiveSieEnabled()) {
+  if (!isLiveSieEnabled()) {
     return candidates.map((c) => deterministicLexicalScore(queryText, c));
   }
 
@@ -165,14 +155,14 @@ async function scoreWithSnowflakeEmbedding(
     const uncachedCandidates = candidates.filter((c) => !candidateEmbeddingCache.has(c.record_id));
     const inputs = [queryText, ...uncachedCandidates.map(candidateToDocument)];
 
-    const embRes = await client.embeddings.create({
-      model: SIE_MODELS.EMBEDDING,
-      input: inputs,
-    });
+    const embRes = await encodeWithSieEmbeddings({ inputs });
+    if (!embRes.live || embRes.embeddings.length === 0) {
+      return candidates.map((c) => deterministicLexicalScore(queryText, c));
+    }
 
-    const queryVec = embRes.data[0]?.embedding || [];
+    const queryVec = embRes.embeddings[0] || [];
     for (let i = 0; i < uncachedCandidates.length; i++) {
-      const vec = embRes.data[i + 1]?.embedding;
+      const vec = embRes.embeddings[i + 1];
       if (vec && vec.length > 0) {
         candidateEmbeddingCache.set(uncachedCandidates[i].record_id, vec);
       }
@@ -183,7 +173,10 @@ async function scoreWithSnowflakeEmbedding(
       if (!candVec || !queryVec.length) {
         return deterministicLexicalScore(queryText, c);
       }
-      return Math.max(0, Math.min(1, Number(cosineSimilarity(queryVec, candVec).toFixed(2))));
+      return Math.max(
+        0,
+        Math.min(1, Number(computeCosineSimilarity(queryVec, candVec).toFixed(2)))
+      );
     });
   } catch {
     return candidates.map((c) => deterministicLexicalScore(queryText, c));
@@ -198,18 +191,17 @@ async function scoreWithQwenReranker(
     return candidates.map((c) => deterministicLexicalScore(queryText, c));
   }
 
-  const results = await callSieRerank(
-    queryText,
-    candidates.map(candidateToDocument),
-    SIE_MODELS.RERANKER
-  );
+  const scored = await scoreWithSieRerankerAndRules({
+    query: queryText,
+    candidateDocuments: candidates.map(candidateToDocument),
+  });
 
-  if (!results) {
+  if (!scored.rerankResults) {
     return candidates.map((c) => deterministicLexicalScore(queryText, c));
   }
 
   const scores = candidates.map((c) => deterministicLexicalScore(queryText, c));
-  for (const item of results) {
+  for (const item of scored.rerankResults) {
     if (typeof item.index === "number" && item.index >= 0 && item.index < scores.length) {
       scores[item.index] = Math.max(0, Math.min(1, Number(item.relevance_score.toFixed(2))));
     }

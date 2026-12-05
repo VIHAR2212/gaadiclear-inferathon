@@ -3,6 +3,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Activity, CheckCircle2, Loader2, RefreshCw, X, XCircle } from "lucide-react";
 import type { SieHealthResponse } from "@/app/api/sie-health/route";
+import type { SieOperationType } from "@/lib/sie/client";
+
+const OPERATION_PILL_DARK: Record<SieOperationType, string> = {
+  EXTRACT: "bg-sky-500/15 border-sky-500/35 text-sky-300",
+  ENCODE: "bg-purple-500/15 border-purple-500/35 text-purple-300",
+  SCORE: "bg-amber-500/15 border-amber-500/35 text-amber-300",
+  GUARD: "bg-emerald-500/15 border-emerald-500/35 text-emerald-300",
+};
 
 interface FloatingSieDiagnosticsProps {
   health: SieHealthResponse | null;
@@ -127,8 +135,12 @@ export function FloatingSieDiagnostics({
               </div>
             ) : health && health.models.length > 0 ? (
               <div className="divide-y divide-white/[0.08] rounded-xl bg-black/60 border border-white/[0.08] px-3">
-                {health.models.map((item) => {
+                {[
+                  ...health.models,
+                  ...(health.embeddingProbe ? [health.embeddingProbe] : []),
+                ].map((item) => {
                   const ok = item.status === "OK";
+                  const op: SieOperationType = item.operation ?? "EXTRACT";
                   return (
                     <div
                       key={item.id}
@@ -149,6 +161,11 @@ export function FloatingSieDiagnostics({
                           )}
                           <span className="font-semibold text-zinc-100 truncate">
                             {item.label}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-bold tracking-wide uppercase ${OPERATION_PILL_DARK[op]}`}
+                          >
+                            {op}
                           </span>
                           <span
                             className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold ${

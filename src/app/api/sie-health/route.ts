@@ -10,11 +10,13 @@ import {
   PDF_OCR_COLD_START_RETRY_DELAY_MS,
   PDF_OCR_FAILOVER_HEALTH_DETAIL,
   SIE_MODELS,
+  SieOperationType,
 } from "@/lib/sie/client";
 
 export interface SieModelHealthItem {
   id: string;
   label: string;
+  operation: SieOperationType;
   model: string;
   endpoint: string;
   status: "OK" | "ERROR";
@@ -33,6 +35,7 @@ export interface SieHealthResponse {
     total: number;
   };
   models: SieModelHealthItem[];
+  embeddingProbe?: SieModelHealthItem;
 }
 
 const PROBE_TIMEOUT_MS = 8_000;
@@ -73,52 +76,111 @@ const EIGHT_SIE_MODELS = [
   {
     id: "photo-ocr",
     label: "Photo & Receipt OCR",
+    operation: "EXTRACT" as const,
     model: SIE_MODELS.PHOTO_OCR,
     endpoint: "/v1/extract/zai-org/GLM-OCR",
   },
   {
     id: "pdf-ocr",
     label: "PDF Document OCR",
+    operation: "EXTRACT" as const,
     model: SIE_MODELS.PDF_OCR,
     endpoint: "/v1/extract/lightonai/LightOnOCR-2-1B",
   },
   {
     id: "audio-stt",
     label: "Vernacular Speech-to-Text",
+    operation: "EXTRACT" as const,
     model: SIE_MODELS.AUDIO_STT,
     endpoint: "/v1/audio/transcriptions",
   },
   {
     id: "reranker",
     label: "Fuzzy Match Reranker",
+    operation: "SCORE" as const,
     model: SIE_MODELS.RERANKER,
     endpoint: "/v1/score/Qwen/Qwen3-Reranker-4B",
   },
   {
     id: "reasoning-json",
     label: "Reasoning & JSON Engine",
+    operation: "EXTRACT" as const,
     model: SIE_MODELS.STRUCTURED_JSON,
     endpoint: "/v1/chat/completions",
   },
   {
     id: "rule-gate",
     label: "RTO Rule Zero-Shot Gate",
+    operation: "SCORE" as const,
     model: SIE_MODELS.RULE_DECIDER,
     endpoint: "/v1/extract/MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
   },
   {
     id: "pii-ner",
     label: "PII Redaction NER",
+    operation: "EXTRACT" as const,
     model: SIE_MODELS.PII_REDACT,
     endpoint: "/v1/extract/numind/NuNER_Zero-span",
   },
   {
     id: "guardrail",
     label: "Safety Guardrail",
+    operation: "GUARD" as const,
     model: SIE_MODELS.GUARDRAIL,
     endpoint: "/v1/chat/completions",
   },
 ] as const;
+
+const EMBEDDING_PROBE_SPEC = {
+  id: "semantic-embed",
+  label: "Vehicle Semantic Embeddings",
+  operation: "ENCODE" as const,
+  model: SIE_MODELS.EMBEDDING,
+  endpoint: "/v1/embeddings",
+} as const;
+
+async function probeEmbeddingModel(
+  apiKey: string,
+  baseUrl: string
+): Promise<SieModelHealthItem> {
+  const started = Date.now();
+  try {
+    const res = await fetch(`${baseUrl}/embeddings`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: EMBEDDING_PROBE_SPEC.model,
+        input: ["MH12AB4589 Hyundai i20 Asta 2021 Form 35 NOC verified"],
+      }),
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
+    const latencyMs = Date.now() - started;
+    if (!res.ok) {
+      return {
+        ...EMBEDDING_PROBE_SPEC,
+        status: "ERROR",
+        latencyMs,
+        reason: await extractHttpReason(res),
+      };
+    }
+    return {
+      ...EMBEDDING_PROBE_SPEC,
+      status: "OK",
+      latencyMs,
+      reason: "Live SIE 200 OK",
+    };
+  } catch (err) {
+    return {
+      ...EMBEDDING_PROBE_SPEC,
+      status: "ERROR",
+      latencyMs: Date.now() - started,
+      reason: shortErrorReason(err),
+    };
+  }
+}
 
 function shortErrorReason(err: unknown): string {
   if (err instanceof Error) {
@@ -435,6 +497,13 @@ export async function GET(req: NextRequest) {
       reason,
     }));
 
+    const embeddingProbe: SieModelHealthItem = {
+      ...EMBEDDING_PROBE_SPEC,
+      status: "ERROR",
+      latencyMs: 0,
+      reason,
+    };
+
     const payload: SieHealthResponse = {
       ok: true,
       mode: "FALLBACK_MOCK",
@@ -443,6 +512,7 @@ export async function GET(req: NextRequest) {
       latencyMs: Date.now() - startedAll,
       summary: { okCount: 0, total: models.length },
       models,
+      embeddingProbe,
     };
     return NextResponse.json(payload);
   }
@@ -455,9 +525,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(cachedLiveProbe.payload);
   }
 
-  const models = await Promise.all(
-    EIGHT_SIE_MODELS.map((spec) => probeSingleModel(spec, apiKey, baseUrl))
-  );
+  const [models, embeddingProbe] = await Promise.all([
+    Promise.all(EIGHT_SIE_MODELS.map((spec) => probeSingleModel(spec, apiKey, baseUrl))),
+    probeEmbeddingModel(apiKey, baseUrl),
+  ]);
   const okCount = models.filter((m) => m.status === "OK").length;
 
   const payload: SieHealthResponse = {
@@ -468,6 +539,7 @@ export async function GET(req: NextRequest) {
     latencyMs: Date.now() - startedAll,
     summary: { okCount, total: models.length },
     models,
+    embeddingProbe,
   };
 
   cachedLiveProbe = {

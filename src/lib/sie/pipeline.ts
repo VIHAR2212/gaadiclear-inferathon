@@ -1,5 +1,14 @@
 import { DealAnalysisResult, DemoCasePreset, IncomingArtifact } from "@/types/deal";
-import { callSieExtract, getSieClient, isLiveSieEnabled, SIE_MODELS } from "./client";
+import {
+  encodeWithSieEmbeddings,
+  enrichSieTraceSteps,
+  extractTypedDealAndPii,
+  guardWithSieSafety,
+  isLiveSieEnabled,
+  scoreWithSieRerankerAndRules,
+  SIE_MODELS,
+  SieAiTraceStep,
+} from "./client";
 import { enforceDealInvariants } from "@/lib/rules/rto-engine";
 import { matchVehicleWithSie } from "./matcher";
 import { parseDocumentSignals } from "./extractors";
@@ -84,63 +93,53 @@ export async function screenOutgoingReplyWithSie(
   safe: boolean;
   rewrittenText: string;
   latencyMs: number;
+  live: boolean;
 }> {
   const start = Date.now();
-  const client = getSieClient();
-
   const containsThreat = containsUnsafeDraft(draftText);
   const contextualFallbackRewrite = buildContextAwarePoliteRewrite(dealContext);
 
-  if (!client || !isLiveSieEnabled()) {
+  if (!isLiveSieEnabled()) {
     if (containsThreat) {
       return {
         safe: false,
         rewrittenText: contextualFallbackRewrite,
         latencyMs: Date.now() - start + 42,
+        live: false,
       };
     }
     return {
       safe: true,
       rewrittenText: draftText,
       latencyMs: Date.now() - start + 35,
+      live: false,
     };
   }
 
-  try {
-    const guardRes = await client.chat.completions.create({
-      model: SIE_MODELS.GUARDRAIL,
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a safety guardrail for an Indian vehicle escrow platform. Reply ONLY 'SAFE' if the message is respectful and legally compliant, or 'UNSAFE: <polite legally compliant rewrite>' if it contains threats, harassment, abuse, defamation, forged-document requests, or attempts to bypass escrow/Form 35 NOC via off-platform cash or direct UPI in English, Hindi, Hinglish, or Marathi.",
-        },
-        { role: "user", content: draftText },
-      ],
-      temperature: 0,
-    });
+  const guardRes = await guardWithSieSafety({
+    text: draftText,
+    mode: "whatsapp_message",
+  });
 
-    const verdict = guardRes.choices[0]?.message?.content?.trim() || "SAFE";
-    const latencyMs = Date.now() - start;
-
-    if (verdict.startsWith("UNSAFE") || containsThreat) {
-      const modelRewrite = verdict.replace(/^UNSAFE:\s*/i, "").trim();
-      const rewrite =
-        modelRewrite && !containsUnsafeDraft(modelRewrite)
-          ? modelRewrite
-          : contextualFallbackRewrite;
-      return { safe: false, rewrittenText: rewrite, latencyMs };
-    }
-
-    return { safe: true, rewrittenText: draftText, latencyMs };
-  } catch (err) {
-    console.warn("SIE Guardrail fallback triggered:", err instanceof Error ? err.message : err);
+  if (!guardRes.safe || containsThreat) {
+    const rewrite =
+      guardRes.rewrite && !containsUnsafeDraft(guardRes.rewrite)
+        ? guardRes.rewrite
+        : contextualFallbackRewrite;
     return {
-      safe: !containsThreat,
-      rewrittenText: containsThreat ? contextualFallbackRewrite : draftText,
-      latencyMs: Date.now() - start,
+      safe: false,
+      rewrittenText: rewrite,
+      latencyMs: guardRes.latencyMs,
+      live: guardRes.live,
     };
   }
+
+  return {
+    safe: true,
+    rewrittenText: draftText,
+    latencyMs: guardRes.latencyMs,
+    live: guardRes.live,
+  };
 }
 
 /**
@@ -429,68 +428,29 @@ export async function analyzeDealCase(
     .map((a) => `[${a.format} | ${a.language} | ${a.sender} | ${a.label}]: ${a.rawContent}`)
     .join("\n");
 
-  const client = getSieClient();
-  const liveEnabled = Boolean(client) && isLiveSieEnabled();
+  const liveEnabled = isLiveSieEnabled();
+  const canonicalVehicleAnchor = `${result.vehicle_match.registration_number} | ${result.vehicle_match.model_name} | Chassis ...${result.vehicle_match.chassis_last_5}`;
 
-  // Run independent SIE specialist model stages concurrently to minimize latency
-  const [matchOut, guardCheck, liveStructured, livePii, liveZeroShot] = await Promise.all([
+  // Run independent SIE specialist operations (EXTRACT, ENCODE, SCORE, GUARD) concurrently
+  const [matchOut, guardCheck, encodeOut, scoreOut, extractOut] = await Promise.all([
     extraArtifacts && extraArtifacts.length > 0 ? matchVehicleWithSie(combinedQuery) : null,
     messageToScreen ? screenOutgoingReplyWithSie(messageToScreen, result) : null,
-    liveEnabled && client
-      ? (async () => {
-          const t0 = Date.now();
-          try {
-            const completion = await client.chat.completions.create({
-              model: SIE_MODELS.STRUCTURED_JSON,
-              response_format: { type: "json_object" },
-              messages: [
-                {
-                  role: "system",
-                  content:
-                    "You are GaadiClear's Indian RTO reconciliation engine. Verify chassis match, challan deductions, and hypothecation NOC status. Return JSON with keys: verified_summary (string), live_confidence (number between 0 and 1).",
-                },
-                { role: "user", content: artifactSummary },
-              ],
-              temperature: 0,
-            });
-            const parsed = JSON.parse(completion.choices[0]?.message?.content || "{}") as {
-              verified_summary?: string;
-              live_confidence?: number;
-            };
-            return { parsed, latencyMs: Date.now() - t0 };
-          } catch (err) {
-            console.warn(
-              "Live SIE structured check fallback:",
-              err instanceof Error ? err.message : err
-            );
-            return null;
-          }
-        })()
+    liveEnabled
+      ? encodeWithSieEmbeddings({
+          inputs: [combinedQuery.slice(0, 1400), canonicalVehicleAnchor],
+        })
       : null,
     liveEnabled
-      ? (async () => {
-          const t0 = Date.now();
-          const res = await callSieExtract(SIE_MODELS.PII_REDACT, {
-            items: [{ text: artifactSummary.slice(0, 2000) }],
-            labels: ["aadhaar_number", "pan_number", "phone_number", "street_address"],
-            adapterOptions: { threshold: 0.5 },
-          });
-          return res ? { res, latencyMs: Date.now() - t0 } : null;
-        })()
+      ? scoreWithSieRerankerAndRules({
+          query: combinedQuery.slice(0, 1200),
+          candidateDocuments: [canonicalVehicleAnchor],
+          ruleEvidenceText: artifactSummary,
+        })
       : null,
     liveEnabled
-      ? (async () => {
-          const t0 = Date.now();
-          const res = await callSieExtract(SIE_MODELS.RULE_DECIDER, {
-            items: [{ text: artifactSummary.slice(0, 2000) }],
-            labels: [
-              "active bank loan without Form 35 NOC",
-              "verified Form 35 hypothecation closure",
-              "all vehicle papers clear for RTO transfer",
-            ],
-          });
-          return res ? { res, latencyMs: Date.now() - t0 } : null;
-        })()
+      ? extractTypedDealAndPii({
+          artifactSummary,
+        })
       : null,
   ]);
 
@@ -508,6 +468,20 @@ export async function analyzeDealCase(
       summary: usedPdfFailover
         ? `Processed ${extraArtifacts.length} uploaded file(s) with GLM-OCR failover while LightOnOCR warmed, and verified top-${matchOut.candidatesEvaluated} vehicle matches.`
         : `Processed ${extraArtifacts.length} uploaded file(s) and verified top-${matchOut.candidatesEvaluated} vehicle matches in parallel.`,
+    });
+  }
+
+  if (encodeOut?.live) {
+    const sim = encodeOut.cosineSimilarities[0];
+    result.sie_trace.push({
+      step: "Semantic Vehicle & Clause Encoding",
+      model: SIE_MODELS.EMBEDDING,
+      latency_ms: encodeOut.latencyMs,
+      status: "ok",
+      summary:
+        typeof sim === "number"
+          ? `Encoded RC/deal references via /v1/embeddings (cosine similarity ${sim.toFixed(2)} to ${result.vehicle_match.registration_number}).`
+          : `Encoded RC/deal references via Snowflake Arctic Embed on /v1/embeddings.`,
     });
   }
 
@@ -540,31 +514,28 @@ export async function analyzeDealCase(
     }
   }
 
-  if (livePii) {
-    const entityCount =
-      (livePii.res.entities?.length || 0) +
-      (livePii.res.results?.reduce((n, r) => n + (r.entities?.length || 0), 0) || 0);
+  if (extractOut?.piiResult) {
     result.sie_trace.push({
       step: "Live PII Entity Scan",
       model: SIE_MODELS.PII_REDACT,
-      latency_ms: livePii.latencyMs,
+      latency_ms: extractOut.piiLatencyMs,
       status: "ok",
-      summary: `Scanned deal stream via NuNER_Zero-span (${entityCount} PII span(s) checked).`,
+      summary: `Scanned deal stream via NuNER_Zero-span (${extractOut.piiEntityCount} PII span(s) checked).`,
     });
   }
 
-  if (liveZeroShot) {
+  if (scoreOut?.ruleResult) {
     result.sie_trace.push({
       step: "Live RTO Rule Verification",
       model: SIE_MODELS.RULE_DECIDER,
-      latency_ms: liveZeroShot.latencyMs,
+      latency_ms: scoreOut.ruleLatencyMs,
       status: "ok",
-      summary: "Verified Indian RTO transfer compliance via DeBERTa v3 zero-shot classifier.",
+      summary: "Verified Indian RTO Rule 61 & challan compliance via DeBERTa v3 zero-shot classifier.",
     });
   }
 
-  if (liveStructured) {
-    const { parsed, latencyMs } = liveStructured;
+  if (extractOut?.structured) {
+    const parsed = extractOut.structured;
     if (
       typeof parsed.live_confidence === "number" &&
       parsed.live_confidence >= 0 &&
@@ -581,7 +552,7 @@ export async function analyzeDealCase(
     result.sie_trace.push({
       step: "Check Rules",
       model: SIE_MODELS.STRUCTURED_JSON,
-      latency_ms: latencyMs,
+      latency_ms: extractOut.structuredLatencyMs,
       status: "ok",
       summary: parsed.verified_summary || "Verified structured RTO fields via SIE Serverless.",
     });
@@ -589,4 +560,15 @@ export async function analyzeDealCase(
 
   // Structural invariant enforcement (never relies on case-ID magic strings)
   return enforceDealInvariants(result);
+}
+
+/**
+ * Returns enriched `ai_trace` metadata (operation, model, endpoint, latencyMs, live)
+ * without modifying the shared `DealAnalysisResult` contract in `src/types/deal.ts`.
+ */
+export function buildAiTraceForDeal(
+  result: DealAnalysisResult,
+  live: boolean = isLiveSieEnabled()
+): SieAiTraceStep[] {
+  return enrichSieTraceSteps(result.sie_trace, live);
 }
