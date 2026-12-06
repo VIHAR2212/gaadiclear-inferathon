@@ -24,6 +24,7 @@ import {
 } from "@/lib/receipts/email-receipts";
 import { evaluateDealClearance } from "@/lib/security/document-firewall";
 import type { ActiveDealRole, VerifiedDocsSnapshot } from "@/lib/cases/custom-cases";
+import { EscrowUpiQrPanel } from "@/components/EscrowUpiQrPanel";
 
 export interface ClientAuditReceipt {
   receipt_id: string;
@@ -700,33 +701,45 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                   )}
                 </div>
               ) : (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="space-y-0.5 min-w-0">
-                    <p className="text-[12px] font-medium text-[var(--ink-primary)] leading-snug">
-                      {dict.escrowFunding.hintText}
-                    </p>
-                    <p
-                      data-testid="escrow-full-balance-caption"
-                      className="text-[11px] text-[var(--ink-muted)] leading-snug"
+                <>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-[12.5px] font-semibold text-[var(--ink-primary)] leading-snug">
+                        Lock Deal Balance in Escrow
+                      </p>
+                      <p
+                        data-testid="escrow-full-balance-caption"
+                        className="text-[11.5px] text-[var(--ink-muted)] leading-snug"
+                      >
+                        Pay via Razorpay Checkout or scan the instant UPI QR below
+                      </p>
+                    </div>
+                    <AstryxButton
+                      variant="secondary"
+                      disabled={isRoleBlocked || !canPay || fundingLoading || submittingAction !== null}
+                      onClick={handleLockEscrowFunds}
+                      data-testid="lock-escrow-funds-btn"
+                      className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
                     >
-                      Full deal balance locked in escrow · Test Mode: use Netbanking (ICICI/HDFC) or Test Card 4111 1111 1111 1111 (UPI works up to ₹1,00,000)
-                    </p>
+                      <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="tabular-nums">
+                        {fundingLoading
+                          ? dict.escrowFunding.loadingLabel
+                          : `Lock ${formatInr(escrowAmountInr)} in Escrow`}
+                      </span>
+                    </AstryxButton>
                   </div>
-                  <AstryxButton
-                    variant="secondary"
-                    disabled={isRoleBlocked || !canPay || fundingLoading || submittingAction !== null}
-                    onClick={handleLockEscrowFunds}
-                    data-testid="lock-escrow-funds-btn"
-                    className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
-                  >
-                    <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span className="tabular-nums">
-                      {fundingLoading
-                        ? dict.escrowFunding.loadingLabel
-                        : `Lock ${formatInr(escrowAmountInr)} in Escrow`}
-                    </span>
-                  </AstryxButton>
-                </div>
+
+                  <EscrowUpiQrPanel
+                    escrowAmountInr={escrowAmountInr}
+                    dealId={analysis.deal_id}
+                    registrationNumber={analysis.vehicle_match.registration_number}
+                    vehicleModel={analysis.vehicle_match.model_name}
+                    canPay={canPay}
+                    isRoleBlocked={isRoleBlocked}
+                    lockReason={lockReason}
+                  />
+                </>
               )}
             </div>
 

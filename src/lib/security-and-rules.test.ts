@@ -85,6 +85,13 @@ import {
   isRazorpayMaxAmountError,
 } from "./escrow/razorpay";
 import {
+  buildUpiPaymentUri,
+  computeUpiQrAmount,
+  generateUpiQrDataUrl,
+  generateUpiQrSvg,
+  isValidUpiVpa,
+} from "./escrow/upi-qr";
+import {
   buildReceiptEmailHtml,
   buildReceiptMailtoUrl,
   resolveReceiptRecipients,
@@ -3253,6 +3260,75 @@ test("generateOfficialReceiptPdfBytes outputs a valid single-page vector PDF wit
     "HMAC signature missing from PDF"
   );
 });
+
+test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds, handles ₹1L tranche split, and generates QR", async () => {
+  // 1. VPA validation
+  assert.equal(isValidUpiVpa("gaadiclear.escrow@icici"), true);
+  assert.equal(isValidUpiVpa("buyer_01-ok@okhdfcbank"), true);
+  assert.equal(isValidUpiVpa("javascript:alert(1)@icici"), false);
+  assert.equal(isValidUpiVpa("missing-at-sign"), false);
+  assert.equal(isValidUpiVpa(""), false);
+
+  // 2. Exact balance vs NPCI ₹1,00,000 tranche calculation
+  const smallDeal = computeUpiQrAmount(85_000, "full");
+  assert.equal(smallDeal.qrAmountInr, 85_000);
+  assert.equal(smallDeal.needsTrancheSplit, false);
+  assert.equal(smallDeal.trancheCount, 1);
+  assert.equal(smallDeal.isTrancheMode, false);
+
+  const highValueFull = computeUpiQrAmount(613_500, "full");
+  assert.equal(highValueFull.qrAmountInr, 613_500);
+  assert.equal(highValueFull.needsTrancheSplit, true);
+  assert.equal(highValueFull.trancheCount, 7);
+  assert.equal(highValueFull.isTrancheMode, false);
+
+  const highValueTranche = computeUpiQrAmount(613_500, "upi_tranche");
+  assert.equal(highValueTranche.qrAmountInr, 100_000);
+  assert.equal(highValueTranche.needsTrancheSplit, true);
+  assert.equal(highValueTranche.trancheCount, 7);
+  assert.equal(highValueTranche.isTrancheMode, true);
+
+  // 3. NPCI URI encoding (%20 spaces, sanitized special chars, exact 2-decimal am)
+  const built = buildUpiPaymentUri({
+    amountInr: 613_500,
+    dealId: "GC-2026-MH12-8841",
+    registrationNumber: "MH 12 AB 4589",
+    transactionNote: "GaadiClear Escrow & <script>MH 12 AB 4589",
+  });
+  assert.equal(built.valid, true);
+  if (built.valid) {
+    assert.ok(built.uri.startsWith("upi://pay?"));
+    assert.ok(built.uri.includes("pa=gaadiclear.escrow%40icici"));
+    assert.ok(built.uri.includes("am=613500.00"));
+    assert.ok(built.uri.includes("cu=INR"));
+    assert.ok(built.uri.includes("mode=02"));
+    assert.ok(!built.transactionRef.startsWith("GC-GC-"), "Must not double GC- prefix");
+    assert.ok(built.transactionRef.startsWith("GC-2026-MH12-8841"));
+    assert.ok(!built.uri.includes("+"), "Must encode spaces as %20 for iOS UPI compatibility");
+    assert.ok(!built.transactionNote.includes("<") && !built.transactionNote.includes("&"));
+
+    // 4. Generates real PNG DataURL and SVG QR codes from validated URI
+    const dataUrl = await generateUpiQrDataUrl(built.uri, 280);
+    assert.ok(dataUrl.startsWith("data:image/png;base64,"));
+    assert.ok(dataUrl.length > 400);
+
+    const svg = await generateUpiQrSvg(built.uri);
+    assert.ok(svg.includes("<svg"));
+    assert.ok(svg.includes("</svg>"));
+  }
+
+  // 5. Rejects invalid amounts, bad VPAs, and non-UPI URI injection
+  assert.equal(buildUpiPaymentUri({ amountInr: 0, dealId: "DEAL-1" }).valid, false);
+  assert.equal(buildUpiPaymentUri({ amountInr: -500, dealId: "DEAL-1" }).valid, false);
+  assert.equal(buildUpiPaymentUri({ amountInr: Number.NaN, dealId: "DEAL-1" }).valid, false);
+  assert.equal(
+    buildUpiPaymentUri({ amountInr: 5000, dealId: "DEAL-1", payeeVpa: "bad vpa!" }).valid,
+    false
+  );
+  await assert.rejects(() => generateUpiQrDataUrl("javascript:alert(1)"), /non-UPI URI/i);
+  await assert.rejects(() => generateUpiQrSvg("https://evil.example/pay"), /non-UPI URI/i);
+});
+
 
 
 
