@@ -515,3 +515,15 @@ html[data-ax-mode="dark"] .gc-cases-scroll::-webkit-scrollbar-thumb:hover {
     animation-duration: 0.01ms !important;
   }
 }
+
+@media print {
+  @page {
+    size: 13.333in 7.5in;
+    margin: 0;
+  }
+  html,
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
