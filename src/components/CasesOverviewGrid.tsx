@@ -17,6 +17,7 @@ import {
   splitHighlightSegments,
 } from "@/lib/cases/case-search";
 import { formatIndianPlate } from "@/lib/ui/plain-labels";
+import { CarBrandLogo } from "@/components/CarBrandLogo";
 
 interface CasesOverviewGridProps {
   presets: readonly DemoCasePreset[];
@@ -377,8 +378,11 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
                           <span aria-hidden="true" className="text-[var(--ink-muted)]">
                             ·
                           </span>
-                          <span>
-                            <HighlightedText text={item.carName} query={trimmedQuery} />
+                          <span className="inline-flex items-center gap-1.5">
+                            <CarBrandLogo carName={item.carName} size="xs" />
+                            <span>
+                              <HighlightedText text={item.carName} query={trimmedQuery} />
+                            </span>
                           </span>
                           <span aria-hidden="true" className="text-[var(--ink-muted)] hidden sm:inline">
                             ·
@@ -486,14 +490,15 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
                         query={trimmedQuery}
                       />
                     </h3>
-                    <p className="text-[13px] text-[var(--ink-secondary)] leading-snug truncate">
-                      <span className="font-mono font-semibold text-[var(--ink-primary)] tracking-[0.01em]">
+                    <p className="text-[13px] text-[var(--ink-secondary)] leading-snug flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono font-semibold text-[var(--ink-primary)] tracking-[0.01em] shrink-0">
                         <HighlightedText text={entry.formattedPlate} query={trimmedQuery} />
                       </span>
-                      <span className="mx-1.5 text-[var(--ink-muted)]" aria-hidden="true">
+                      <span className="text-[var(--ink-muted)] shrink-0" aria-hidden="true">
                         ·
                       </span>
-                      <span>
+                      <CarBrandLogo carName={entry.carName} size="xs" />
+                      <span className="truncate min-w-0">
                         <HighlightedText text={entry.carName} query={trimmedQuery} />
                       </span>
                     </p>

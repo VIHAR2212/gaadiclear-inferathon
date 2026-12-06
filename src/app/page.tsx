@@ -1035,13 +1035,18 @@ export default function GaadiClearDashboard() {
         persistedState: savedDemo,
       });
 
-      // Cross-device fresh sync for custom cases: pull latest verifiedDocs, SOLD status & receipts from Supabase
-      if (targetRecord?.shareCode) {
+      // Cross-device fresh sync for custom cases: pull latest verifiedDocs, SOLD status & receipts from Supabase (signed-in users only)
+      if (targetRecord?.shareCode && authUser?.id) {
         const expectedId = targetRecord.id;
+        const syncHeaders: HeadersInit = {};
+        if (authUser.accessToken) {
+          syncHeaders.Authorization = `Bearer ${authUser.accessToken}`;
+        }
         void fetch(
           `/api/cases/join?code=${encodeURIComponent(targetRecord.shareCode)}&role=${
             joinedRoleByCase[expectedId] === "seller" ? "seller" : "buyer"
-          }`
+          }&userId=${encodeURIComponent(authUser.id)}`,
+          { headers: syncHeaders }
         )
           .then((r) => r.json())
           .then((data) => {
@@ -1084,7 +1089,7 @@ export default function GaadiClearDashboard() {
 
       return resolved;
     },
-    [customCaseMap, demoCaseStates, joinedRoleByCase, runPipeline]
+    [authUser?.accessToken, authUser?.id, customCaseMap, demoCaseStates, joinedRoleByCase, runPipeline]
   );
 
   // Reload persistence: immediately re-open the last active Deal Room from sessionStorage
@@ -1121,10 +1126,16 @@ export default function GaadiClearDashboard() {
     setAddModalOpen(true);
   }, [authUser]);
 
-  // Anyone holding a valid 10-character share code can open Join Shared Deal Room immediately without signing in first
+  // Strictly require sign-in before joining any shared deal room via 10-character share code
   const handleOpenJoinModal = useCallback(() => {
+    if (!authUser) {
+      setPendingAuthAction("join");
+      setAuthReason("Sign in to join a shared deal room using a 10-character code.");
+      setAuthModalOpen(true);
+      return;
+    }
     setJoinModalOpen(true);
-  }, []);
+  }, [authUser]);
 
   const handleAuthenticated = useCallback(
     (user: AuthUser) => {
@@ -1298,32 +1309,35 @@ export default function GaadiClearDashboard() {
       const cleanCode = normalizeShareCode(shareCode);
       const cleanRole: JoinRole = role.toLowerCase() === "seller" ? "seller" : "buyer";
 
+      if (!authUser?.id) {
+        setPendingAuthAction("join");
+        setAuthReason("Sign in to join a shared deal room using a 10-character code.");
+        setJoinModalOpen(false);
+        setAuthModalOpen(true);
+        return {
+          ok: false,
+          error: "Please sign in to join a shared deal room.",
+        };
+      }
+
       let joined: CustomCaseRecord | null = null;
       let resolvedRole: ActiveDealRole = cleanRole;
       let serverError: string | null = null;
 
       try {
-        let res: Response;
-        if (authUser?.id) {
-          const headers: HeadersInit = { "Content-Type": "application/json" };
-          if (authUser.accessToken) {
-            headers.Authorization = `Bearer ${authUser.accessToken}`;
-          }
-          res = await fetch("/api/cases/join", {
-            method: "POST",
-            headers,
-            body: JSON.stringify({
-              shareCode: cleanCode,
-              role: cleanRole,
-              userId: authUser.id,
-            }),
-          });
-        } else {
-          // Guest cross-device phone join: no login required
-          res = await fetch(
-            `/api/cases/join?code=${encodeURIComponent(cleanCode)}&role=${encodeURIComponent(cleanRole)}`
-          );
+        const headers: HeadersInit = { "Content-Type": "application/json" };
+        if (authUser.accessToken) {
+          headers.Authorization = `Bearer ${authUser.accessToken}`;
         }
+        const res = await fetch("/api/cases/join", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            shareCode: cleanCode,
+            role: cleanRole,
+            userId: authUser.id,
+          }),
+        });
 
         const data = await res.json();
         if (res.ok && data?.ok && data.case) {
@@ -3034,6 +3048,13 @@ export default function GaadiClearDashboard() {
 
       <JoinCaseModal
         open={joinModalOpen}
+        isAuthenticated={Boolean(authUser)}
+        onRequireSignIn={() => {
+          setJoinModalOpen(false);
+          setPendingAuthAction("join");
+          setAuthReason("Sign in to join a shared deal room using a 10-character code.");
+          setAuthModalOpen(true);
+        }}
         onClose={() => setJoinModalOpen(false)}
         onJoin={handleJoinCase}
       />

@@ -16,6 +16,9 @@ import {
   generateAuditSummaryPdfBytes,
   sanitizePdfText,
 } from "./pdf/audit-summary-pdf";
+import { generateOfficialReceiptPdfBytes } from "./pdf/official-receipt-pdf";
+import { formatInrInWords } from "./receipts/inr-words";
+import { detectCarBrand } from "./vehicles/car-brands";
 import {
   enforceDealInvariants,
   evaluateEscrowEligibility,
@@ -2145,19 +2148,15 @@ test("Cross-Device Share Code Join & Clean Owner Card Footer: GET/POST join with
     assert.equal(createdBody.ok, true);
     assert.equal(createdBody.case.shareCode, "GCJCKB3UWZ");
 
-    // 2. Guest phone user (NOT logged in) joins immediately via GET /api/cases/join?code=gcjckb-3uwz&role=seller
+    // 2. Unauthenticated guest calls (GET & POST without userId) are strictly rejected with HTTP 401
     const guestGetRes = await casesJoinGet(
       new NextRequest("http://localhost:3000/api/cases/join?code=%20gcjckb-3uwz%20&role=seller")
     );
-    assert.equal(guestGetRes.status, 200);
+    assert.equal(guestGetRes.status, 401);
     const guestGetBody = await guestGetRes.json();
-    assert.equal(guestGetBody.ok, true);
-    assert.equal(guestGetBody.role, "seller");
-    assert.equal(guestGetBody.joinedAs, "seller");
-    assert.equal(guestGetBody.case.id, createdBody.case.id);
-    assert.equal(guestGetBody.case.shareCode, "GCJCKB3UWZ");
+    assert.equal(guestGetBody.ok, false);
+    assert.equal(guestGetBody.requiresAuth, true);
 
-    // 3. Guest phone user also works via POST /api/cases/join without userId (no 401 gate)
     const guestPostRes = await casesJoinPost(
       new NextRequest("http://localhost:3000/api/cases/join", {
         method: "POST",
@@ -2168,20 +2167,50 @@ test("Cross-Device Share Code Join & Clean Owner Card Footer: GET/POST join with
         }),
       })
     );
-    assert.equal(guestPostRes.status, 200);
+    assert.equal(guestPostRes.status, 401);
     const guestPostBody = await guestPostRes.json();
-    assert.equal(guestPostBody.ok, true);
-    assert.equal(guestPostBody.joinedAs, "buyer");
-    assert.equal(guestPostBody.guestAccess, true);
+    assert.equal(guestPostBody.ok, false);
+    assert.equal(guestPostBody.requiresAuth, true);
 
-    // 4. Invalid short code returns 400; unknown 10-char code returns 404
+    // 3. Signed-in user joins via GET and POST /api/cases/join cleanly
+    const authedGetRes = await casesJoinGet(
+      new NextRequest(
+        "http://localhost:3000/api/cases/join?code=%20gcjckb-3uwz%20&role=seller&userId=user-phone-seller"
+      )
+    );
+    assert.equal(authedGetRes.status, 200);
+    const authedGetBody = await authedGetRes.json();
+    assert.equal(authedGetBody.ok, true);
+    assert.equal(authedGetBody.role, "seller");
+    assert.equal(authedGetBody.joinedAs, "seller");
+    assert.equal(authedGetBody.case.id, createdBody.case.id);
+    assert.equal(authedGetBody.case.shareCode, "GCJCKB3UWZ");
+
+    const authedPostRes = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode: "gcjckb3uwz",
+          role: "buyer",
+          userId: "user-phone-buyer",
+        }),
+      })
+    );
+    assert.equal(authedPostRes.status, 200);
+    const authedPostBody = await authedPostRes.json();
+    assert.equal(authedPostBody.ok, true);
+    assert.equal(authedPostBody.joinedAs, "buyer");
+    assert.equal(authedPostBody.case.buyerUserId, "user-phone-buyer");
+
+    // 4. Signed-in invalid short code returns 400; unknown 10-char code returns 404
     const badCodeRes = await casesJoinGet(
-      new NextRequest("http://localhost:3000/api/cases/join?code=SHORT")
+      new NextRequest("http://localhost:3000/api/cases/join?code=SHORT&userId=user-phone-buyer")
     );
     assert.equal(badCodeRes.status, 400);
 
     const missingCodeRes = await casesJoinGet(
-      new NextRequest("http://localhost:3000/api/cases/join?code=GCZZZZ9999")
+      new NextRequest("http://localhost:3000/api/cases/join?code=GCZZZZ9999&userId=user-phone-buyer")
     );
     assert.equal(missingCodeRes.status, 404);
 
@@ -2632,10 +2661,10 @@ test("Cross-Device verified_docs Hydration, Full Balance ₹15,98,500 Escrow, SO
     );
     assert.equal(syncDocsRes.status, 200);
 
-    // 4. Buyer / Seller joins on a separate phone via 10-char share code -> all 5 RTO checks are OK
+    // 4. Signed-in Buyer / Seller joins on a separate phone via 10-char share code -> all 5 RTO checks are OK
     const joinRes = await casesJoinGet(
       new NextRequest(
-        `http://localhost:3000/api/cases/join?code=${encodeURIComponent(shareCode)}&role=seller`
+        `http://localhost:3000/api/cases/join?code=${encodeURIComponent(shareCode)}&role=seller&userId=user-seller-phone`
       )
     );
     assert.equal(joinRes.status, 200);
@@ -2734,10 +2763,10 @@ test("Cross-Device verified_docs Hydration, Full Balance ₹15,98,500 Escrow, SO
     );
     assert.equal(blockedEditRes.status, 409);
 
-    // 7. Seller joining via share code sees SOLD status & synced receipt
+    // 7. Signed-in Seller joining via share code sees SOLD status & synced receipt
     const sellerAfterSoldRes = await casesJoinGet(
       new NextRequest(
-        `http://localhost:3000/api/cases/join?code=${encodeURIComponent(shareCode)}&role=seller`
+        `http://localhost:3000/api/cases/join?code=${encodeURIComponent(shareCode)}&role=seller&userId=user-seller-phone`
       )
     );
     assert.equal(sellerAfterSoldRes.status, 200);
@@ -3136,6 +3165,95 @@ test("Demo Cases 1-5 Persistence & Reset Demo: PATCH /api/cases persists Case 3 
     else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   }
 });
+
+test("detectCarBrand resolves Indian vehicle makes cleanly and falls back gracefully", () => {
+  const checks: Array<[string, string]> = [
+    ["Hyundai i20 Asta 2021", "hyundai"],
+    ["Honda City V MT Silver (2021)", "honda"],
+    ["Maruti Swift ZXI 2020", "maruti"],
+    ["Tata Nexon XZ+ 2022", "tata"],
+    ["Mahindra XUV700 AX7 2023", "mahindra"],
+    ["BMW X1 sDrive18i 2022", "bmw"],
+    ["Kia Seltos HTX", "kia"],
+    ["Innova Crysta 2.4 ZX", "toyota"],
+  ];
+  for (const [model, expectedId] of checks) {
+    const meta = detectCarBrand(model);
+    assert.equal(meta.id, expectedId);
+    assert.equal(meta.logoPath, `/car-logos/${expectedId}.png`);
+    assert.ok(
+      fs.existsSync(path.join(process.cwd(), "public", meta.logoPath)),
+      `Expected official logo file public${meta.logoPath} to exist`
+    );
+  }
+  const unknown = detectCarBrand("Unknown Custom Car");
+  assert.equal(unknown.id, "generic");
+  assert.equal(unknown.logoPath, null);
+});
+
+test("formatInrInWords formats Indian Lakh and Crore values accurately", () => {
+  assert.equal(formatInrInWords(0), "Rupees Zero Only");
+  assert.equal(formatInrInWords(1500), "Rupees One Thousand Five Hundred Only");
+  assert.equal(formatInrInWords(450000), "Rupees Four Lakh Fifty Thousand Only");
+  assert.equal(
+    formatInrInWords(1598500),
+    "Rupees Fifteen Lakh Ninety Eight Thousand Five Hundred Only"
+  );
+  assert.equal(
+    formatInrInWords(10500000),
+    "Rupees One Crore Five Lakh Only"
+  );
+});
+
+test("generateOfficialReceiptPdfBytes outputs a valid single-page vector PDF with official fields", () => {
+  const { bytes, filename } = generateOfficialReceiptPdfBytes({
+    receiptId: "RCPT-GC-2026-0091",
+    caseId: "case-1",
+    dealId: "GC-2026-MH03-001",
+    regNumber: "MH03B2651",
+    carModel: "Hyundai i20 Asta 2021",
+    chassisLast5: "84912",
+    shareCode: "GC7X9K2M4P",
+    flowType: "ESCROW_TO_SELLER",
+    amountInr: 450000,
+    fullDealBalanceInr: 450000,
+    agreedPriceInr: 475000,
+    tokenPaidInr: 25000,
+    challanFinesInr: 0,
+    transactionRef: "pay_RzpOfficial9911",
+    orderId: "order_RzpOfficial9911",
+    sellerName: "Rajesh Kulkarni",
+    buyerName: "Siddharth Mehta",
+    brokerName: "GaadiClear Escrow Desk",
+    sellerEmail: "rajesh@example.in",
+    buyerEmail: "siddharth@example.in",
+    brokerEmail: "desk@gaadiclear.in",
+    dealSold: true,
+    recipients: [],
+    to: [],
+    cc: [],
+    signatureHash: "hmac_sha256_99887766554433221100aabbccddeeff",
+    timestamp: "2026-12-06T09:45:00.000Z",
+    deliveryMode: "LOGGED_AND_READY",
+  });
+
+  assert.equal(filename, "GaadiClear-Official-Receipt-RCPT-GC-2026-0091.pdf");
+  const rawPdf = Buffer.from(bytes).toString("latin1");
+  assert.ok(rawPdf.startsWith("%PDF-"), "Expected valid PDF header");
+  assert.ok(rawPdf.includes("%%EOF"), "Expected valid PDF footer");
+  assert.ok(rawPdf.includes("RCPT-GC-2026-0091"), "Receipt ID missing from PDF");
+  assert.ok(rawPdf.includes("MH 03 B 2651"), "Formatted HSRP plate missing from PDF");
+  assert.ok(
+    rawPdf.includes("Rupees Four Lakh Fifty Thousand Only"),
+    "Indian Rupee amount in words missing from PDF"
+  );
+  assert.ok(rawPdf.includes("Rule 61"), "RTO Rule 61 declaration missing from PDF");
+  assert.ok(
+    rawPdf.includes("hmac_sha256_99887766554433221100aabbccddeeff"),
+    "HMAC signature missing from PDF"
+  );
+});
+
 
 
 

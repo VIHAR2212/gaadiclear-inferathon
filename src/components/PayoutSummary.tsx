@@ -19,6 +19,7 @@ import {
 } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { formatIstTimestamp } from "@/lib/logs/case-logs";
+import { CarBrandLogo } from "@/components/CarBrandLogo";
 
 interface VehicleAnchorCardProps {
   analysis: DealAnalysisResult;
@@ -107,7 +108,12 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
 
       {/* Top Row: Single-Line Car Model + Angled SOLD Stamp + Verification Pill + Icon-Only PDF + Overflow Menu */}
       <div className="relative flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <CarBrandLogo
+            carName={analysis.vehicle_match.model_name}
+            size="md"
+            surface="dark"
+          />
           <h2 className="text-[14px] sm:text-[16px] font-semibold tracking-[-0.02em] text-[var(--anchor-ink)] leading-snug min-w-0 truncate">
             {compactModelName}
           </h2>

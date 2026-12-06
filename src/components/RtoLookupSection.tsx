@@ -14,6 +14,7 @@ import {
 } from "@/lib/ui/plain-labels";
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { useToast } from "@/components/ToastProvider";
+import { CarBrandLogo } from "@/components/CarBrandLogo";
 
 interface RtoFinderDockControlsProps {
   language: UiLanguage;
@@ -251,8 +252,11 @@ export function VahanKundliResults({
       <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
         <div className="px-4 py-3.5 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)]">
           <div className="min-w-0">
-            <div className="text-[15px] font-semibold text-[var(--ink-primary)] leading-snug">
-              {kundli.carModel}
+            <div className="flex items-center gap-2">
+              <CarBrandLogo carName={kundli.carModel} size="sm" />
+              <div className="text-[15px] font-semibold text-[var(--ink-primary)] leading-snug">
+                {kundli.carModel}
+              </div>
             </div>
             <div className="font-mono text-[12px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
               {formatIndianPlate(kundli.registrationNumber)} · {kundli.rtoOffice} ·{" "}

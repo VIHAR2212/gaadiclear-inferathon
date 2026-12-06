@@ -6,247 +6,263 @@ import {
   normalizeShareCode,
 } from "@/lib/cases/custom-cases";
 import {
+  buildAdaptiveDealCaseDbRow,
+  getDealCasesTableColumns,
   getFallbackCasesStore,
   getSupabaseAdminClient,
   mapDbRowToCustomCase,
-  sanitizeUserId,
+  resolveRequestActor,
   setFallbackCasesStore,
-  verifySupabaseBearerUser,
 } from "@/lib/db/supabase";
 
-function cleanShareCodeParam(raw: string): string {
-  return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-}
-
-async function findCaseByShareCode(cleanCode: string): Promise<{
-  matchedCase: CustomCaseRecord | null;
-  fromSupabase: boolean;
-  supabaseError: string | null;
-}> {
+async function findCaseByShareCode(
+  normalizedCode: string
+): Promise<{ record: CustomCaseRecord | null; source: "supabase" | "memory" }> {
   const supabase = getSupabaseAdminClient();
-
   if (supabase) {
     try {
-      // Query public.deal_cases by share_code case-insensitively WITHOUT filtering by user_id
-      // so a Seller or Buyer on another device (different account or guest) can join immediately.
       const { data, error } = await supabase
         .from("deal_cases")
         .select("*")
-        .ilike("share_code", cleanCode)
-        .maybeSingle();
+        .ilike("share_code", normalizedCode)
+        .limit(1);
 
-      if (error) {
-        console.error("Supabase lookup in /api/cases/join failed:", error.message);
-        const fallbackHit =
-          getFallbackCasesStore().find(
-            (item) => normalizeShareCode(item.shareCode) === cleanCode
-          ) ?? null;
-        return {
-          matchedCase: fallbackHit,
-          fromSupabase: false,
-          supabaseError: error.message,
-        };
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const mapped = mapDbRowToCustomCase(data[0]);
+        if (mapped) {
+          return { record: mapped, source: "supabase" };
+        }
       }
 
-      if (data) {
-        return {
-          matchedCase: mapDbRowToCustomCase(data),
-          fromSupabase: true,
-          supabaseError: null,
-        };
+      if (error || !data || data.length === 0) {
+        const { data: allRows, error: scanErr } = await supabase
+          .from("deal_cases")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(250);
+
+        if (!scanErr && Array.isArray(allRows)) {
+          for (const row of allRows) {
+            const mapped = mapDbRowToCustomCase(row);
+            if (mapped && normalizeShareCode(mapped.shareCode) === normalizedCode) {
+              return { record: mapped, source: "supabase" };
+            }
+          }
+        }
       }
-    } catch (err) {
-      console.error("Unexpected Supabase error in /api/cases/join:", err);
+    } catch {
+      // Fall through to memory fallback
     }
   }
 
-  const fallbackMatch =
+  const memMatch =
     getFallbackCasesStore().find(
-      (item) => normalizeShareCode(item.shareCode) === cleanCode
+      (item) => normalizeShareCode(item.shareCode) === normalizedCode
     ) ?? null;
 
-  return {
-    matchedCase: fallbackMatch,
-    fromSupabase: false,
-    supabaseError: null,
-  };
+  return { record: memMatch, source: "memory" };
+}
+
+function normalizeJoinRole(raw: unknown): JoinRole {
+  return typeof raw === "string" && raw.trim().toLowerCase() === "seller"
+    ? "seller"
+    : "buyer";
+}
+
+function unauthenticatedResponse() {
+  return NextResponse.json(
+    {
+      ok: false,
+      requiresAuth: true,
+      error: "Please sign in to join a shared deal room.",
+    },
+    { status: 401 }
+  );
 }
 
 /**
- * GET /api/cases/join?code=GCJCKB3UWZ&role=seller|buyer
- * Allows any Seller or Buyer on another device (logged in or guest) to open a deal room
- * immediately using a valid 10-character share code.
+ * GET /api/cases/join?code=<10-char-code>&role=buyer|seller
+ * Requires an authenticated user (verified Supabase Bearer token or active signed-in actor).
+ * Unauthenticated / guest requests are strictly rejected with HTTP 401.
  */
 export async function GET(req: NextRequest) {
-  const rawCode = req.nextUrl.searchParams.get("code") || "";
-  const cleanCode = cleanShareCodeParam(rawCode);
-
-  if (!isValidShareCode(cleanCode)) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          "Please enter a valid 10-character alphanumeric Deal Share Code (e.g. GC8492X7A9).",
-      },
-      { status: 400 }
-    );
-  }
-
-  const roleRaw = (req.nextUrl.searchParams.get("role") || "buyer").trim().toLowerCase();
-  const role: JoinRole = roleRaw === "seller" ? "seller" : "buyer";
-
-  const { matchedCase, fromSupabase, supabaseError } = await findCaseByShareCode(cleanCode);
-
-  if (!matchedCase) {
-    return NextResponse.json(
-      {
-        ok: false,
-        supabaseConnected: !supabaseError && Boolean(getSupabaseAdminClient()),
-        error: supabaseError
-          ? `Could not verify share code ${cleanCode} due to a database error (${supabaseError}).`
-          : `No active deal found for share code ${cleanCode}. Make sure the deal was saved to the cloud and double-check the 10-character code.`,
-      },
-      { status: 404 }
-    );
-  }
-
-  return NextResponse.json({
-    ok: true,
-    supabaseConnected: fromSupabase,
-    role,
-    joinedAs: role,
-    case: matchedCase,
-  });
-}
-
-export async function POST(req: NextRequest) {
-  let body: Record<string, unknown>;
   try {
-    body = (await req.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: "Invalid JSON request body." },
-      { status: 400 }
-    );
-  }
+    const url = new URL(req.url);
+    const actor = await resolveRequestActor(req, url.searchParams.get("userId"));
+    if (actor.rejectedUnsignedIdentity || !actor.userId) {
+      return unauthenticatedResponse();
+    }
 
-  const rawCode = String(body?.shareCode ?? body?.share_code ?? body?.code ?? "");
-  const cleanCode = cleanShareCodeParam(rawCode);
-  if (!isValidShareCode(cleanCode)) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          "Please enter a valid 10-character alphanumeric Deal Share Code (e.g. GC8492X7A9).",
-      },
-      { status: 400 }
-    );
-  }
+    const rawCode =
+      url.searchParams.get("code") ?? url.searchParams.get("shareCode") ?? "";
+    const shareCode = normalizeShareCode(rawCode);
+    const role = normalizeJoinRole(url.searchParams.get("role"));
 
-  const roleRaw = String(body?.role ?? "").trim().toLowerCase();
-  if (roleRaw !== "buyer" && roleRaw !== "seller") {
-    return NextResponse.json(
-      { ok: false, error: "Please select whether you are joining as the Buyer or Seller." },
-      { status: 400 }
-    );
-  }
-  const role: JoinRole = roleRaw;
+    if (!isValidShareCode(shareCode)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Enter a valid 10-character Deal Share Code (letters & numbers).",
+        },
+        { status: 400 }
+      );
+    }
 
-  const verified = await verifySupabaseBearerUser(req);
-  const actorId = verified?.id || sanitizeUserId(body?.userId ?? body?.user_id);
+    const { record, source } = await findCaseByShareCode(shareCode);
+    if (!record) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Deal code ${shareCode} not found. Check the 10-character code and try again.`,
+        },
+        { status: 404 }
+      );
+    }
 
-  const { matchedCase, fromSupabase, supabaseError } = await findCaseByShareCode(cleanCode);
-
-  if (!matchedCase) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: supabaseError
-          ? `Could not verify share code ${cleanCode} due to a database error (${supabaseError}).`
-          : `No active deal found for share code ${cleanCode}. Double-check the 10-character code with the deal creator.`,
-      },
-      { status: 404 }
-    );
-  }
-
-  // Allow unsigned-in phone users with a valid 10-char share code to join immediately as Seller or Buyer
-  if (!actorId) {
     return NextResponse.json({
       ok: true,
-      supabaseConnected: fromSupabase,
+      case: record,
       role,
       joinedAs: role,
-      guestAccess: true,
-      case: matchedCase,
+      persisted: source,
     });
-  }
-
-  // Prevent hijacking a role already claimed by a different signed-in user
-  if (
-    role === "buyer" &&
-    matchedCase.buyerUserId &&
-    matchedCase.buyerUserId !== actorId
-  ) {
+  } catch {
     return NextResponse.json(
-      { ok: false, error: "A Buyer account is already linked to this deal." },
-      { status: 409 }
+      { ok: false, error: "Unable to look up Deal Share Code right now." },
+      { status: 500 }
     );
   }
-  if (
-    role === "seller" &&
-    matchedCase.sellerUserId &&
-    matchedCase.sellerUserId !== actorId
-  ) {
-    return NextResponse.json(
-      { ok: false, error: "A Seller account is already linked to this deal." },
-      { status: 409 }
-    );
-  }
+}
 
-  const updated: CustomCaseRecord = {
-    ...matchedCase,
-    buyerUserId: role === "buyer" ? actorId : matchedCase.buyerUserId,
-    sellerUserId: role === "seller" ? actorId : matchedCase.sellerUserId,
-  };
+/**
+ * POST /api/cases/join
+ * Joins a private deal room using a 10-character Share Code as Buyer or Seller.
+ * Strictly requires a signed-in user (HTTP 401 if unauthenticated/guest).
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json().catch(() => null)) as {
+      shareCode?: string;
+      code?: string;
+      role?: string;
+      userId?: string;
+    } | null;
 
-  // Sync in fallback store
-  setFallbackCasesStore([
-    ...getFallbackCasesStore().filter((item) => item.id !== updated.id),
-    updated,
-  ]);
-
-  const supabase = getSupabaseAdminClient();
-  if (supabase && fromSupabase) {
-    try {
-      const patchColumn =
-        role === "buyer" ? { buyer_user_id: actorId } : { seller_user_id: actorId };
-      const { data, error } = await supabase
-        .from("deal_cases")
-        .update(patchColumn)
-        .eq("id", updated.id)
-        .select("*")
-        .single();
-
-      if (!error && data) {
-        const persisted = mapDbRowToCustomCase(data) ?? updated;
-        return NextResponse.json({
-          ok: true,
-          supabaseConnected: true,
-          role,
-          joinedAs: role,
-          case: persisted,
-        });
-      }
-    } catch (err) {
-      console.error("Supabase update in POST /api/cases/join failed:", err);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { ok: false, error: "Invalid request payload." },
+        { status: 400 }
+      );
     }
-  }
 
-  return NextResponse.json({
-    ok: true,
-    supabaseConnected: Boolean(supabase && fromSupabase),
-    role,
-    joinedAs: role,
-    case: updated,
-  });
+    const actor = await resolveRequestActor(req, body.userId);
+    if (actor.rejectedUnsignedIdentity || !actor.userId) {
+      return unauthenticatedResponse();
+    }
+
+    const shareCode = normalizeShareCode(body.shareCode ?? body.code ?? "");
+    const role = normalizeJoinRole(body.role);
+
+    if (!isValidShareCode(shareCode)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Enter a valid 10-character Deal Share Code (letters & numbers).",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { record } = await findCaseByShareCode(shareCode);
+    if (!record) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Deal code ${shareCode} not found. Check the 10-character code and try again.`,
+        },
+        { status: 404 }
+      );
+    }
+
+    const actorId = actor.userId;
+    const isCreator = Boolean(record.userId && record.userId === actorId);
+
+    if (!isCreator) {
+      if (role === "buyer" && record.buyerUserId && record.buyerUserId !== actorId) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "This deal's Buyer slot is already claimed by another verified user.",
+          },
+          { status: 409 }
+        );
+      }
+      if (role === "seller" && record.sellerUserId && record.sellerUserId !== actorId) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "This deal's Seller slot is already claimed by another verified user.",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    const updated: CustomCaseRecord = isCreator
+      ? record
+      : {
+          ...record,
+          buyerUserId: role === "buyer" ? actorId : record.buyerUserId,
+          sellerUserId: role === "seller" ? actorId : record.sellerUserId,
+        };
+
+    const supabase = getSupabaseAdminClient();
+    if (supabase && !isCreator) {
+      try {
+        const availableCols = await getDealCasesTableColumns();
+        const adaptiveRow = buildAdaptiveDealCaseDbRow(updated, availableCols);
+        const { data: saved, error: updateErr } = await supabase
+          .from("deal_cases")
+          .update(adaptiveRow)
+          .eq("id", updated.id)
+          .select("*")
+          .single();
+
+        if (!updateErr && saved) {
+          const parsed = mapDbRowToCustomCase(saved) ?? updated;
+          return NextResponse.json({
+            ok: true,
+            case: parsed,
+            role,
+            joinedAs: role,
+            persisted: "supabase",
+          });
+        }
+      } catch {
+        // Return matched record cleanly even if participant column update isn't present in custom schema
+      }
+    }
+
+    // Also update in-memory fallback store
+    const store = getFallbackCasesStore();
+    const idx = store.findIndex((item) => item.id === updated.id);
+    if (idx >= 0) {
+      const next = [...store];
+      next[idx] = updated;
+      setFallbackCasesStore(next);
+    }
+
+    return NextResponse.json({
+      ok: true,
+      case: updated,
+      role,
+      joinedAs: role,
+      persisted: supabase ? "supabase" : "memory",
+    });
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Unable to join deal room right now." },
+      { status: 500 }
+    );
+  }
 }
