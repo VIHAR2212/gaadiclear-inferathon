@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import QRCode from "qrcode";
+import { buildUpiPaymentUri } from "@/lib/escrow/upi-qr";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -24,7 +26,7 @@ interface SlideMeta {
 const SLIDES: SlideMeta[] = [
   { id: 1, label: "Cover", dark: true },
   { id: 2, label: "Problem", dark: false },
-  { id: 3, label: "4-Step Flow", dark: false },
+  { id: 3, label: "5-Tab Flow", dark: false },
   { id: 4, label: "Product UI", dark: true },
   { id: 5, label: "SIE Models", dark: true },
   { id: 6, label: "Rule Gates", dark: false },
@@ -195,7 +197,7 @@ function SlideFrame({
   );
 }
 
-function renderSlideContent(slideNumber: number) {
+function renderSlideContent(slideNumber: number, upiQrDataUrl: string | null) {
   switch (slideNumber) {
     case 1:
       return (
@@ -233,7 +235,7 @@ function renderSlideContent(slideNumber: number) {
             </h1>
             <p className="mt-2.5 text-[14.5px] text-[#B4B2AA] max-w-[780px] leading-relaxed">
               Turning messy WhatsApp RC photos, bank Form 35 NOC PDFs, UPI token screenshots, and
-              Marathi/Hindi voice notes into verified, human-approved escrow payouts.
+              Marathi/Hindi voice notes into verified instant UPI QR &amp; escrow payouts.
             </p>
           </div>
 
@@ -241,9 +243,9 @@ function renderSlideContent(slideNumber: number) {
           <div className="grid grid-cols-4 gap-6 border-t border-[#2C2B27] pt-4">
             {[
               { k: "AI BACKBONE", v: "8+ Specialist SIE Models" },
-              { k: "LANGUAGES", v: "English · हिन्दी · मराठी" },
-              { k: "COMPLIANCE", v: "Motor Vehicles Rule 61" },
-              { k: "VERIFICATION", v: "43/43 Automated Tests" },
+              { k: "PAYMENTS & PROOF", v: "NPCI UPI QR · PDF/PNG" },
+              { k: "COMPLIANCE", v: "MV Act 1988 · Rule 61" },
+              { k: "VERIFICATION", v: "51/51 Automated Tests" },
             ].map((item) => (
               <div key={item.k}>
                 <div className="font-mono text-[9.5px] tracking-[0.14em] text-[#8C8A82]">
@@ -339,26 +341,32 @@ function renderSlideContent(slideNumber: number) {
           dark={false}
           pageNum={3}
           kicker="02 · The Solution"
-          headline="From Messy Deal Stream to Safe Escrow in 4 Guided Steps"
+          headline="From Messy Deal Stream to Safe Escrow & Receipt in 5 Tabs"
           subtitle="One crisp decision per screen in English, हिन्दी, or मराठी—matching how Indian buyers, sellers, and brokers actually close deals."
         >
-          {/* App Stepper Mirror */}
-          <div className="grid grid-cols-4 gap-4 mb-4">
-            {["1 · RTO Check", "2 · Sent Papers", "3 · Guarded Chat", "4 · Safe Pay"].map(
-              (lbl, idx) => (
-                <div key={lbl} className="text-center">
-                  <div
-                    className={`text-[12.5px] font-semibold pb-2 border-b-2 ${
-                      idx === 0
-                        ? "text-[#C84B11] border-[#C84B11]"
-                        : "text-[#5C5A54] border-[#C5C0B3]"
-                    }`}
-                  >
-                    {lbl}
-                  </div>
+          {/* App 5-Tab Stepper Mirror */}
+          <div className="grid grid-cols-5 gap-3 mb-4">
+            {[
+              "1 · RTO Check",
+              "2 · Sent Papers",
+              "3 · Guarded Chat",
+              "4 · Safe Pay",
+              "5 · Receipt",
+            ].map((lbl, idx) => (
+              <div key={lbl} className="text-center">
+                <div
+                  className={`text-[12px] font-semibold pb-2 border-b-2 ${
+                    idx === 0
+                      ? "text-[#C84B11] border-[#C84B11]"
+                      : idx === 4
+                      ? "text-[#15613C] border-[#15613C]"
+                      : "text-[#5C5A54] border-[#C5C0B3]"
+                  }`}
+                >
+                  {lbl}
                 </div>
-              )
-            )}
+              </div>
+            ))}
           </div>
 
           <div className="grid grid-cols-4 gap-4">
@@ -367,9 +375,9 @@ function renderSlideContent(slideNumber: number) {
                 step: "STEP 01",
                 title: "RTO & 5 Checks",
                 bullets: [
-                  "Instant Vahan Car Kundli for any Indian or BH plate",
-                  "Ownership history timeline (1st / 2nd / 3rd owner)",
-                  "5 gates: RC, Loan NOC, Challans & UPI, Insurance, PUC",
+                  "Instant Vahan Car Kundli for any Indian or BH plate + owner history",
+                  "Two-line Vahan vs. Physical Paper audit (RC, Loan, Challans, Ins., PUC)",
+                  "Zero-Trust Document Firewall blocks fake PDFs & wrong-car uploads",
                 ],
                 badge: "Blocks unsafe deals early",
                 badgeClass: "bg-[#FDF0E9] text-[#C84B11]",
@@ -397,14 +405,14 @@ function renderSlideContent(slideNumber: number) {
                 badgeClass: "bg-[#FEF3C7] text-[#9A4A06]",
               },
               {
-                step: "STEP 04",
-                title: "Human-Approved Pay",
+                step: "STEP 04 & 05",
+                title: "Instant UPI QR & Receipt",
                 bullets: [
-                  "Auto-ledger: Agreed Price − Token − Unpaid Challans",
-                  "Razorpay Test UPI escrow + HMAC-SHA256 verification",
-                  "Vector PDF audit report & official Resend email receipt",
+                  "Full-balance ledger (no ₹50k cap): Price − Token − Unpaid Challans",
+                  "Dynamic NPCI UPI 1.6 QR (exact or ₹1L tranche) + Razorpay escrow",
+                  "Branded PDF & PNG receipts (MV Act 1988) + permanent SOLD lock",
                 ],
-                badge: "Replay & double-spend safe",
+                badge: "Instant QR · Tamper-proof",
                 badgeClass: "bg-[#EBF5EE] text-[#15613C]",
               },
             ].map((s) => (
@@ -452,7 +460,14 @@ function renderSlideContent(slideNumber: number) {
               <div className="relative rounded-xl bg-[#23221F] border border-[#36342F] px-5 py-3.5 overflow-hidden">
                 <div className="absolute top-0 inset-x-0 h-[2px] bg-[#F0783E]" />
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-[17px] font-bold text-[#F3F2EE]">Tata Nexon XZ+ · 2022</div>
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      src="/car-logos/tata.png"
+                      alt="Tata Motors"
+                      className="h-6 w-8 object-contain select-none shrink-0"
+                    />
+                    <div className="text-[17px] font-bold text-[#F3F2EE]">Tata Nexon XZ+ · 2022</div>
+                  </div>
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#331917] text-[#F2746B] text-[11px] font-semibold">
                     <Lock className="w-3 h-3" /> Locked
                   </span>
@@ -557,11 +572,12 @@ function renderSlideContent(slideNumber: number) {
 
               <div className="rounded-xl bg-[#14241B] border border-[#244533] p-4">
                 <div className="font-mono text-[10px] font-semibold tracking-[0.14em] text-[#63C98F]">
-                  INSTANT RULE RE-EVALUATION
+                  ZERO-TRUST FIREWALL + LIVE UNLOCK
                 </div>
                 <p className="mt-1.5 text-[12px] text-[#F3F2EE] leading-relaxed">
-                  Upload verified ICICI Form 35 NOC PDF → LightOnOCR parses closure → DeBERTa-v3
-                  clears Rule 61 → Banner flips <strong>Locked → ✓ Safe</strong> live.
+                  Document Firewall rejects wrong-car or malicious PDFs (HTTP 422 + FRAUD_ALERT).
+                  Verified ICICI Form 35 PDF clears Rule 61 → Banner flips{" "}
+                  <strong>Locked → ✓ Safe</strong> live.
                 </p>
               </div>
             </div>
@@ -587,9 +603,9 @@ function renderSlideContent(slideNumber: number) {
                 c: "text-[#F0783E]",
               },
               {
-                stage: "INGEST · PDF OCR",
+                stage: "INGEST · PDF OCR + FAILOVER",
                 slug: "lightonai/LightOnOCR-2-1B",
-                desc: "Parses Bank Form 35 NOC, Parivahan e-Challan, Insurance & PUC PDFs",
+                desc: "Parses Form 35 NOC, Challan, Insurance & PUC PDFs (retry + GLM-OCR failover)",
                 c: "text-[#F0783E]",
               },
               {
@@ -645,8 +661,8 @@ function renderSlideContent(slideNumber: number) {
           </div>
 
           <div className="mt-3.5 rounded-lg bg-[#121211] border border-[#43413B] px-4 py-2.5 font-mono text-[11px] text-[#B4B2AA]">
-            Built-in 8-Model Live Health Prober (/api/sie-health · 15s cache) · Deterministic
-            offline fallback when SIE_API_KEY is absent
+            8-Model Live Health Prober (/api/sie-health · 15s cache) · PDF Cold-Start Failover ·
+            Graceful offline fallback
           </div>
         </SlideFrame>
       );
@@ -658,7 +674,7 @@ function renderSlideContent(slideNumber: number) {
           pageNum={6}
           kicker="05 · Deterministic Controls"
           headline="AI Extracts Evidence. Hard Rule Gates Decide When Money Moves."
-          subtitle="LLMs never hold unilateral payout authority—every deal clears three deterministic compliance gates before escrow can unlock."
+          subtitle="LLMs never hold unilateral payout authority—every deal clears three hard deterministic gates and a Zero-Trust Document Firewall."
         >
           <div className="grid grid-cols-3 gap-5">
             {[
@@ -666,12 +682,12 @@ function renderSlideContent(slideNumber: number) {
                 badge: "HARD LOCK · RULE 61",
                 badgeCls: "bg-[#FEE4E2] text-[#B42318]",
                 topBar: "bg-[#B42318]",
-                title: "Bank Loan & Form 35 NOC Gate",
+                title: "Loan NOC & Document Firewall",
                 invariant: "active_on_rc && !form_35_noc_verified → LOCK",
                 bullets: [
                   "Only verified PDF or photo OCR artifacts clear an active bank loan",
+                  "Zero-Trust Document Firewall blocks wrong slot, wrong car, PDF JS & injection (422)",
                   "Raw .txt uploads or seller voice promises (“loan closed”) are blocked",
-                  "Conflicting registration or chassis last-5 immediately locks payout",
                 ],
               },
               {
@@ -682,7 +698,7 @@ function renderSlideContent(slideNumber: number) {
                 invariant: "match_confidence < 0.75 → NEEDS_CLARIFICATION",
                 bullets: [
                   "Refuses to guess when an unlabelled ₹10k UPI arrives from an unknown sender",
-                  "Pauses for interactive Broker/Buyer split & sender confirmation",
+                  "Pauses for Broker/Buyer confirmation & keeps UPI QR locked until clear",
                   "Recomputes net payable and mints a fresh HMAC-signed dealStateToken",
                 ],
               },
@@ -736,7 +752,7 @@ function renderSlideContent(slideNumber: number) {
           pageNum={7}
           kicker="06 · Live Demonstration"
           headline="Verified Across 5 Real-World Indian Used-Car Scenarios"
-          subtitle="All 5 presets run live with interactive Form 35 / Insurance / PUC uploads, clarification resolution, guardrail checks, and audit trails."
+          subtitle="All 5 presets run live with 20 official transparent OEM logos, interactive document uploads, instant UPI QR & official receipts."
         >
           <div className="rounded-xl bg-white border border-[#DCD8CE] overflow-hidden">
             <div className="grid grid-cols-12 bg-[#F6F4EF] border-b border-[#DCD8CE] px-5 py-2.5 font-mono text-[10px] font-semibold tracking-[0.12em] text-[#75726A]">
@@ -750,6 +766,7 @@ function renderSlideContent(slideNumber: number) {
                 {
                   title: "Case 1 · All Papers Clear",
                   car: "Hyundai i20 Asta 2021",
+                  logo: "/car-logos/hyundai.png",
                   plate: "MH 12 AB 4589",
                   input: "RC photo + HDFC Form 35 NOC + Zero-challan + ₹50k UPI + Insurance & PUC",
                   badge: "✓ Safe · ₹4,35,000",
@@ -758,6 +775,7 @@ function renderSlideContent(slideNumber: number) {
                 {
                   title: "Case 2 · Marathi Voice + Slip",
                   car: "Honda City V MT 2021",
+                  logo: "/car-logos/honda.png",
                   plate: "MH 14 JK 7721",
                   input: "Marathi voice (“2021 chi silver City”) + handwritten slip + ₹2,000 challan",
                   badge: "✓ Challan Cut · ₹4,98,000",
@@ -766,6 +784,7 @@ function renderSlideContent(slideNumber: number) {
                 {
                   title: "Case 3 · Unknown UPI + Note",
                   car: "Maruti Swift ZXI 2020",
+                  logo: "/car-logos/maruti.png",
                   plate: "MH 01 DR 3310",
                   input: "Unlabelled ₹10k third-party UPI + smudged split (52% confidence)",
                   badge: "Clarify · Interactive Ask",
@@ -774,6 +793,7 @@ function renderSlideContent(slideNumber: number) {
                 {
                   title: "Case 4 · Bank Loan Pending",
                   car: "Tata Nexon XZ+ 2022",
+                  logo: "/car-logos/tata.png",
                   plate: "MH 02 EX 9012",
                   input: "Active ICICI loan on RC + voice asking for payout before sending Form 35",
                   badge: "Loan Locked · ₹4,20,000",
@@ -782,6 +802,7 @@ function renderSlideContent(slideNumber: number) {
                 {
                   title: "Case 5 · Rude Message Fixed",
                   car: "Tata Nexon XZ+ 2022",
+                  logo: "/car-logos/tata.png",
                   plate: "MH 02 EX 9012",
                   input: "Hostile draft threatening police case / calling seller “fraud / dhokhebaaz”",
                   badge: "Fixed · Guardrail Rewrite",
@@ -794,7 +815,14 @@ function renderSlideContent(slideNumber: number) {
                 >
                   <div className="col-span-3">
                     <div className="text-[12.5px] font-bold text-[#141413]">{c.title}</div>
-                    <div className="text-[11px] text-[#75726A]">{c.car}</div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#75726A]">
+                      <img
+                        src={c.logo}
+                        alt={c.car}
+                        className="h-3.5 w-5 object-contain select-none shrink-0"
+                      />
+                      <span className="truncate">{c.car}</span>
+                    </div>
                   </div>
                   <div className="col-span-2">
                     <HsrpPlate plate={c.plate} compact />
@@ -822,48 +850,51 @@ function renderSlideContent(slideNumber: number) {
           dark={true}
           pageNum={8}
           kicker="07 · End-to-End Trust Layer"
-          headline="Multi-Party Deal Rooms, Tamper-Proof Logs & Official Receipts"
-          subtitle="Built for real multi-party transactions between Brokers, Buyers, and Sellers—with server-enforced isolation and immutable proofs."
+          headline="Multi-Party Deal Rooms, Instant UPI QR & Official Receipts"
+          subtitle="Built for real Indian car deals between Brokers, Buyers & Sellers—with auth-gated codes, append-only logs, instant UPI QR & statutory receipts."
         >
           <div className="grid grid-cols-3 gap-5">
             {[
               {
                 tag: "ROLE SEPARATION",
                 tagCls: "bg-[#2C1B12] text-[#F0783E]",
-                title: "10-Char Share Codes & RBAC",
-                metricLabel: "PRIVATE INVITE CODE",
+                title: "Auth-Gated Codes & RBAC",
+                metricLabel: "SIGN-IN REQUIRED INVITE CODE",
                 metric: "GC8492X7A9",
                 metricCls: "text-[#F0783E]",
+                hasQr: false,
                 bullets: [
-                  "Supabase-backed private deals hidden from non-participants",
+                  "Sign-in required before joining private deals via 10-char share codes",
                   "Explicit Broker / Buyer / Seller role slots (409 hijack block)",
-                  "Sellers blocked server-side (403) from releasing escrow or editing terms",
+                  "Strict Seller Portal: RTO, Papers, Chat & Receipt — never Escrow (403)",
                 ],
               },
               {
                 tag: "IMMUTABLE TRAIL",
                 tagCls: "bg-[#2B1514] text-[#F2746B]",
                 title: "Tamper-Proof Per-Case Logs",
-                metricLabel: "PUT / PATCH / DELETE",
+                metricLabel: "PUT / PATCH / DELETE BLOCKED",
                 metric: "HTTP 405",
                 metricCls: "text-[#F2746B]",
+                hasQr: false,
                 bullets: [
                   "Append-only history visible to Broker, Buyer & Seller in IST",
-                  "Auto-labels VERIFIED_MATCH, DEAL_MISMATCH & FRAUD_ALERT",
+                  "Auto-labels VERIFIED_MATCH, DEAL_MISMATCH & Firewall FRAUD_ALERT",
                   "Server rules always override caller verdicts—cannot suppress alerts",
                 ],
               },
               {
-                tag: "SETTLEMENT PROOF",
+                tag: "INSTANT UPI QR & PROOF",
                 tagCls: "bg-[#14241B] text-[#63C98F]",
-                title: "Razorpay Escrow, PDF & Email",
-                metricLabel: "SIGNED RECEIPT & REPLAY GUARD",
-                metric: "HMAC-SHA256",
+                title: "NPCI UPI QR, Escrow & Receipts",
+                metricLabel: "HMAC-SHA256 + MV ACT 1988",
+                metric: "NPCI UPI 1.6",
                 metricCls: "text-[#63C98F]",
+                hasQr: true,
                 bullets: [
-                  "Razorpay Test UPI order & timing-safe HMAC verification",
-                  "409 Conflict replay guard & server-side double-spend lock",
-                  "Downloadable vector PDF audit summaries (jsPDF) + Resend emails",
+                  "Dynamic UPI QR (exact balance or ₹1L tranche) + full-balance Razorpay escrow",
+                  "Branded PDF & PNG receipts with car logo, HSRP plate & Indian rupee words",
+                  "Cites MV Act 1988 Sec. 50/51/157 & Rule 61 + TEST/DEMO tag & SOLD lock",
                 ],
               },
             ].map((p) => (
@@ -877,15 +908,26 @@ function renderSlideContent(slideNumber: number) {
                   {p.tag}
                 </span>
                 <h3 className="mt-3 text-[16px] font-bold text-[#F3F2EE]">{p.title}</h3>
-                <div className="mt-3 rounded-lg bg-[#121211] border border-[#43413B] px-3.5 py-2.5">
-                  <div className="font-mono text-[9px] tracking-[0.12em] text-[#9C9A92]">
-                    {p.metricLabel}
+                <div className="mt-3 rounded-lg bg-[#121211] border border-[#43413B] px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[8.5px] tracking-[0.11em] text-[#9C9A92]">
+                      {p.metricLabel}
+                    </div>
+                    <div className={`mt-0.5 font-mono text-[17px] font-bold ${p.metricCls}`}>
+                      {p.metric}
+                    </div>
                   </div>
-                  <div className={`mt-0.5 font-mono text-[18px] font-bold ${p.metricCls}`}>
-                    {p.metric}
-                  </div>
+                  {p.hasQr && upiQrDataUrl && (
+                    <div className="p-1 rounded bg-white shrink-0">
+                      <img
+                        src={upiQrDataUrl}
+                        alt="Sample NPCI UPI 1.6 Escrow QR"
+                        className="w-12 h-12 object-contain block"
+                      />
+                    </div>
+                  )}
                 </div>
-                <ul className="mt-4 space-y-2.5 text-[12px] text-[#B4B2AA] leading-snug">
+                <ul className="mt-4 space-y-2.5 text-[11.8px] text-[#B4B2AA] leading-snug">
                   {p.bullets.map((b) => (
                     <li key={b} className="flex gap-2">
                       <span className="text-[#F0783E] font-bold">·</span>
@@ -906,14 +948,14 @@ function renderSlideContent(slideNumber: number) {
           pageNum={9}
           kicker="08 · Engineering & Security"
           headline="Production-Hardened Stack — Audited & Verified End to End"
-          subtitle="Next.js 14.2.35 (TypeScript) · Tailwind CSS · Superlinked SIE Serverless · Supabase · Razorpay · jsPDF · Resend."
+          subtitle="Next.js 14.2.35 (TypeScript) · Tailwind CSS · Superlinked SIE · Supabase · NPCI UPI QR · Razorpay · jsPDF · Resend."
         >
           <div className="grid grid-cols-4 gap-4 mb-5">
             {[
-              { val: "43 / 43", label: "Automated Security & Rule Tests", ok: true },
+              { val: "51 / 51", label: "Security, Rule & UPI QR Tests", ok: true },
               { val: "8+ Models", label: "Verified SIE Serverless Models", ok: false },
               { val: "13 APIs", label: "Zero-Trust Hardened Route Handlers", ok: false },
-              { val: "3 Languages", label: "English · हिन्दी · मराठी UI", ok: false },
+              { val: "20 OEMs", label: "Official Transparent Car Logos", ok: false },
             ].map((m) => (
               <div
                 key={m.label}
@@ -937,13 +979,13 @@ function renderSlideContent(slideNumber: number) {
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>CYBERSECURITY &amp; INTEGRITY CONTROLS</span>
               </div>
-              <ul className="mt-3 space-y-2.5 text-[12px] text-[#141413]">
+              <ul className="mt-3 space-y-2.5 text-[11.8px] text-[#141413]">
                 {[
-                  "Verified Supabase Bearer auth — rejects unsigned userId spoofing (401)",
-                  "Server-canonical deal pricing on /api/analyze — ignores tampered client JSON",
-                  "Magic-byte (%PDF-, PNG, JPEG) + HTML/SVG active-content upload screening",
-                  "HMAC-SHA256 stateless approval tokens + double-spend & replay protection",
-                  "Automated PII redaction (Aadhaar, PAN, phone) + HTTP security headers",
+                  "Sign-in required for private share-code joins & Supabase Bearer auth (401)",
+                  "Zero-Trust Document Firewall: magic-byte, PDF JS, slot & injection checks (422)",
+                  "Server-canonical pricing & NPCI UPI 1.6 validation (no unsigned mode=02)",
+                  "HMAC-SHA256 approval tokens, 409 replay guard & permanent SOLD lock",
+                  "Automated PII redaction (Aadhaar/PAN/phone) + explicit TEST/DEMO tagging",
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-[#15613C] shrink-0 mt-0.5" />
@@ -955,15 +997,15 @@ function renderSlideContent(slideNumber: number) {
 
             <div className="rounded-xl bg-white border border-[#DCD8CE] p-5">
               <div className="font-mono text-[10.5px] font-semibold tracking-[0.14em] text-[#15613C]">
-                BUILT-IN INDIAN CONSUMER UTILITIES
+                INDIAN COMPLIANCE &amp; CONSUMER UTILITIES
               </div>
-              <ul className="mt-3 space-y-2.5 text-[12px] text-[#141413]">
+              <ul className="mt-3 space-y-2.5 text-[11.8px] text-[#141413]">
                 {[
-                  "Full Vahan Car Kundli lookup for standard Indian & Bharat (BH) plates",
-                  "2FA seller-document comparison against official Vahan registration data",
-                  "Ownership History Timeline (1st / 2nd / 3rd owner risk signaling)",
-                  "Own-Car Escrow Calculator & interactive RTO transfer document checklist",
-                  "Dual-theme UI (RC Paper Light / Matte Cluster Dark) + zero-config fallback",
+                  "Vahan Car Kundli for Indian & BH plates + 1st/2nd/3rd owner timeline",
+                  "Instant UPI Escrow QR (exact or ₹1L tranche, VPA override, QR PNG export)",
+                  "Official PDF & PNG receipts citing MV Act 1988 Sec. 50/51/157 & Rule 61",
+                  "Dedicated 5th Receipt Tab for Broker, Buyer & Seller + Resend email",
+                  "English · हिन्दी · मराठी UI, RC Paper / Matte Dark themes & offline fallback",
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-[#15613C] shrink-0 mt-0.5" />
@@ -1000,9 +1042,9 @@ function renderSlideContent(slideNumber: number) {
             <h2 className="mt-6 text-[32px] font-bold tracking-[-0.02em] text-[#F3F2EE] font-display">
               Safe Used-Car Deals Without the 15% Dealer Tax.
             </h2>
-            <p className="mt-2.5 text-[14.5px] text-[#B4B2AA] max-w-[740px]">
-              Ready for live demo across all 5 cases, custom plate checks, Form 35 NOC unlock &amp;
-              Qwen3Guard screening.
+            <p className="mt-2.5 text-[14px] text-[#B4B2AA] max-w-[780px]">
+              Ready for live demo across all 5 cases, Document Firewall, Instant UPI QR, Official
+              PDF/PNG Receipts &amp; 51/51 verified tests.
             </p>
           </div>
 
@@ -1038,6 +1080,34 @@ function renderSlideContent(slideNumber: number) {
 export default function PitchDeckPage() {
   const [current, setCurrent] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const payload = buildUpiPaymentUri({
+      amountInr: 435000,
+      dealId: "CASE1",
+      registrationNumber: "MH12AB4589",
+      payeeVpa: "gaadiclear.demo@upi",
+      payeeName: "GaadiClear Escrow Demo",
+    });
+    if (!payload.valid) return;
+    QRCode.toDataURL(payload.uri, {
+      width: 220,
+      margin: 1,
+      errorCorrectionLevel: "M",
+      color: { dark: "#141413", light: "#FFFFFF" },
+    })
+      .then((url) => {
+        if (active) setUpiQrDataUrl(url);
+      })
+      .catch(() => {
+        // Non-blocking fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const prevSlide = useCallback(() => {
     setCurrent((c) => Math.max(1, c - 1));
@@ -1156,7 +1226,7 @@ export default function PitchDeckPage() {
           data-testid="pitch-slide-stage"
           className="w-full max-w-[1180px] aspect-[16/9] rounded-xl overflow-hidden border border-[#2C2B27] shadow-2xl"
         >
-          {renderSlideContent(current)}
+          {renderSlideContent(current, upiQrDataUrl)}
         </div>
 
         {/* Slide Switcher Strip */}
@@ -1194,7 +1264,7 @@ export default function PitchDeckPage() {
             key={s.id}
             className="w-[100vw] h-[100vh] break-after-page overflow-hidden"
           >
-            {renderSlideContent(s.id)}
+            {renderSlideContent(s.id, upiQrDataUrl)}
           </section>
         ))}
       </div>

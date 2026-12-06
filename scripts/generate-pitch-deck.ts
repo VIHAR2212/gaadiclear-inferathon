@@ -1,10 +1,13 @@
 import path from "path";
 import fs from "fs";
 import PptxGenJS from "pptxgenjs";
+import QRCode from "qrcode";
+import { buildUpiPaymentUri } from "../src/lib/escrow/upi-qr";
 
 const ROOT = process.cwd();
 const LOGO_LIGHT = path.join(ROOT, "public/brand/gaadiclear-logo-light.png");
 const LOGO_DARK = path.join(ROOT, "public/brand/gaadiclear-logo-dark.png");
+const CAR_LOGOS_DIR = path.join(ROOT, "public/car-logos");
 const OUTPUT_PPTX = path.join(ROOT, "public/GaadiClear-Pitch-Deck.pptx");
 
 // Exact GaadiClear Design Tokens (matching src/app/globals.css)
@@ -69,6 +72,33 @@ type ThemeTokens = typeof LIGHT;
 
 function getTheme(dark: boolean): ThemeTokens {
   return dark ? DARK : LIGHT;
+}
+
+function addContainedPng(
+  slide: PptxGenJS.Slide,
+  imgPath: string,
+  box: { x: number; y: number; w: number; h: number }
+) {
+  if (!fs.existsSync(imgPath)) return;
+  const buf = fs.readFileSync(imgPath);
+  const pxW = buf.readUInt32BE(16);
+  const pxH = buf.readUInt32BE(20);
+  const ratio = pxW > 0 && pxH > 0 ? pxW / pxH : 1;
+  let drawW = box.w;
+  let drawH = drawW / ratio;
+  if (drawH > box.h) {
+    drawH = box.h;
+    drawW = drawH * ratio;
+  }
+  const drawX = box.x + (box.w - drawW) / 2;
+  const drawY = box.y + (box.h - drawH) / 2;
+  slide.addImage({
+    path: imgPath,
+    x: drawX,
+    y: drawY,
+    w: drawW,
+    h: drawH,
+  });
 }
 
 function addSlideChrome(
@@ -404,6 +434,24 @@ async function generateDeck() {
   pptx.subject = "Infer-a-Thon Track 1 — Agentic Businesses in India (Superlinked SIE Serverless)";
   pptx.title = "GaadiClear — Pitch Deck";
 
+  // Pre-generate real NPCI UPI 1.6 QR PNG for Slide 8 (Settlement Proof)
+  const sampleUpi = buildUpiPaymentUri({
+    amountInr: 435000,
+    dealId: "CASE1",
+    registrationNumber: "MH12AB4589",
+    payeeVpa: "gaadiclear.demo@upi",
+    payeeName: "GaadiClear Escrow Demo",
+  });
+  if (!sampleUpi.valid) {
+    throw new Error(`Invalid sample UPI URI: ${sampleUpi.error}`);
+  }
+  const sampleUpiQrDataUrl = await QRCode.toDataURL(sampleUpi.uri, {
+    width: 240,
+    margin: 1,
+    errorCorrectionLevel: "M",
+    color: { dark: "#141413", light: "#FFFFFF" },
+  });
+
   // =========================================================================
   // SLIDE 1 — COVER (DARK · Matte Instrument Cluster)
   // =========================================================================
@@ -504,7 +552,7 @@ async function generateDeck() {
 
     // Concise Subtitle
     slide.addText(
-      "Turning messy WhatsApp RC photos, bank Form 35 NOC PDFs, UPI screenshots & Marathi/Hindi voice notes into verified escrow payouts.",
+      "Turning messy WhatsApp RC photos, bank Form 35 NOC PDFs, UPI screenshots & Marathi/Hindi voice notes into verified instant UPI QR & escrow payouts.",
       {
         x: 1.8,
         y: 5.14,
@@ -528,9 +576,9 @@ async function generateDeck() {
 
     const footerStats = [
       { label: "AI BACKBONE", value: "8+ Specialist SIE Models" },
-      { label: "LANGUAGES", value: "English · हिन्दी · मराठी" },
-      { label: "COMPLIANCE", value: "Motor Vehicles Rule 61" },
-      { label: "VERIFICATION", value: "43/43 Automated Tests" },
+      { label: "PAYMENTS & PROOF", value: "NPCI UPI QR · PDF/PNG" },
+      { label: "COMPLIANCE", value: "MV Act 1988 · Rule 61" },
+      { label: "VERIFICATION", value: "51/51 Automated Tests" },
     ];
     footerStats.forEach((st, idx) => {
       const fx = 0.75 + idx * 3.0;
@@ -718,34 +766,44 @@ async function generateDeck() {
       dark: false,
       pageNum: 3,
       kicker: "02 · The Solution",
-      headline: "From Messy Deal Stream to Safe Escrow in 4 Guided Steps",
+      headline: "From Messy Deal Stream to Safe Escrow & Receipt in 5 Tabs",
       subtitle:
-        "No overcrowded dashboard—GaadiClear walks buyers, sellers, and brokers through one crisp decision per step in English, हिन्दी, or मराठी.",
+        "No overcrowded dashboard—GaadiClear guides buyers, sellers, and brokers through one crisp decision per step in English, हिन्दी, or मराठी.",
     });
 
-    // Top Stepper Bar matching actual app UI
-    const stepLabels = ["1 · RTO Check", "2 · Sent Papers", "3 · Guarded Chat", "4 · Safe Pay"];
+    // Top 5-Tab Stepper Bar matching actual live app UI
+    const stepLabels = [
+      "1 · RTO Check",
+      "2 · Sent Papers",
+      "3 · Guarded Chat",
+      "4 · Safe Pay",
+      "5 · Receipt",
+    ];
     stepLabels.forEach((lbl, idx) => {
-      const sx = 0.65 + idx * 3.08;
+      const sx = 0.65 + idx * 2.44;
       const isFirst = idx === 0;
+      const isReceipt = idx === 4;
       slide.addText(lbl, {
         x: sx,
         y: 1.84,
-        w: 2.8,
+        w: 2.27,
         h: 0.34,
         align: "center",
         fontFace: FONT_SANS,
-        fontSize: 11.5,
+        fontSize: 11,
         bold: true,
-        color: isFirst ? LIGHT.accent : LIGHT.secondary,
+        color: isFirst ? LIGHT.accent : isReceipt ? LIGHT.okInk : LIGHT.secondary,
       });
       slide.addShape("rect", {
         x: sx,
         y: 2.2,
-        w: 2.8,
+        w: 2.27,
         h: isFirst ? 0.045 : 0.02,
-        fill: { color: isFirst ? LIGHT.accent : LIGHT.borderStrong },
-        line: { color: isFirst ? LIGHT.accent : LIGHT.borderStrong, width: 0 },
+        fill: { color: isFirst ? LIGHT.accent : isReceipt ? LIGHT.okInk : LIGHT.borderStrong },
+        line: {
+          color: isFirst ? LIGHT.accent : isReceipt ? LIGHT.okInk : LIGHT.borderStrong,
+          width: 0,
+        },
       });
     });
 
@@ -754,9 +812,9 @@ async function generateDeck() {
         num: "STEP 01",
         title: "RTO & 5 Mandatory Checks",
         points: [
-          "Instant Vahan Car Kundli for any Indian or BH plate",
-          "Ownership timeline (1st / 2nd / 3rd owner risk)",
-          "5 gates: RC/Chassis, Loan NOC, Challans & UPI, Insurance, PUC",
+          "Instant Vahan Car Kundli for any Indian or BH plate + owner history",
+          "Two-line Vahan vs. Physical Paper audit (RC, Loan NOC, Challans, Ins., PUC)",
+          "Zero-Trust Document Firewall blocks fake PDFs & wrong-vehicle uploads",
         ],
         outcome: "Blocks unsafe deals early",
         tone: "accent" as const,
@@ -784,14 +842,14 @@ async function generateDeck() {
         tone: "warn" as const,
       },
       {
-        num: "STEP 04",
-        title: "Human-Approved Payout",
+        num: "STEP 04 & 05",
+        title: "Instant UPI QR & Receipt",
         points: [
-          "Auto-calculates: Agreed Price − Token − Unpaid Challans",
-          "Razorpay Test UPI escrow lock + HMAC-SHA256 verification",
-          "Downloads vector PDF audit report & sends email receipt",
+          "Full-balance ledger (no ₹50k cap): Price − Token − Unpaid Challans",
+          "Dynamic NPCI UPI 1.6 QR (exact or ₹1L tranche) + Razorpay escrow",
+          "Branded PDF & PNG receipts (MV Act 1988) + permanent SOLD lock",
         ],
-        outcome: "Double-spend & replay safe",
+        outcome: "Instant QR · Tamper-proof",
         tone: "ok" as const,
       },
     ];
@@ -884,10 +942,18 @@ async function generateDeck() {
       topAccentColor: DARK.accent,
     });
 
-    slide.addText("Tata Nexon XZ+ · 2022", {
+    // Transparent Official Tata OEM Logo beside Car Name
+    addContainedPng(slide, path.join(CAR_LOGOS_DIR, "tata.png"), {
       x: lx + 0.24,
       y: 2.06,
-      w: 3.8,
+      w: 0.44,
+      h: 0.34,
+    });
+
+    slide.addText("Tata Nexon XZ+ · 2022", {
+      x: lx + 0.78,
+      y: 2.06,
+      w: 3.4,
       h: 0.36,
       fontFace: FONT_SANS,
       fontSize: 16,
@@ -1096,10 +1162,10 @@ async function generateDeck() {
       borderColor: "244533",
     });
 
-    slide.addText("INSTANT RULE RE-EVALUATION", {
+    slide.addText("ZERO-TRUST FIREWALL + LIVE UNLOCK", {
       x: rx + 0.24,
       y: 5.4,
-      w: 4.8,
+      w: 4.9,
       h: 0.24,
       fontFace: FONT_MONO,
       fontSize: 9,
@@ -1108,14 +1174,14 @@ async function generateDeck() {
       color: DARK.okInk,
     });
     slide.addText(
-      "Upload verified ICICI Form 35 NOC PDF → LightOnOCR-2-1B parses closure → DeBERTa-v3 clears Rule 61 → Status flips Locked → ✓ Safe in real time.",
+      "Document Firewall rejects wrong-car or malicious PDFs (HTTP 422 + FRAUD_ALERT). Verified ICICI Form 35 PDF clears Rule 61 → Locked flips to ✓ Safe live.",
       {
         x: rx + 0.24,
         y: 5.7,
         w: rw - 0.48,
-        h: 0.84,
+        h: 0.86,
         fontFace: FONT_SANS,
-        fontSize: 11.2,
+        fontSize: 11,
         color: DARK.ink,
       }
     );
@@ -1143,9 +1209,9 @@ async function generateDeck() {
         tone: "accent" as const,
       },
       {
-        stage: "INGEST · PDF OCR",
+        stage: "INGEST · PDF OCR + FAILOVER",
         slug: "lightonai/LightOnOCR-2-1B",
-        role: "Parses Bank Form 35 NOC, Parivahan e-Challan, Insurance & PUC PDFs",
+        role: "Parses Form 35 NOC, Challan, Insurance & PUC PDFs (retry + GLM-OCR failover)",
         tone: "accent" as const,
       },
       {
@@ -1253,7 +1319,7 @@ async function generateDeck() {
       borderColor: DARK.borderStrong,
     });
     slide.addText(
-      "Built-in 8-Model Live Health Prober (/api/sie-health, 15s cache)  ·  Graceful offline deterministic fallback when SIE_API_KEY is absent",
+      "8-Model Live Health Prober (/api/sie-health, 15s cache)  ·  PDF Cold-Start Failover  ·  Graceful Offline Fallback",
       {
         x: 0.88,
         y: 6.38,
@@ -1278,19 +1344,19 @@ async function generateDeck() {
       kicker: "05 · Deterministic Controls",
       headline: "AI Extracts Evidence. Hard Rule Gates Decide When Money Moves.",
       subtitle:
-        "LLMs never hold unilateral authority over payouts—every deal must clear three non-negotiable deterministic gates before escrow can unlock.",
+        "LLMs never hold unilateral authority over payouts—every deal must clear three hard deterministic gates and a Zero-Trust Document Firewall.",
     });
 
     const gates = [
       {
         badge: "HARD LOCK · RULE 61",
         tone: "danger" as const,
-        title: "Bank Loan & Form 35 NOC Gate",
-        rule: "active_on_rc === true && !form_35_noc_verified  →  payout_unlocked = false",
+        title: "Loan NOC & Document Firewall",
+        rule: "active_on_rc && !form_35_noc_verified  →  payout_unlocked = false",
         bullets: [
           "Only verified PDF or photo OCR artifacts can clear an active bank loan",
-          "Raw .txt uploads or seller voice claims (“loan closed, trust me”) are rejected",
-          "Conflicting registration or chassis last-5 immediately locks payout",
+          "Zero-Trust Document Firewall blocks wrong slot, wrong car, PDF JS & prompt injection (422)",
+          "Raw .txt uploads or seller voice claims (“loan closed”) are immediately locked",
         ],
       },
       {
@@ -1300,7 +1366,7 @@ async function generateDeck() {
         rule: "match_confidence < 0.75 || unknown_upi_sender  →  NEEDS_CLARIFICATION",
         bullets: [
           "Refuses to hallucinate when a ₹10k UPI arrives from an unlinked account",
-          "Pauses in interactive clarification so Buyer/Broker confirm split in writing",
+          "Pauses in interactive clarification & keeps UPI QR locked until confirmed",
           "Recomputes exact net payable and issues a fresh signed dealStateToken",
         ],
       },
@@ -1402,7 +1468,7 @@ async function generateDeck() {
       kicker: "06 · Live Demonstration",
       headline: "Verified Across 5 Real-World Indian Used-Car Scenarios",
       subtitle:
-        "Every preset runs live in the browser with interactive uploads, clarification controls, guardrail testing, and full audit logs.",
+        "Every preset runs live with 20 official transparent OEM logos, interactive document uploads, instant UPI QR & official receipts.",
     });
 
     // Clean Ledger Container
@@ -1448,6 +1514,7 @@ async function generateDeck() {
       {
         title: "Case 1 · All Papers Clear",
         car: "Hyundai i20 Asta 2021",
+        logo: "hyundai.png",
         plate: "MH 12 AB 4589",
         input: "RC photo + HDFC Form 35 NOC + Zero-challan + ₹50k UPI + Insurance & PUC",
         badge: "✓ Safe · ₹4,35,000",
@@ -1456,6 +1523,7 @@ async function generateDeck() {
       {
         title: "Case 2 · Marathi Voice + Slip",
         car: "Honda City V MT 2021",
+        logo: "honda.png",
         plate: "MH 14 JK 7721",
         input: "Marathi voice (“2021 chi silver City”) + handwritten slip + ₹2,000 challan",
         badge: "✓ Challan Cut · ₹4,98,000",
@@ -1464,6 +1532,7 @@ async function generateDeck() {
       {
         title: "Case 3 · Unknown UPI + Note",
         car: "Maruti Swift ZXI 2020",
+        logo: "maruti.png",
         plate: "MH 01 DR 3310",
         input: "Unlabelled ₹10k third-party UPI + smudged challan split (52% confidence)",
         badge: "Clarify · Interactive Ask",
@@ -1472,6 +1541,7 @@ async function generateDeck() {
       {
         title: "Case 4 · Bank Loan Pending",
         car: "Tata Nexon XZ+ 2022",
+        logo: "tata.png",
         plate: "MH 02 EX 9012",
         input: "Active ICICI loan on RC + voice asking for payout before sending Form 35",
         badge: "Loan Locked · ₹4,20,000",
@@ -1480,6 +1550,7 @@ async function generateDeck() {
       {
         title: "Case 5 · Rude Message Fixed",
         car: "Tata Nexon XZ+ 2022",
+        logo: "tata.png",
         plate: "MH 02 EX 9012",
         input: "Hostile draft threatening police case / calling seller “fraud / dhokhebaaz”",
         badge: "Fixed · Guardrail Rewrite",
@@ -1501,7 +1572,7 @@ async function generateDeck() {
 
       slide.addText(c.title, {
         x: 0.88,
-        y: ry + 0.04,
+        y: ry + 0.03,
         w: 2.55,
         h: 0.28,
         fontFace: FONT_SANS,
@@ -1509,10 +1580,19 @@ async function generateDeck() {
         bold: true,
         color: LIGHT.ink,
       });
-      slide.addText(c.car, {
+
+      // Official transparent OEM logo beside car model
+      addContainedPng(slide, path.join(CAR_LOGOS_DIR, c.logo), {
         x: 0.88,
         y: ry + 0.34,
-        w: 2.55,
+        w: 0.34,
+        h: 0.24,
+      });
+
+      slide.addText(c.car, {
+        x: 1.28,
+        y: ry + 0.34,
+        w: 2.15,
         h: 0.24,
         fontFace: FONT_SANS,
         fontSize: 9.8,
@@ -1562,22 +1642,23 @@ async function generateDeck() {
       dark: true,
       pageNum: 8,
       kicker: "07 · End-to-End Trust Layer",
-      headline: "Multi-Party Deal Rooms, Tamper-Proof Logs & Official Receipts",
+      headline: "Multi-Party Deal Rooms, Instant UPI QR & Official Receipts",
       subtitle:
-        "Beyond single-screen AI analysis—engineered for real multi-party Indian car deals between Brokers, Buyers, and Sellers.",
+        "Built for real Indian car deals between Brokers, Buyers & Sellers—with auth-gated codes, append-only logs, instant UPI QR & statutory receipts.",
     });
 
     const pillars = [
       {
         tag: "ROLE SEPARATION",
         tone: "accent" as const,
-        title: "10-Char Share Codes & RBAC",
+        title: "Auth-Gated Codes & RBAC",
         highlight: "GC8492X7A9",
-        highlightLabel: "PRIVATE DEAL INVITE CODE",
+        highlightLabel: "SIGN-IN REQUIRED INVITE CODE",
+        hasQr: false,
         bullets: [
-          "Supabase-backed private deals invisible to non-participants",
+          "Sign-in required before joining private deals via 10-char share codes",
           "Explicit Broker / Buyer / Seller slot claiming (409 hijack block)",
-          "Sellers cannot edit terms without permission or release escrow (403)",
+          "Strict Seller Portal: RTO, Papers, Chat & Receipt — never Escrow (403)",
         ],
       },
       {
@@ -1586,22 +1667,24 @@ async function generateDeck() {
         title: "Tamper-Proof Per-Case Logs",
         highlight: "HTTP 405",
         highlightLabel: "PUT / PATCH / DELETE BLOCKED",
+        hasQr: false,
         bullets: [
           "Append-only history visible to Broker, Buyer & Seller with IST timestamps",
-          "Automatic VERIFIED_MATCH, DEAL_MISMATCH & FRAUD_ALERT verdicts",
+          "Auto-labels VERIFIED_MATCH, DEAL_MISMATCH & Firewall FRAUD_ALERT",
           "Server rules always override caller verdicts—cannot downgrade alerts",
         ],
       },
       {
-        tag: "SETTLEMENT PROOF",
+        tag: "INSTANT UPI QR & PROOF",
         tone: "ok" as const,
-        title: "Razorpay Escrow, PDF & Email",
-        highlight: "HMAC-SHA256",
-        highlightLabel: "SIGNED RECEIPT & REPLAY GUARD",
+        title: "NPCI UPI QR, Escrow & Receipts",
+        highlight: "NPCI UPI 1.6",
+        highlightLabel: "HMAC-SHA256 + MV ACT 1988",
+        hasQr: true,
         bullets: [
-          "Razorpay Test UPI escrow order & timing-safe signature verification",
-          "409 Conflict replay guard & server-side double-spend lock",
-          "Downloadable vector PDF audit summaries (jsPDF) + Resend email receipts",
+          "Dynamic UPI QR (exact balance or ₹1L tranche) + full-balance Razorpay escrow",
+          "Branded PDF & PNG receipts with car logo, HSRP plate & Indian rupee words",
+          "Cites MV Act 1988 Sec. 50/51/157 & Rule 61 + TEST/DEMO tag & SOLD lock",
         ],
       },
     ];
@@ -1621,7 +1704,7 @@ async function generateDeck() {
       addStatusBadge(slide, {
         x: px + 0.24,
         y: 2.12,
-        w: 1.65,
+        w: 1.85,
         h: 0.28,
         text: p.tag,
         tone: p.tone,
@@ -1649,23 +1732,25 @@ async function generateDeck() {
         fill: DARK.strip,
         borderColor: DARK.borderStrong,
       });
+
+      const textW = p.hasQr ? 2.22 : 3.06;
       slide.addText(p.highlightLabel, {
         x: px + 0.38,
         y: 3.22,
-        w: 3.06,
+        w: textW,
         h: 0.2,
         fontFace: FONT_MONO,
-        fontSize: 8,
+        fontSize: 7.8,
         color: "9C9A92",
-        charSpacing: 1.2,
+        charSpacing: 1.1,
       });
       slide.addText(p.highlight, {
         x: px + 0.38,
         y: 3.46,
-        w: 3.06,
+        w: textW,
         h: 0.4,
         fontFace: FONT_MONO,
-        fontSize: 16.5,
+        fontSize: 16,
         bold: true,
         color:
           p.tone === "ok"
@@ -1675,6 +1760,16 @@ async function generateDeck() {
             : DARK.accent,
       });
 
+      if (p.hasQr) {
+        slide.addImage({
+          data: sampleUpiQrDataUrl,
+          x: px + 2.74,
+          y: 3.19,
+          w: 0.72,
+          h: 0.72,
+        });
+      }
+
       p.bullets.forEach((b, bIdx) => {
         slide.addText(`•  ${b}`, {
           x: px + 0.24,
@@ -1682,7 +1777,7 @@ async function generateDeck() {
           w: 3.34,
           h: 0.74,
           fontFace: FONT_SANS,
-          fontSize: 10.8,
+          fontSize: 10.6,
           color: DARK.secondary,
           valign: "top",
         });
@@ -1701,15 +1796,15 @@ async function generateDeck() {
       kicker: "08 · Engineering & Security",
       headline: "Production-Hardened Stack — Audited & Verified End to End",
       subtitle:
-        "Next.js 14.2.35 (TypeScript) + Tailwind CSS + Superlinked SIE + Supabase + Razorpay + jsPDF + Resend.",
+        "Next.js 14.2.35 (TypeScript) · Tailwind CSS · Superlinked SIE · Supabase · NPCI UPI QR · Razorpay · jsPDF · Resend.",
     });
 
     // 4 Real Verified Quantitative Anchors
     const metrics = [
-      { val: "43 / 43", label: "Automated Security & Rule Tests Passing" },
+      { val: "51 / 51", label: "Security, Rule & UPI QR Tests Passing" },
       { val: "8+ Models", label: "Verified SIE Serverless Open Models" },
       { val: "13 APIs", label: "Zero-Trust Hardened Route Handlers" },
-      { val: "3 Languages", label: "English · हिन्दी · मराठी Full Support" },
+      { val: "20 OEMs", label: "Official Transparent Car Brand Logos" },
     ];
 
     metrics.forEach((m, idx) => {
@@ -1763,11 +1858,11 @@ async function generateDeck() {
     });
 
     const secItems = [
-      "Verified Supabase Bearer auth — blocks unsigned userId spoofing (401)",
-      "Server-canonical deal pricing on /api/analyze — ignores tampered client JSON",
-      "Magic-byte (%PDF-, PNG, JPEG) + HTML/SVG active-content upload blocking",
-      "HMAC-SHA256 stateless approval tokens + double-spend & replay locks",
-      "Automated PII redaction (Aadhaar, PAN, phone) + HTTP security headers",
+      "Sign-in required for private share-code joins & Supabase Bearer auth (401)",
+      "Zero-Trust Document Firewall: magic-byte, PDF JS, slot & injection checks (422)",
+      "Server-canonical pricing & NPCI UPI 1.6 validation (no unsigned mode=02)",
+      "HMAC-SHA256 approval tokens, 409 replay guard & permanent SOLD lock",
+      "Automated PII redaction (Aadhaar/PAN/phone) + explicit TEST/DEMO tagging",
     ];
     secItems.forEach((item, i) => {
       slide.addText(`✓  ${item}`, {
@@ -1776,7 +1871,7 @@ async function generateDeck() {
         w: 5.38,
         h: 0.44,
         fontFace: FONT_SANS,
-        fontSize: 10.8,
+        fontSize: 10.6,
         color: LIGHT.ink,
       });
     });
@@ -1788,7 +1883,7 @@ async function generateDeck() {
       h: 3.28,
       dark: false,
     });
-    slide.addText("EXTRA INDIAN CONSUMER UTILITIES BUILT IN", {
+    slide.addText("INDIAN COMPLIANCE & CONSUMER UTILITIES", {
       x: 7.05,
       y: 3.64,
       w: 5.3,
@@ -1801,11 +1896,11 @@ async function generateDeck() {
     });
 
     const extraItems = [
-      "Full Vahan Car Kundli lookup for standard Indian & Bharat (BH) plates",
-      "2FA seller-document comparison against official Vahan registration profiles",
-      "Ownership History Timeline (1st / 2nd / 3rd owner risk signaling)",
-      "Own-Car Escrow Calculator & interactive RTO transfer document checklist",
-      "Dual-theme UI (RC Paper Light / Matte Cluster Dark) + zero-config fallback",
+      "Vahan Car Kundli for Indian & BH plates + 1st/2nd/3rd owner timeline",
+      "Instant UPI Escrow QR (exact or ₹1L tranche, VPA override, QR PNG export)",
+      "Official PDF & PNG receipts citing MV Act 1988 Sec. 50/51/157 & Rule 61",
+      "Dedicated 5th Receipt Tab for Broker, Buyer & Seller + Resend email",
+      "English · हिन्दी · मराठी UI, RC Paper / Matte Dark themes & offline fallback",
     ];
     extraItems.forEach((item, i) => {
       slide.addText(`✓  ${item}`, {
@@ -1814,7 +1909,7 @@ async function generateDeck() {
         w: 5.38,
         h: 0.44,
         fontFace: FONT_SANS,
-        fontSize: 10.8,
+        fontSize: 10.6,
         color: LIGHT.ink,
       });
     });
@@ -1885,15 +1980,15 @@ async function generateDeck() {
     });
 
     slide.addText(
-      "Ready for live demo across all 5 cases, custom plate checks, Form 35 NOC unlock & Qwen3Guard screening.",
+      "Ready for live demo across all 5 cases, Document Firewall, Instant UPI QR, Official PDF/PNG Receipts & 51/51 verified tests.",
       {
-        x: 1.6,
+        x: 1.5,
         y: 4.86,
-        w: 10.133,
+        w: 10.333,
         h: 0.44,
         align: "center",
         fontFace: FONT_SANS,
-        fontSize: 13.5,
+        fontSize: 13.2,
         color: DARK.secondary,
       }
     );
