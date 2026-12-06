@@ -3254,16 +3254,42 @@ test("generateOfficialReceiptPdfBytes outputs a valid single-page vector PDF wit
     rawPdf.includes("Rupees Four Lakh Fifty Thousand Only"),
     "Indian Rupee amount in words missing from PDF"
   );
+  assert.ok(rawPdf.includes("Motor Vehicles Act, 1988"), "Motor Vehicles Act 1988 citation missing");
   assert.ok(rawPdf.includes("Rule 61"), "RTO Rule 61 declaration missing from PDF");
   assert.ok(
     rawPdf.includes("hmac_sha256_99887766554433221100aabbccddeeff"),
     "HMAC signature missing from PDF"
   );
+
+  // Demo payment IDs must clearly display TEST / DEMO MODE rather than live bank settlement
+  const demoPdf = generateOfficialReceiptPdfBytes({
+    receiptId: "RCPT-DEMO-01",
+    caseId: "case-1",
+    dealId: "GC-2026-MH12-8841",
+    regNumber: "MH12AB4589",
+    carModel: "Hyundai i20 Asta 2021",
+    flowType: "BUYER_TO_ESCROW",
+    amountInr: 435000,
+    fullDealBalanceInr: 435000,
+    transactionRef: "pay_demo_TEST123",
+    orderId: "order_demo_123456",
+    sellerName: "Rohan Deshmukh",
+    buyerName: "Aditya Joshi",
+    recipients: [],
+    to: [],
+    cc: [],
+    signatureHash: "demo_hash",
+    timestamp: "2026-12-06T09:45:00.000Z",
+    deliveryMode: "LOGGED_AND_READY",
+  });
+  const demoRawPdf = Buffer.from(demoPdf.bytes).toString("latin1");
+  assert.ok(demoRawPdf.includes("TEST / DEMO MODE"), "Demo receipts must display TEST / DEMO MODE");
+  assert.ok(demoRawPdf.includes("DEMO ESCROW HOLD"), "Demo receipts must stamp DEMO ESCROW HOLD");
 });
 
 test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds, handles ₹1L tranche split, and generates QR", async () => {
   // 1. VPA validation
-  assert.equal(isValidUpiVpa("gaadiclear.escrow@icici"), true);
+  assert.equal(isValidUpiVpa("gaadiclear.demo@upi"), true);
   assert.equal(isValidUpiVpa("buyer_01-ok@okhdfcbank"), true);
   assert.equal(isValidUpiVpa("javascript:alert(1)@icici"), false);
   assert.equal(isValidUpiVpa("missing-at-sign"), false);
@@ -3288,7 +3314,7 @@ test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds
   assert.equal(highValueTranche.trancheCount, 7);
   assert.equal(highValueTranche.isTrancheMode, true);
 
-  // 3. NPCI URI encoding (%20 spaces, sanitized special chars, exact 2-decimal am)
+  // 3. NPCI UPI 1.6 encoding (%20 spaces, sanitized special chars, exact 2-decimal am, NO unsigned mode=02)
   const built = buildUpiPaymentUri({
     amountInr: 613_500,
     dealId: "GC-2026-MH12-8841",
@@ -3298,10 +3324,11 @@ test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds
   assert.equal(built.valid, true);
   if (built.valid) {
     assert.ok(built.uri.startsWith("upi://pay?"));
-    assert.ok(built.uri.includes("pa=gaadiclear.escrow%40icici"));
+    assert.ok(built.uri.includes("pa=gaadiclear.demo%40upi"));
+    assert.equal(built.isDemoVpa, true);
     assert.ok(built.uri.includes("am=613500.00"));
     assert.ok(built.uri.includes("cu=INR"));
-    assert.ok(built.uri.includes("mode=02"));
+    assert.ok(!built.uri.includes("mode=02"), "Must omit unsigned mode=02 for GPay/PhonePe compatibility");
     assert.ok(!built.transactionRef.startsWith("GC-GC-"), "Must not double GC- prefix");
     assert.ok(built.transactionRef.startsWith("GC-2026-MH12-8841"));
     assert.ok(!built.uri.includes("+"), "Must encode spaces as %20 for iOS UPI compatibility");
@@ -3317,7 +3344,22 @@ test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds
     assert.ok(svg.includes("</svg>"));
   }
 
-  // 5. Rejects invalid amounts, bad VPAs, and non-UPI URI injection
+  // 5. Custom verified merchant VPA + optional MCC
+  const liveMerchant = buildUpiPaymentUri({
+    amountInr: 435_000,
+    dealId: "GC-2026-MH12-8841",
+    registrationNumber: "MH12AB4589",
+    payeeVpa: "dealer.verified@okhdfcbank",
+    merchantCategoryCode: "5521",
+  });
+  assert.equal(liveMerchant.valid, true);
+  if (liveMerchant.valid) {
+    assert.equal(liveMerchant.isDemoVpa, false);
+    assert.ok(liveMerchant.uri.includes("pa=dealer.verified%40okhdfcbank"));
+    assert.ok(liveMerchant.uri.includes("mc=5521"));
+  }
+
+  // 6. Rejects invalid amounts, bad VPAs, and non-UPI URI injection
   assert.equal(buildUpiPaymentUri({ amountInr: 0, dealId: "DEAL-1" }).valid, false);
   assert.equal(buildUpiPaymentUri({ amountInr: -500, dealId: "DEAL-1" }).valid, false);
   assert.equal(buildUpiPaymentUri({ amountInr: Number.NaN, dealId: "DEAL-1" }).valid, false);

@@ -55,12 +55,35 @@ export function OfficialReceiptModal({ receipt, onClose }: OfficialReceiptModalP
   const mailtoUrl = buildReceiptMailtoUrl(receipt);
 
   const handleCopy = async () => {
+    const text = buildReceiptPlainText(receipt);
+    let copiedOk = false;
     try {
-      await navigator.clipboard.writeText(buildReceiptPlainText(receipt));
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copiedOk = true;
+      }
+    } catch {
+      // Fall back to offscreen textarea selection copy inside iframes
+    }
+    if (!copiedOk) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        copiedOk = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        copiedOk = false;
+      }
+    }
+    if (copiedOk) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Ignore clipboard failures
     }
   };
 

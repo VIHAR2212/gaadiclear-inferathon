@@ -1,6 +1,11 @@
 import QRCode from "qrcode";
 
-export const DEFAULT_ESCROW_UPI_VPA = "gaadiclear.escrow@icici";
+/**
+ * Non-bank placeholder VPA used strictly in Demo/Preview mode when
+ * NEXT_PUBLIC_GAADICLEAR_UPI_VPA is not configured.
+ * Avoids impersonating an unregistered live bank handle (e.g. @icici / @hdfcbank).
+ */
+export const DEFAULT_DEMO_UPI_VPA = "gaadiclear.demo@upi";
 export const DEFAULT_ESCROW_UPI_PAYEE_NAME = "GaadiClear Escrow";
 export const MIN_UPI_QR_AMOUNT_INR = 1;
 export const MAX_UPI_QR_AMOUNT_INR = 50_000_000;
@@ -9,6 +14,7 @@ export const NPCI_STANDARD_UPI_LIMIT_INR = 100_000;
 export type UpiQrAmountMode = "full" | "upi_tranche";
 
 const UPI_VPA_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9.\-_]{1,127}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
+const UPI_MCC_REGEX = /^\d{4}$/;
 
 export function isValidUpiVpa(vpa: string): boolean {
   if (typeof vpa !== "string") return false;
@@ -17,18 +23,33 @@ export function isValidUpiVpa(vpa: string): boolean {
   return UPI_VPA_REGEX.test(trimmed);
 }
 
-export function getConfiguredEscrowUpiVpa(): string {
+export function getEscrowUpiConfig(): {
+  payeeVpa: string;
+  payeeName: string;
+  merchantCategoryCode: string | null;
+  isDemoVpa: boolean;
+} {
   const envVpa = process.env.NEXT_PUBLIC_GAADICLEAR_UPI_VPA?.trim();
-  if (envVpa && isValidUpiVpa(envVpa)) {
-    return envVpa;
-  }
-  return DEFAULT_ESCROW_UPI_VPA;
+  const hasConfiguredVpa = Boolean(envVpa && isValidUpiVpa(envVpa));
+  const envName = process.env.NEXT_PUBLIC_GAADICLEAR_UPI_NAME?.trim();
+  const sanitizedName = envName ? sanitizeUpiText(envName, 50) : "";
+  const envMc = process.env.NEXT_PUBLIC_GAADICLEAR_UPI_MC?.trim();
+  const merchantCategoryCode = envMc && UPI_MCC_REGEX.test(envMc) ? envMc : null;
+
+  return {
+    payeeVpa: hasConfiguredVpa ? envVpa!.toLowerCase() : DEFAULT_DEMO_UPI_VPA,
+    payeeName: sanitizedName || DEFAULT_ESCROW_UPI_PAYEE_NAME,
+    merchantCategoryCode,
+    isDemoVpa: !hasConfiguredVpa,
+  };
+}
+
+export function getConfiguredEscrowUpiVpa(): string {
+  return getEscrowUpiConfig().payeeVpa;
 }
 
 export function getConfiguredEscrowPayeeName(): string {
-  const envName = process.env.NEXT_PUBLIC_GAADICLEAR_UPI_NAME?.trim();
-  const sanitized = envName ? sanitizeUpiText(envName, 50) : "";
-  return sanitized || DEFAULT_ESCROW_UPI_PAYEE_NAME;
+  return getEscrowUpiConfig().payeeName;
 }
 
 export function sanitizeUpiText(value: string, maxLength: number): string {
@@ -87,6 +108,7 @@ export interface UpiPaymentUriInput {
   registrationNumber?: string;
   payeeVpa?: string;
   payeeName?: string;
+  merchantCategoryCode?: string;
   transactionNote?: string;
   trancheLabel?: string;
 }
@@ -101,6 +123,7 @@ export type UpiPaymentUriResult =
       amountFormatted: string;
       transactionRef: string;
       transactionNote: string;
+      isDemoVpa: boolean;
     }
   | {
       valid: false;
@@ -110,12 +133,19 @@ export type UpiPaymentUriResult =
 /**
  * Builds an NPCI UPI Linking Spec 1.6 compliant `upi://pay?...` deep link
  * with strict VPA validation, amount bounds, and %20 URI encoding.
+ *
+ * Intentionally omits unsigned `mode=02` (which requires a PSP-issued digital
+ * `sign` and `orgid` under NPCI guidelines and is otherwise rejected by GPay/PhonePe).
  */
 export function buildUpiPaymentUri(input: UpiPaymentUriInput): UpiPaymentUriResult {
-  const payeeVpa = (input.payeeVpa?.trim() || getConfiguredEscrowUpiVpa()).toLowerCase();
+  const config = getEscrowUpiConfig();
+  const hasExplicitVpa = typeof input.payeeVpa === "string" && input.payeeVpa.trim().length > 0;
+  const payeeVpa = (hasExplicitVpa ? input.payeeVpa!.trim() : config.payeeVpa).toLowerCase();
   if (!isValidUpiVpa(payeeVpa)) {
-    return { valid: false, error: "Invalid escrow UPI ID format." };
+    return { valid: false, error: "Invalid UPI ID format. Use name@bankhandle (e.g. name@okhdfcbank)." };
   }
+
+  const isDemoVpa = payeeVpa === DEFAULT_DEMO_UPI_VPA;
 
   if (
     typeof input.amountInr !== "number" ||
@@ -134,7 +164,7 @@ export function buildUpiPaymentUri(input: UpiPaymentUriInput): UpiPaymentUriResu
   const normalizedAmount = Math.round(input.amountInr * 100) / 100;
   const amountFormatted = normalizedAmount.toFixed(2);
   const payeeName =
-    sanitizeUpiText(input.payeeName || getConfiguredEscrowPayeeName(), 50) ||
+    sanitizeUpiText(input.payeeName || config.payeeName, 50) ||
     DEFAULT_ESCROW_UPI_PAYEE_NAME;
 
   const cleanReg = sanitizeUpiRef(input.registrationNumber || "", 14);
@@ -156,14 +186,19 @@ export function buildUpiPaymentUri(input: UpiPaymentUriInput): UpiPaymentUriResu
   const transactionNote =
     sanitizeUpiText(input.transactionNote || defaultNote, 60) || "GaadiClear Escrow";
 
+  const resolvedMc =
+    typeof input.merchantCategoryCode === "string" && UPI_MCC_REGEX.test(input.merchantCategoryCode.trim())
+      ? input.merchantCategoryCode.trim()
+      : config.merchantCategoryCode;
+
   const params: Array<[string, string]> = [
     ["pa", payeeVpa],
     ["pn", payeeName],
+    ...(resolvedMc ? ([["mc", resolvedMc]] as Array<[string, string]>) : []),
     ["tr", transactionRef],
     ["tn", transactionNote],
     ["am", amountFormatted],
     ["cu", "INR"],
-    ["mode", "02"],
   ];
 
   const query = params
@@ -184,6 +219,7 @@ export function buildUpiPaymentUri(input: UpiPaymentUriInput): UpiPaymentUriResu
     amountFormatted,
     transactionRef,
     transactionNote,
+    isDemoVpa,
   };
 }
 

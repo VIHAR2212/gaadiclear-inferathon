@@ -91,6 +91,9 @@ export function buildOfficialReceiptPdfDocument(
   const formattedPlate = formatIndianPlate(receipt.regNumber);
   const isSoldReceipt = Boolean(receipt.dealSold || receipt.flowType !== "BUYER_TO_ESCROW");
   const isEscrowHold = receipt.flowType === "BUYER_TO_ESCROW";
+  const isDemoTransaction =
+    /^pay_demo_/i.test(receipt.transactionRef || "") ||
+    /^order_demo_/i.test(receipt.orderId || "");
 
   // GaadiClear Official Receipt Palette
   const C = {
@@ -165,13 +168,19 @@ export function buildOfficialReceiptPdfDocument(
   doc.setFontSize(7.8);
   doc.setTextColor(186, 183, 174);
   doc.text(
-    "OFFICIAL USED-CAR ESCROW & PAYMENT RECEIPT  |  INDIA",
+    isDemoTransaction
+      ? "USED-CAR ESCROW & PAYMENT RECEIPT  |  TEST / DEMO MODE"
+      : "OFFICIAL USED-CAR ESCROW & PAYMENT RECEIPT  |  INDIA",
     innerX,
     sheetY + 67
   );
 
   // Right Status Stamp in Header
-  const stampLabel = isEscrowHold
+  const stampLabel = isDemoTransaction
+    ? isEscrowHold
+      ? "DEMO ESCROW HOLD"
+      : "DEMO SETTLEMENT"
+    : isEscrowHold
     ? "ESCROW HOLD - FUNDS LOCKED"
     : isSoldReceipt
     ? "PAID  |  VEHICLE SOLD"
@@ -579,7 +588,7 @@ export function buildOfficialReceiptPdfDocument(
   y += 7;
 
   const declText =
-    "Declaration: This official receipt records a verified used-vehicle escrow or settlement event processed through GaadiClear. Ownership transfer remains governed by Central Motor Vehicles Rules (Form 29 / Form 30) and Rule 61 Hypothecation Termination (Bank Form 35 NOC) at the registering RTO.";
+    "Declaration: This transaction record logs a verified used-vehicle escrow or settlement event on GaadiClear. Legal ownership transfer, hypothecation termination, and insurance endorsement remain governed by the Motor Vehicles Act, 1988 (Sec. 50, 51 & 157) and CMVR 1989 (Rule 55 Forms 29/30 & Rule 61 Bank Form 35 NOC) at the registering RTO.";
   const declLines = doc.splitTextToSize(declText, innerW - 24);
   const declH = 16 + declLines.length * 10.5;
 

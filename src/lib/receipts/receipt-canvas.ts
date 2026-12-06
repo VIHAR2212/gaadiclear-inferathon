@@ -98,6 +98,9 @@ export function generateReceiptPngDataUrl(
   const formattedPlate = formatIndianPlate(receipt.regNumber);
   const isEscrowHold = receipt.flowType === "BUYER_TO_ESCROW";
   const isSoldReceipt = Boolean(receipt.dealSold || !isEscrowHold);
+  const isDemoTransaction =
+    /^pay_demo_/i.test(receipt.transactionRef || "") ||
+    /^order_demo_/i.test(receipt.orderId || "");
 
   // ── Outer RC-Paper Margin ───────────────────────────────────────────────────
   ctx.fillStyle = "#EAE7DF";
@@ -146,13 +149,19 @@ export function generateReceiptPngDataUrl(
   ctx.fillStyle = "#A8A59C";
   ctx.font = "600 14px Inter, system-ui, sans-serif";
   ctx.fillText(
-    "OFFICIAL USED-CAR ESCROW & PAYMENT RECEIPT · INDIA",
+    isDemoTransaction
+      ? "USED-CAR ESCROW & PAYMENT RECEIPT · TEST / DEMO MODE"
+      : "OFFICIAL USED-CAR ESCROW & PAYMENT RECEIPT · INDIA",
     innerX,
     sheetY + 128
   );
 
   // Official Stamp (Top Right inside Header)
-  const stampText = isEscrowHold
+  const stampText = isDemoTransaction
+    ? isEscrowHold
+      ? "DEMO ESCROW HOLD"
+      : "DEMO SETTLEMENT"
+    : isEscrowHold
     ? "ESCROW HOLD · LOCKED"
     : isSoldReceipt
     ? "PAID · VEHICLE SOLD"
@@ -558,7 +567,7 @@ export function generateReceiptPngDataUrl(
   ctx.font = "500 13.5px Inter, system-ui, sans-serif";
   const declLines = wrapCanvasText(
     ctx,
-    "Official Declaration: This receipt records a verified used-car escrow or settlement transaction processed via GaadiClear. Vehicle title transfer is governed by Central Motor Vehicles Rules (Form 29/30) and Rule 61 Hypothecation Termination (Bank Form 35 NOC) at the registering RTO.",
+    "Official Declaration: This receipt records a verified used-car escrow or settlement transaction on GaadiClear. Legal title transfer, hypothecation removal, and insurance transfer remain governed by the Motor Vehicles Act, 1988 (Sec. 50, 51 & 157) and CMVR 1989 (Rule 55 Forms 29/30 & Rule 61 Form 35 NOC) at the registering RTO.",
     innerW - 44
   );
   declLines.slice(0, 3).forEach((line, idx) => {

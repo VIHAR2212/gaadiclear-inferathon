@@ -394,7 +394,7 @@ export const UI_TRANSLATIONS: Record<UiLanguage, UiDictionary> = {
       uploadNetwork: "Upload failed due to a network error. Please try again.",
       approvalBlocked: "Approval was blocked by server safety rules.",
       approvalNetwork: "Could not complete approval right now. Please try again.",
-      lockedFallback: "Locked: Complete all 3 checks before paying the seller.",
+      lockedFallback: "Locked: Complete all 5 mandatory checks before paying the seller.",
     },
     approvalReceipts: {
       whatsappSaved: "WhatsApp reply saved",
