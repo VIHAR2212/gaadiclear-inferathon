@@ -20,6 +20,14 @@ import {
   parseCustomCaseRecord,
 } from "@/lib/cases/custom-cases";
 import { findCustomCaseById, resolveRequestActor } from "@/lib/db/supabase";
+import {
+  getServerDemoCaseState,
+  isBuiltInDemoCaseId,
+  mergePersistedCaseStates,
+  mergePersistedStateIntoPreset,
+  parsePersistedCaseState,
+  setServerDemoCaseState,
+} from "@/lib/cases/case-persistence";
 
 export const maxDuration = 60;
 
@@ -93,6 +101,17 @@ export async function POST(req: NextRequest) {
         }
         selected = buildCustomCasePreset(parsedCustom);
       }
+    } else if (isBuiltInDemoCaseId(selected.id) && preserveUploads) {
+      const serverDemo = getServerDemoCaseState(selected.id);
+      const clientDemo = parsePersistedCaseState(body?.persistedState, selected.id);
+      const mergedDemo =
+        serverDemo && clientDemo
+          ? mergePersistedCaseStates(serverDemo, clientDemo)
+          : serverDemo ?? clientDemo;
+      if (mergedDemo) {
+        setServerDemoCaseState(mergedDemo);
+        selected = mergePersistedStateIntoPreset(selected, mergedDemo);
+      }
     }
 
     if (!preserveUploads) {
@@ -109,6 +128,25 @@ export async function POST(req: NextRequest) {
     const verified = saveVerifiedDealState(selected.id, result);
     const dealStateToken = issueDealStateToken(selected.id, verified);
     const ai_trace = buildAiTraceForDeal(verified, isLiveSieEnabled());
+
+    if (
+      isBuiltInDemoCaseId(selected.id) &&
+      clarificationReply?.confirmThirdPartySender
+    ) {
+      const existingDemo = getServerDemoCaseState(selected.id);
+      setServerDemoCaseState(
+        mergePersistedCaseStates(existingDemo, {
+          caseId: selected.id,
+          clarificationState: {
+            clarificationResolved: true,
+            upiConfirmed: true,
+            selectedChallanSplit: clarificationReply.challanSplit,
+            confirmedAt: new Date().toISOString(),
+          },
+          updatedAnalysis: verified,
+        })
+      );
+    }
 
     return NextResponse.json({
       ok: true,

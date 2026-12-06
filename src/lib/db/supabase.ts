@@ -453,10 +453,11 @@ export function buildAdaptiveDealCaseDbRow(
     assignFirstMatch(["uploaded_artifacts"], record.uploadedArtifacts);
   }
 
-  // Embed cross-device sync snapshot inside analysis_json so verifiedDocs, SOLD status,
-  // and caseReceipts persist even on Supabase tables without dedicated columns yet.
+  // Embed cross-device sync snapshot inside analysis_json so verifiedDocs, clarificationState,
+  // SOLD status, and caseReceipts persist even on Supabase tables without dedicated columns yet.
   const hasSyncMeta = Boolean(
     record.verifiedDocs ||
+      record.clarificationState ||
       record.dealStatus === "SOLD" ||
       record.soldAt ||
       (record.caseReceipts && record.caseReceipts.length > 0) ||
@@ -470,6 +471,7 @@ export function buildAdaptiveDealCaseDbRow(
         ? {
             _gaadiclear_sync: {
               verifiedDocs: record.verifiedDocs ?? null,
+              clarificationState: record.clarificationState ?? null,
               dealStatus: record.dealStatus ?? "ACTIVE",
               soldAt: record.soldAt ?? null,
               caseReceipts: record.caseReceipts ?? [],
@@ -602,6 +604,12 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
       row.verifiedDocs ??
       nested?.verifiedDocs ??
       ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.verifiedDocs ??
+      undefined,
+    clarificationState:
+      row.clarification_state ??
+      row.clarificationState ??
+      nested?.clarificationState ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.clarificationState ??
       undefined,
     caseReceipts:
       row.case_receipts ??

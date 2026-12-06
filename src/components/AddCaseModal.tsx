@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Loader2, Search, X } from "lucide-react";
+import { Check, Loader2, Search, ShieldCheck, X } from "lucide-react";
 import { CreatorRole, NewCustomCaseInput } from "@/lib/cases/custom-cases";
 import { parseFlexibleIndianPlate } from "@/lib/rto/kundli";
 import { formatIndianPlate } from "@/lib/ui/plain-labels";
@@ -11,8 +11,16 @@ interface AddCaseModalProps {
   nextCaseNumber: number;
   defaultBrokerEmail?: string;
   onClose: () => void;
-  onSubmit: (input: NewCustomCaseInput) => void;
+  onSubmit: (
+    input: NewCustomCaseInput
+  ) => Promise<{ ok: boolean; error?: string } | void> | void;
 }
+
+const CREATION_PROGRESS_STEPS = [
+  "Fetching Official Vahan Car Kundli...",
+  "Generating 10-Char Share Code & Escrow Vault...",
+  "Initializing Superlinked SIE Verification...",
+] as const;
 
 export function AddCaseModal({
   open,
@@ -35,24 +43,41 @@ export function AddCaseModal({
   const [fetchingRto, setFetchingRto] = useState(false);
   const [rtoInfoNote, setRtoInfoNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [creationStepIndex, setCreationStepIndex] = useState(0);
 
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !creating) onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+  }, [creating, open, onClose]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setCreating(false);
+      setCreationStepIndex(0);
+      return;
+    }
     setError(null);
     setRtoInfoNote(null);
     if (defaultBrokerEmail && !brokerEmail) {
       setBrokerEmail(defaultBrokerEmail);
     }
   }, [open, defaultBrokerEmail, brokerEmail]);
+
+  useEffect(() => {
+    if (!creating) return;
+    setCreationStepIndex(0);
+    const t1 = window.setTimeout(() => setCreationStepIndex(1), 420);
+    const t2 = window.setTimeout(() => setCreationStepIndex(2), 920);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [creating]);
 
   if (!open) return null;
 
@@ -98,8 +123,9 @@ export function AddCaseModal({
     }
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating) return;
     const parsedPlate = parseFlexibleIndianPlate(vehicleNumber);
     if (!parsedPlate.valid || !parsedPlate.canonical) {
       setError(parsedPlate.error || "Enter a valid Indian vehicle number like MH 03 B 2651.");
@@ -130,32 +156,44 @@ export function AddCaseModal({
     }
 
     setError(null);
-    onSubmit({
-      vehicleNumber: parsedPlate.canonical,
-      carName: carName.trim(),
-      sellerName: sellerName.trim(),
-      buyerName: buyerName.trim(),
-      sellerEmail: sellerEmail.trim().toLowerCase() || undefined,
-      buyerEmail: buyerEmail.trim().toLowerCase() || undefined,
-      brokerEmail: brokerEmail.trim().toLowerCase() || undefined,
-      agreedPriceInr: Math.round(price),
-      tokenPaidInr: Math.round(token),
-      sellerNote: sellerNote.trim(),
-      creatorRole,
-    });
+    setCreating(true);
+    try {
+      const outcome = await onSubmit({
+        vehicleNumber: parsedPlate.canonical,
+        carName: carName.trim(),
+        sellerName: sellerName.trim(),
+        buyerName: buyerName.trim(),
+        sellerEmail: sellerEmail.trim().toLowerCase() || undefined,
+        buyerEmail: buyerEmail.trim().toLowerCase() || undefined,
+        brokerEmail: brokerEmail.trim().toLowerCase() || undefined,
+        agreedPriceInr: Math.round(price),
+        tokenPaidInr: Math.round(token),
+        sellerNote: sellerNote.trim(),
+        creatorRole,
+      });
 
-    setCreatorRole("broker");
-    setVehicleNumber("");
-    setCarName("");
-    setSellerName("");
-    setBuyerName("");
-    setSellerEmail("");
-    setBuyerEmail("");
-    setBrokerEmail(defaultBrokerEmail);
-    setAgreedPriceInr("");
-    setTokenPaidInr("50000");
-    setSellerNote("");
-    setRtoInfoNote(null);
+      if (outcome && outcome.ok === false) {
+        setCreating(false);
+        setError(outcome.error || "Could not create deal room. Please try again.");
+        return;
+      }
+
+      setCreatorRole("broker");
+      setVehicleNumber("");
+      setCarName("");
+      setSellerName("");
+      setBuyerName("");
+      setSellerEmail("");
+      setBuyerEmail("");
+      setBrokerEmail(defaultBrokerEmail);
+      setAgreedPriceInr("");
+      setTokenPaidInr("50000");
+      setSellerNote("");
+      setRtoInfoNote(null);
+    } catch {
+      setCreating(false);
+      setError("Network error while creating Deal Room. Your form details are preserved.");
+    }
   };
 
   const inputClass =
@@ -166,12 +204,83 @@ export function AddCaseModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-request-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-[3px]"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !creating) onClose();
       }}
     >
       <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] border border-[var(--border-strong)] shadow-2xl p-5 sm:p-6">
+        {creating ? (
+          <div
+            data-testid="creating-deal-room-overlay"
+            className="py-8 px-2 flex flex-col items-center text-center space-y-6"
+          >
+            {/* Animated Orbital Ring */}
+            <div className="relative w-16 h-16 flex items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full border-2 border-[#C84B11]/25"
+              />
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#C84B11] border-r-emerald-400 animate-spin"
+              />
+              <div className="w-11 h-11 rounded-full bg-black border border-white/15 flex items-center justify-center">
+                <ShieldCheck className="w-5 h-5 text-[#C84B11]" aria-hidden="true" />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-[#C84B11]">
+                Case {nextCaseNumber} · {formatIndianPlate(vehicleNumber)}
+              </p>
+              <h2
+                id="new-request-modal-title"
+                className="text-[19px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]"
+              >
+                Creating Deal Room
+              </h2>
+              <p className="text-[12.5px] text-[var(--ink-secondary)]">
+                Setting up your verified escrow vault &amp; live RTO checklist...
+              </p>
+            </div>
+
+            <ol className="w-full max-w-sm space-y-2.5 text-left">
+              {CREATION_PROGRESS_STEPS.map((label, idx) => {
+                const isDone = idx < creationStepIndex;
+                const isActive = idx === creationStepIndex;
+                return (
+                  <li
+                    key={label}
+                    className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border transition-all duration-300 ${
+                      isDone
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-300"
+                        : isActive
+                        ? "bg-[var(--bg-subtle)] [html[data-ax-mode='dark']_&]:bg-[#0A0A0A] border-[#C84B11]/50 text-[var(--ink-primary)]"
+                        : "bg-transparent border-[var(--border)] text-[var(--ink-muted)] opacity-60"
+                    }`}
+                  >
+                    {isDone ? (
+                      <Check className="w-4 h-4 text-[#10B981] shrink-0" aria-hidden="true" />
+                    ) : isActive ? (
+                      <Loader2
+                        className="w-4 h-4 text-[#C84B11] animate-spin shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="w-2 h-2 rounded-full bg-[var(--ink-muted)]/50 mx-1 shrink-0"
+                      />
+                    )}
+                    <span className="text-[12.5px] font-medium">{label}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        ) : (
+        <>
         <div className="flex items-start justify-between gap-4 pb-4 mb-4 border-b border-[var(--border)]">
           <div>
             <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">
@@ -470,12 +579,15 @@ export function AddCaseModal({
             </button>
             <button
               type="submit"
+              data-testid="create-deal-submit-btn"
               className="h-10 px-4 rounded-lg bg-[#C84B11] hover:bg-[#D95516] text-white text-[13px] font-medium active:scale-[0.985] transition-all"
             >
               Create &amp; Open Deal
             </button>
           </div>
         </form>
+        </>
+        )}
       </div>
     </div>
   );

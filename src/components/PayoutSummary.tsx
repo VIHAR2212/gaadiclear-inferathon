@@ -27,6 +27,7 @@ interface VehicleAnchorCardProps {
   hidePayment?: boolean;
   isSold?: boolean;
   soldAt?: string | null;
+  hasPendingChecks?: boolean;
   onDownloadPdf?: () => void;
   onToggleRawJson?: () => void;
   onReplayIntro?: () => void;
@@ -44,13 +45,25 @@ export const VehicleAnchorCard = React.memo(function VehicleAnchorCard({
   hidePayment = false,
   isSold = false,
   soldAt,
+  hasPendingChecks = false,
   onDownloadPdf,
   onToggleRawJson,
   onReplayIntro,
 }: VehicleAnchorCardProps) {
   const dict = getDictionary(language);
-  const statusMeta = getPlainStatusMeta(analysis.status);
-  const localizedStatusLabel = dict.statusLabels[analysis.status] || statusMeta.label;
+  const rawStatusMeta = getPlainStatusMeta(analysis.status);
+  const needsPhysicalUploadBadge =
+    !isSold && analysis.status === "READY_FOR_APPROVAL" && hasPendingChecks;
+  const statusMeta = needsPhysicalUploadBadge
+    ? { ...rawStatusMeta, tone: "amber" as const, label: "Upload Needed" }
+    : rawStatusMeta;
+  const localizedStatusLabel = needsPhysicalUploadBadge
+    ? language === "hi"
+      ? "दस्तावेज़ अपलोड करें"
+      : language === "mr"
+      ? "कागदपत्रे अपलोड करा"
+      : "Upload Needed"
+    : dict.statusLabels[analysis.status] || statusMeta.label;
   const formattedPlate = formatIndianPlate(analysis.vehicle_match.registration_number);
   const compactModelName = formatCompactVehicleTitle(analysis.vehicle_match.model_name);
   const shortBalanceLabel =

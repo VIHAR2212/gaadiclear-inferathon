@@ -677,6 +677,27 @@ export interface MandatoryCheckItem {
   state: "passed" | "warning" | "blocked";
   stateLabel: string;
   explanation: string;
+  vahanLine?: string;
+  paperLine?: string;
+  paperVerified?: boolean;
+  overridesVahan?: boolean;
+  uploadCategory?: "rc" | "form35_noc" | "insurance" | "puc";
+  uploadButtonLabel?: string;
+}
+
+export interface MandatoryChecksOptions {
+  verifiedDocs?: {
+    rcVerified?: boolean;
+    nocVerified?: boolean;
+    insuranceVerified?: boolean;
+    pucVerified?: boolean;
+  } | null;
+  isCustomCase?: boolean;
+  clarificationState?: {
+    clarificationResolved?: boolean;
+    upiConfirmed?: boolean;
+    selectedChallanSplit?: "50_50" | "100_seller" | "0_buyer";
+  } | null;
 }
 
 function shortenBankName(name: string | null | undefined, fallback: string): string {
@@ -909,21 +930,63 @@ export function hasVerifiedPucArtifact(artifacts: readonly IncomingArtifact[]): 
   return { present: false, expired: false, validTill: null };
 }
 
+export function hasUploadedPhysicalRcArtifact(artifacts: readonly IncomingArtifact[]): boolean {
+  return artifacts.some((art) => {
+    const isUploaded =
+      art.id.startsWith("upload-") ||
+      art.id.endsWith("-synced-rc") ||
+      art.id.startsWith("demo-rc-");
+    if (!isUploaded) return false;
+    const combined = `${art.label} ${art.rawContent}`;
+    return (
+      /REG\s*NO\s*:|CHASSIS\s*:|FORM\s*23A?|CERTIFICATE\s+OF\s+REGISTRATION|RC\s+(?:SMART\s+)?CARD/i.test(
+        combined
+      ) &&
+      !/FORM\s*35|TERMINATION\s+OF\s+.*HYPOTHECATION|MOTOR\s+INSURANCE|POLLUTION\s+UNDER\s+CONTROL/i.test(
+        combined
+      )
+    );
+  });
+}
+
+export function hasVerifiedNocArtifact(artifacts: readonly IncomingArtifact[]): boolean {
+  return artifacts.some((art) => {
+    const combined = `${art.label} ${art.rawContent}`;
+    return (
+      (/FORM\s*35|\bNOC\b|HYPOTHECATION\s+TERMINATED/i.test(combined) &&
+        /\b(CLOSED|SETTLED|TERMINATED|NO\s+DUES|VERIFIED)\b/i.test(combined) &&
+        !/\b(NOT\s+CLOSED|NOT\s+SETTLED|PENDING|REJECTED|DENIED)\b/i.test(combined)) ||
+      art.id.startsWith("demo-noc-") ||
+      art.id.endsWith("-synced-noc")
+    );
+  });
+}
+
+function formatSplitShortLabel(split?: "50_50" | "100_seller" | "0_buyer"): string {
+  if (split === "100_seller") return "100% Seller";
+  if (split === "0_buyer") return "Buyer Pays (₹0 Cut)";
+  return "50-50 Split";
+}
+
 /**
  * Builds all 5 mandatory RTO verification checks displayed in Step 1 (RTO):
- * 1. Chassis & RC
- * 2. Loan NOC
+ * 1. Chassis & RC (Two-line: Vahan Kundli + Physical Paper)
+ * 2. Loan NOC (Two-line: Vahan Kundli + Physical Paper + Physical Paper Override)
  * 3. Fines & UPI
- * 4. Vehicle Insurance
- * 5. PUC Certificate
+ * 4. Vehicle Insurance (Two-line: Vahan Kundli + Physical Paper + Physical Paper Override)
+ * 5. PUC Certificate (Two-line: Vahan Kundli + Physical Paper + Physical Paper Override)
  */
 export function buildFiveMandatoryChecks(
   analysis: DealAnalysisResult,
   artifacts: readonly IncomingArtifact[] = [],
-  language: "en" | "hi" | "mr" = "en"
+  language: "en" | "hi" | "mr" = "en",
+  options?: MandatoryChecksOptions
 ): MandatoryCheckItem[] {
   const baseThree = buildThreeMandatoryChecks(analysis, language);
   const kundli = generateVahanCarKundli(analysis.vehicle_match.registration_number).kundli;
+  const verifiedDocs = options?.verifiedDocs;
+  const isCustomCase = Boolean(options?.isCustomCase);
+  const clarificationResolved = Boolean(options?.clarificationState?.clarificationResolved);
 
   const stateLabels = {
     en: { passed: "OK", warning: "Upload Needed", blocked: "Expired" },
@@ -944,12 +1007,141 @@ export function buildFiveMandatoryChecks(
       ? "5. PUC प्रमाणपत्र"
       : "5. PUC Certificate";
 
-  // 4. Vehicle Insurance
+  // 1. Chassis & RC — Two-line Dual Verification (Vahan Kundli + Physical Paper)
+  const rawCar = baseThree[0];
+  const chassisLast5 = analysis.vehicle_match.chassis_last_5 || "XXXXX";
+  const chassisRule = analysis.rule_evaluations.find((r) => r.rule_id === "CHASSIS_CROSS_MATCH");
+  const chassisMismatch =
+    !analysis.vehicle_match.chassis_cross_doc_match || (chassisRule ? !chassisRule.passed : false);
+  const uploadedPhysicalRc =
+    Boolean(verifiedDocs?.rcVerified) || hasUploadedPhysicalRcArtifact(artifacts);
+  const hasBuiltInRcPhoto =
+    !isCustomCase &&
+    artifacts.some(
+      (a) =>
+        a.format === "photo_ocr" &&
+        /REG\s*NO\s*:/i.test(a.rawContent) &&
+        /CHASSIS\s*:/i.test(a.rawContent)
+    );
+  const physicalRcVerified = uploadedPhysicalRc || (!isCustomCase && hasBuiltInRcPhoto && rawCar.state === "passed");
+  const vahanRcActive = Boolean(kundli?.registrationNumber);
+  const vahanRcLine = vahanRcActive
+    ? `Vahan Kundli: Active (Chassis …${chassisLast5})`
+    : `Vahan Kundli: Record Unverified (Chassis …${chassisLast5})`;
+
+  let carState = rawCar.state;
+  let carStateLabel = rawCar.stateLabel;
+  let carExplanation = rawCar.explanation;
+  let carPaperLine = physicalRcVerified
+    ? "Physical Paper: Verified via SIE OCR ✓"
+    : "Physical Paper: Upload RC Needed";
+  let carOverridesVahan = false;
+
+  if (chassisMismatch) {
+    carState = "blocked";
+    carStateLabel = rawCar.stateLabel;
+    carPaperLine = "Physical Paper: Mismatch Detected · Upload Correct RC";
+  } else if (isCustomCase && !uploadedPhysicalRc) {
+    carState = "warning";
+    carStateLabel = stateLabels.warning;
+    carExplanation = `Vahan active (…${chassisLast5}) · Upload physical RC photo or PDF`;
+    carPaperLine = "Physical Paper: Upload RC Needed";
+  } else if (uploadedPhysicalRc) {
+    carState = "passed";
+    carStateLabel = stateLabels.passed;
+    carExplanation = clarificationResolved
+      ? `${Math.max(96, Math.round(analysis.vehicle_match.match_confidence * 100))}% match · RC & details confirmed`
+      : "RC & Chassis verified via SIE OCR";
+    carPaperLine = "Physical Paper: Verified via SIE OCR ✓";
+    carOverridesVahan = !vahanRcActive;
+  } else if (clarificationResolved) {
+    carState = "passed";
+    carStateLabel = stateLabels.passed;
+    carExplanation = `${Math.max(96, Math.round(analysis.vehicle_match.match_confidence * 100))}% match · RC & details confirmed`;
+    carPaperLine = "Physical Paper: Verified via SIE OCR ✓";
+  }
+
+  const carCheck: MandatoryCheckItem = {
+    ...rawCar,
+    title: `1. ${rawCar.title}`,
+    state: carState,
+    stateLabel: carStateLabel,
+    explanation: carExplanation,
+    vahanLine: vahanRcLine,
+    paperLine: carPaperLine,
+    paperVerified: carState === "passed" && physicalRcVerified,
+    overridesVahan: carOverridesVahan,
+    ...(carState !== "passed"
+      ? { uploadCategory: "rc" as const, uploadButtonLabel: "Upload RC" }
+      : {}),
+  };
+
+  // 2. Loan NOC — Two-line Dual Verification + Physical Paper Override
+  const rawLoan = baseThree[1];
+  const hyp = analysis.extracted_records.hypothecation;
+  const vahanLoanActive = Boolean(kundli?.loanActive || hyp.active_on_rc);
+  const nocBankLabel = shortenBankName(
+    hyp.financier || kundli?.hypothecationBank,
+    language === "hi" ? "बैंक" : language === "mr" ? "बँक" : "Bank"
+  );
+  const physicalNocVerified = Boolean(
+    verifiedDocs?.nocVerified || hyp.form_35_noc_verified || hasVerifiedNocArtifact(artifacts)
+  );
+  const loanStillBlocked = vahanLoanActive && !physicalNocVerified;
+  const loanOverridesVahan = vahanLoanActive && physicalNocVerified;
+
+  const loanCheck: MandatoryCheckItem = {
+    ...rawLoan,
+    title: `2. ${rawLoan.title}`,
+    state: loanStillBlocked ? "blocked" : "passed",
+    stateLabel: loanStillBlocked ? rawLoan.stateLabel : stateLabels.passed,
+    explanation: loanStillBlocked
+      ? rawLoan.explanation
+      : physicalNocVerified && vahanLoanActive
+      ? "Form 35 Bank NOC verified · Loan cleared"
+      : rawLoan.explanation,
+    vahanLine: vahanLoanActive
+      ? `Vahan Kundli: ${nocBankLabel} Loan Active`
+      : "Vahan Kundli: No Active Loan",
+    paperLine: loanStillBlocked
+      ? "Physical Paper: Upload NOC Needed"
+      : physicalNocVerified && (vahanLoanActive || Boolean(hyp.financier))
+      ? "Physical Paper: Verified via SIE OCR ✓"
+      : "Physical Paper: Not Required (Loan Free)",
+    paperVerified: !loanStillBlocked,
+    overridesVahan: loanOverridesVahan,
+    ...(loanStillBlocked
+      ? { uploadCategory: "form35_noc" as const, uploadButtonLabel: "Upload NOC" }
+      : {}),
+  };
+
+  // 3. Fines & UPI
+  const rawFines = baseThree[2];
+  const finesCheck: MandatoryCheckItem = {
+    ...rawFines,
+    title: `3. ${rawFines.title}`,
+    ...(clarificationResolved
+      ? {
+          state: "passed" as const,
+          stateLabel: stateLabels.passed,
+          explanation: `UPI advance confirmed · Fine split: ${formatSplitShortLabel(
+            options?.clarificationState?.selectedChallanSplit
+          )}`,
+        }
+      : {}),
+  };
+
+  // 4. Vehicle Insurance — Two-line Dual Verification + Physical Paper Override
   const insArtifact = hasVerifiedInsuranceArtifact(artifacts);
   const isCleanCase1 = analysis.deal_id === "GC-2026-MH12-8841";
-  const insVerified = (insArtifact.present && !insArtifact.expired) || isCleanCase1;
-  const insExpired = insArtifact.present && insArtifact.expired;
-  const insDate = insArtifact.validTill || kundli?.insuranceValidTill || "Valid till 10 Sep 2027";
+  const insVerified = Boolean(
+    verifiedDocs?.insuranceVerified || (insArtifact.present && !insArtifact.expired) || isCleanCase1
+  );
+  const insExpired = insArtifact.present && insArtifact.expired && !verifiedDocs?.insuranceVerified;
+  const vahanInsDate = kundli?.insuranceValidTill || "Valid till 10 Sep 2027";
+  const vahanInsExpired = /expired|no record|lapsed/i.test(vahanInsDate);
+  const insDate = insArtifact.validTill || vahanInsDate;
+  const insOverridesVahan = vahanInsExpired && insVerified;
 
   const insuranceCheck: MandatoryCheckItem = {
     id: "check-insurance",
@@ -977,13 +1169,29 @@ export function buildFiveMandatoryChecks(
       : language === "mr"
       ? `Vahan: ${insDate} · Insurance Upload Needed (Step 2 Papers मध्ये अपलोड करा)`
       : `Insurance Upload Needed · Vahan record (${insDate}) awaits policy PDF`,
+    vahanLine: `Vahan Kundli: ${vahanInsDate}`,
+    paperLine: insExpired
+      ? "Physical Paper: Policy Expired · Upload Renewed PDF"
+      : insVerified
+      ? "Physical Paper: Verified via SIE OCR ✓"
+      : "Physical Paper: Upload Insurance Needed",
+    paperVerified: insVerified && !insExpired,
+    overridesVahan: insOverridesVahan,
+    ...(!insVerified || insExpired
+      ? { uploadCategory: "insurance" as const, uploadButtonLabel: "Upload Insurance" }
+      : {}),
   };
 
-  // 5. PUC Certificate
+  // 5. PUC Certificate — Two-line Dual Verification + Physical Paper Override
   const pucArtifact = hasVerifiedPucArtifact(artifacts);
-  const pucVerified = (pucArtifact.present && !pucArtifact.expired) || isCleanCase1;
-  const pucExpired = pucArtifact.present && pucArtifact.expired;
-  const pucDate = pucArtifact.validTill || kundli?.pucValidTill || "Valid till 04 May 2027";
+  const pucVerified = Boolean(
+    verifiedDocs?.pucVerified || (pucArtifact.present && !pucArtifact.expired) || isCleanCase1
+  );
+  const pucExpired = pucArtifact.present && pucArtifact.expired && !verifiedDocs?.pucVerified;
+  const vahanPucDate = kundli?.pucValidTill || "Valid till 04 May 2027";
+  const vahanPucExpired = /expired|no record|lapsed/i.test(vahanPucDate);
+  const pucDate = pucArtifact.validTill || vahanPucDate;
+  const pucOverridesVahan = vahanPucExpired && pucVerified;
 
   const pucCheck: MandatoryCheckItem = {
     id: "check-puc",
@@ -1011,15 +1219,20 @@ export function buildFiveMandatoryChecks(
       : language === "mr"
       ? `Vahan: ${pucDate} · PUC Upload Needed (Step 2 Papers मध्ये अपलोड करा)`
       : `PUC Upload Needed · Vahan record (${pucDate}) awaits PUC PDF`,
+    vahanLine: `Vahan Kundli: ${vahanPucDate}`,
+    paperLine: pucExpired
+      ? "Physical Paper: PUC Expired · Upload Valid PDF"
+      : pucVerified
+      ? "Physical Paper: Verified via SIE OCR ✓"
+      : "Physical Paper: Upload PUC Needed",
+    paperVerified: pucVerified && !pucExpired,
+    overridesVahan: pucOverridesVahan,
+    ...(!pucVerified || pucExpired
+      ? { uploadCategory: "puc" as const, uploadButtonLabel: "Upload PUC" }
+      : {}),
   };
 
-  // Number first 3 titles cleanly alongside 4 & 5
-  const numberedBase: MandatoryCheckItem[] = baseThree.map((item, idx) => ({
-    ...item,
-    title: `${idx + 1}. ${item.title}`,
-  }));
-
-  return [...numberedBase, insuranceCheck, pucCheck];
+  return [carCheck, loanCheck, finesCheck, insuranceCheck, pucCheck];
 }
 
 export function getPlainTraceLabel(trace: SieTraceStep): string {

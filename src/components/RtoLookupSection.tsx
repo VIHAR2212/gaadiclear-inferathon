@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { AlertTriangle, Check, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, Check, RotateCcw, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { DealAnalysisResult, DemoCasePreset } from "@/types/deal";
 import {
   compareDealWithVahanKundli,
@@ -23,6 +23,8 @@ interface RtoFinderDockControlsProps {
   kundli: VahanCarKundli | null;
   onKundliChange: (next: VahanCarKundli | null) => void;
   onSelectPreset: (preset: DemoCasePreset) => void;
+  onResetDemo?: () => void;
+  resettingDemo?: boolean;
 }
 
 /**
@@ -37,6 +39,8 @@ export function RtoFinderDockControls({
   kundli,
   onKundliChange,
   onSelectPreset,
+  onResetDemo,
+  resettingDemo = false,
 }: RtoFinderDockControlsProps) {
   const dict = getDictionary(language);
   const t = dict.rtoLookup;
@@ -179,6 +183,20 @@ export function RtoFinderDockControls({
               </button>
             );
           })}
+
+          {onResetDemo && (
+            <button
+              type="button"
+              data-testid="reset-demo-btn"
+              disabled={resettingDemo}
+              onClick={onResetDemo}
+              title="Reset Cases 1–5 back to their initial judge demo state"
+              className="min-h-[34px] px-2.5 py-1 rounded-lg text-[11.5px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] border border-dashed border-[var(--border-strong)] hover:border-[var(--accent)] disabled:opacity-50"
+            >
+              <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>{resettingDemo ? "Resetting..." : "Reset Demo"}</span>
+            </button>
+          )}
         </div>
       )}
     </div>

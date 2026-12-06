@@ -41,7 +41,10 @@ import {
 } from "@/components/ApprovalGate";
 import { OfficialReceiptModal } from "@/components/OfficialReceiptModal";
 import { CaseReceiptPanel } from "@/components/CaseReceiptPanel";
-import { ClarificationBox } from "@/components/ClarificationBox";
+import {
+  ClarificationBox,
+  ClarificationResolvedBanner,
+} from "@/components/ClarificationBox";
 import { ModelTracePanel } from "@/components/ModelTracePanel";
 import { OwnCarCalculator } from "@/components/OwnCarCalculator";
 import { RtoChecklist } from "@/components/RtoChecklist";
@@ -57,6 +60,7 @@ import { CaseLogsPanel } from "@/components/CaseLogsPanel";
 import { WelcomeSplash } from "@/components/WelcomeSplash";
 import { useToast } from "@/components/ToastProvider";
 import { ClarificationReply } from "@/lib/sie/pipeline";
+import type { SieAiTraceStep } from "@/lib/sie/client";
 import type { UploadDocumentCategory } from "@/lib/sie/extractors";
 import { VahanCarKundli } from "@/lib/rto/kundli";
 import {
@@ -64,6 +68,10 @@ import {
   hasVerifiedInsuranceArtifact,
   hasVerifiedPucArtifact,
 } from "@/lib/ui/plain-labels";
+import {
+  evaluateDealClearance,
+  mapCategoryToExpectedDocType,
+} from "@/lib/security/document-firewall";
 import { downloadAuditSummaryPdf } from "@/lib/pdf/audit-summary-pdf";
 import type { SieHealthResponse } from "@/app/api/sie-health/route";
 import {
@@ -92,7 +100,23 @@ import {
   resolveActiveDealRole,
   saveCustomCasesToStorage,
   saveJoinedRoleToStorage,
+  VerifiedDocsSnapshot,
 } from "@/lib/cases/custom-cases";
+import {
+  BUILTIN_DEMO_CASE_IDS,
+  ClarificationState,
+  clearAllDemoCaseStatesFromStorage,
+  isBuiltInDemoCaseId,
+  loadActiveSessionCase,
+  loadAllDemoCaseStatesFromStorage,
+  loadPersistedCaseStateFromStorage,
+  mergePersistedCaseStates,
+  mergePersistedStateIntoPreset,
+  parsePersistedCaseState,
+  PersistedCaseState,
+  saveActiveSessionCase,
+  savePersistedCaseStateToStorage,
+} from "@/lib/cases/case-persistence";
 import {
   loadCasePartyEmailsFromStorage,
   loadOfficialReceiptsFromStorage,
@@ -176,6 +200,8 @@ export default function GaadiClearDashboard() {
   const [authReason, setAuthReason] = useState<string | null>(null);
   const [pendingAuthAction, setPendingAuthAction] = useState<"new" | "join" | null>(null);
   const [customCases, setCustomCases] = useState<CustomCaseRecord[]>([]);
+  const [demoCaseStates, setDemoCaseStates] = useState<Record<string, PersistedCaseState>>({});
+  const [resettingDemo, setResettingDemo] = useState<boolean>(false);
   const [supabaseConnected, setSupabaseConnected] = useState<boolean>(false);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState<boolean>(false);
@@ -183,6 +209,8 @@ export default function GaadiClearDashboard() {
   const [savingDealAccess, setSavingDealAccess] = useState<boolean>(false);
   const [sieHealth, setSieHealth] = useState<SieHealthResponse | null>(null);
   const [testingSie, setTestingSie] = useState<boolean>(false);
+  const [aiTrace, setAiTrace] = useState<SieAiTraceStep[]>([]);
+  const [sieMode, setSieMode] = useState<"live" | "fallback">("fallback");
   const [uploadedArtifacts, setUploadedArtifacts] = useState<IncomingArtifact[]>([]);
   const [analysis, setAnalysis] = useState<DealAnalysisResult>(ALL_PRESETS[0].expectedResult);
   const [dealStateToken, setDealStateToken] = useState<string | null>(null);
@@ -191,6 +219,7 @@ export default function GaadiClearDashboard() {
   const [uploading, setUploading] = useState<boolean>(false);
   const [uploadingCategory, setUploadingCategory] = useState<UploadDocumentCategory | null>(null);
   const bannerNocInputRef = useRef<HTMLInputElement | null>(null);
+  const sessionRestoredRef = useRef<boolean>(false);
   const [submittingAction, setSubmittingAction] = useState<
     "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW" | null
   >(null);
@@ -229,6 +258,40 @@ export default function GaadiClearDashboard() {
     setOfficialReceiptsById(loadOfficialReceiptsFromStorage());
     setCaseEmailsOverrides(loadCasePartyEmailsFromStorage());
     setSoldDealsByCase(loadSoldDealsFromStorage());
+    const localDemos = loadAllDemoCaseStatesFromStorage();
+    if (Object.keys(localDemos).length > 0) {
+      setDemoCaseStates(localDemos);
+    }
+
+    const controller = new AbortController();
+    fetch("/api/cases", { signal: controller.signal })
+      .then((res) => res.json())
+      .then((data) => {
+        if (controller.signal.aborted || !data?.ok) return;
+        if (typeof data.supabaseConnected === "boolean") {
+          setSupabaseConnected(data.supabaseConnected);
+        }
+        if (data.demoStates && typeof data.demoStates === "object") {
+          setDemoCaseStates((prev) => {
+            const next = { ...prev };
+            for (const [cid, rawState] of Object.entries(
+              data.demoStates as Record<string, unknown>
+            )) {
+              if (!isBuiltInDemoCaseId(cid)) continue;
+              const parsed = parsePersistedCaseState(rawState, cid);
+              if (!parsed) continue;
+              const merged = mergePersistedCaseStates(next[cid], parsed);
+              next[cid] = merged;
+              savePersistedCaseStateToStorage(merged);
+            }
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        // Offline local demo states already loaded
+      });
+    return () => controller.abort();
   }, []);
 
   // Hydrate auth session from Supabase Auth or Demo Judge local session
@@ -339,6 +402,23 @@ export default function GaadiClearDashboard() {
         const isLive = Boolean(data.supabaseConnected);
         setSupabaseConnected(isLive);
 
+        if (data.demoStates && typeof data.demoStates === "object") {
+          setDemoCaseStates((prev) => {
+            const next = { ...prev };
+            for (const [cid, rawState] of Object.entries(
+              data.demoStates as Record<string, unknown>
+            )) {
+              if (!isBuiltInDemoCaseId(cid)) continue;
+              const parsed = parsePersistedCaseState(rawState, cid);
+              if (!parsed) continue;
+              const merged = mergePersistedCaseStates(next[cid], parsed);
+              next[cid] = merged;
+              savePersistedCaseStateToStorage(merged);
+            }
+            return next;
+          });
+        }
+
         const remoteCases: CustomCaseRecord[] = Array.isArray(data.cases)
           ? data.cases
               .map((entry: unknown) => parseCustomCaseRecord(entry))
@@ -388,8 +468,13 @@ export default function GaadiClearDashboard() {
   }, [customCases]);
 
   const allPresets = useMemo<DemoCasePreset[]>(
-    () => [...ALL_PRESETS, ...customCases.map((record) => buildCustomCasePreset(record))],
-    [customCases]
+    () => [
+      ...ALL_PRESETS.map((preset) =>
+        mergePersistedStateIntoPreset(preset, demoCaseStates[preset.id])
+      ),
+      ...customCases.map((record) => buildCustomCasePreset(record)),
+    ],
+    [customCases, demoCaseStates]
   );
 
   const selectedPreset = useMemo<DemoCasePreset | null>(
@@ -408,10 +493,33 @@ export default function GaadiClearDashboard() {
     [customCaseMap, selectedPreset]
   );
 
+  const activeDemoState = useMemo<PersistedCaseState | null>(
+    () =>
+      selectedPreset && isBuiltInDemoCaseId(selectedPreset.id)
+        ? demoCaseStates[selectedPreset.id] ?? null
+        : null,
+    [demoCaseStates, selectedPreset]
+  );
+
+  const activeVerifiedDocs = useMemo<VerifiedDocsSnapshot | null>(
+    () => activeCustomCase?.verifiedDocs ?? activeDemoState?.verifiedDocs ?? null,
+    [activeCustomCase?.verifiedDocs, activeDemoState?.verifiedDocs]
+  );
+
+  const activeClarificationState = useMemo<ClarificationState | null>(
+    () => activeCustomCase?.clarificationState ?? activeDemoState?.clarificationState ?? null,
+    [activeCustomCase?.clarificationState, activeDemoState?.clarificationState]
+  );
+
   const soldCasesMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const [cid, ts] of Object.entries(soldDealsByCase)) {
       if (ts) map.set(cid, ts);
+    }
+    for (const [cid, state] of Object.entries(demoCaseStates)) {
+      if (state.dealStatus === "SOLD") {
+        map.set(cid, state.soldAt || state.updatedAt);
+      }
     }
     for (const record of customCases) {
       if (record.dealStatus === "SOLD") {
@@ -419,15 +527,18 @@ export default function GaadiClearDashboard() {
       }
     }
     return map;
-  }, [customCases, soldDealsByCase]);
+  }, [customCases, demoCaseStates, soldDealsByCase]);
 
   const activeCaseSoldAt = useMemo<string | null>(() => {
     if (!selectedPreset) return null;
     if (activeCustomCase?.dealStatus === "SOLD") {
       return activeCustomCase.soldAt || activeCustomCase.createdAt;
     }
+    if (activeDemoState?.dealStatus === "SOLD") {
+      return activeDemoState.soldAt || activeDemoState.updatedAt;
+    }
     return soldCasesMap.get(selectedPreset.id) ?? null;
-  }, [activeCustomCase, selectedPreset, soldCasesMap]);
+  }, [activeCustomCase, activeDemoState, selectedPreset, soldCasesMap]);
 
   const isActiveCaseSold = Boolean(activeCaseSoldAt);
 
@@ -436,6 +547,11 @@ export default function GaadiClearDashboard() {
     const byId = new Map<string, OfficialReceiptRecord>();
     if (activeCustomCase?.caseReceipts) {
       for (const item of activeCustomCase.caseReceipts) {
+        byId.set(item.receiptId, item);
+      }
+    }
+    if (activeDemoState?.caseReceipts) {
+      for (const item of activeDemoState.caseReceipts) {
         byId.set(item.receiptId, item);
       }
     }
@@ -455,6 +571,7 @@ export default function GaadiClearDashboard() {
     );
   }, [
     activeCustomCase?.caseReceipts,
+    activeDemoState?.caseReceipts,
     escrowOfficialReceipt,
     officialReceiptsById,
     payoutOfficialReceipt,
@@ -538,6 +655,163 @@ export default function GaadiClearDashboard() {
     };
   }, []);
 
+  const persistCaseProgress = useCallback(
+    (patch: {
+      caseId: string;
+      verifiedDocs?: VerifiedDocsSnapshot;
+      uploadedArtifacts?: IncomingArtifact[];
+      clarificationState?: ClarificationState | null;
+      updatedAnalysis?: DealAnalysisResult | null;
+      dealStatus?: "ACTIVE" | "SOLD";
+      soldAt?: string | null;
+      caseReceipts?: OfficialReceiptRecord[];
+    }) => {
+      const { caseId } = patch;
+      if (!caseId) return;
+
+      const patchHeaders: HeadersInit = { "Content-Type": "application/json" };
+      if (authUser?.accessToken) {
+        patchHeaders.Authorization = `Bearer ${authUser.accessToken}`;
+      }
+
+      if (isBuiltInDemoCaseId(caseId)) {
+        const currentState =
+          demoCaseStates[caseId] ?? loadPersistedCaseStateFromStorage(caseId);
+        const merged = mergePersistedCaseStates(currentState, {
+          caseId,
+          verifiedDocs: patch.verifiedDocs,
+          uploadedArtifacts: patch.uploadedArtifacts,
+          clarificationState: patch.clarificationState ?? undefined,
+          updatedAnalysis: patch.updatedAnalysis ?? undefined,
+          dealStatus: patch.dealStatus,
+          soldAt: patch.soldAt ?? undefined,
+          caseReceipts: patch.caseReceipts,
+        });
+        setDemoCaseStates((prev) => ({ ...prev, [caseId]: merged }));
+        savePersistedCaseStateToStorage(merged);
+
+        void fetch("/api/cases", {
+          method: "PATCH",
+          headers: patchHeaders,
+          body: JSON.stringify({
+            id: caseId,
+            verifiedDocs: merged.verifiedDocs,
+            uploadedArtifacts: merged.uploadedArtifacts,
+            clarificationState: merged.clarificationState,
+            updatedAnalysis: merged.updatedAnalysis,
+            dealStatus: merged.dealStatus,
+            soldAt: merged.soldAt,
+            caseReceipts: merged.caseReceipts,
+          }),
+        }).catch(() => {
+          // Local persisted demo state already saved cleanly
+        });
+        return;
+      }
+
+      const customRec = customCaseMap.get(caseId);
+      if (!customRec) return;
+
+      const mergedUploaded = mergeArtifactsById(
+        customRec.uploadedArtifacts,
+        patch.uploadedArtifacts
+      ).slice(-16);
+      const nextVerified = patch.verifiedDocs ?? customRec.verifiedDocs;
+      const nextClarification =
+        patch.clarificationState !== undefined
+          ? patch.clarificationState ?? undefined
+          : customRec.clarificationState;
+      const nextAnalysis = patch.updatedAnalysis ?? customRec.analysisJson;
+      const nextReceipts = patch.caseReceipts
+        ? [
+            ...(customRec.caseReceipts || []).filter(
+              (existing) =>
+                !patch.caseReceipts!.some((inc) => inc.receiptId === existing.receiptId)
+            ),
+            ...patch.caseReceipts,
+          ]
+        : customRec.caseReceipts;
+      const nextDealStatus =
+        patch.dealStatus === "SOLD" || customRec.dealStatus === "SOLD"
+          ? "SOLD"
+          : customRec.dealStatus;
+      const nextSoldAt =
+        nextDealStatus === "SOLD"
+          ? customRec.soldAt || patch.soldAt || new Date().toISOString()
+          : customRec.soldAt;
+      const loanCleared = Boolean(
+        nextVerified?.nocVerified ||
+          nextAnalysis?.extracted_records.hypothecation.form_35_noc_verified ||
+          customRec.loanCleared
+      );
+
+      const locallyUpdated: CustomCaseRecord = {
+        ...customRec,
+        loanCleared,
+        ...(nextVerified ? { verifiedDocs: nextVerified } : {}),
+        ...(nextClarification ? { clarificationState: nextClarification } : {}),
+        ...(nextAnalysis ? { analysisJson: nextAnalysis } : {}),
+        ...(mergedUploaded.length > 0 ? { uploadedArtifacts: mergedUploaded } : {}),
+        ...(nextDealStatus ? { dealStatus: nextDealStatus } : {}),
+        ...(nextSoldAt ? { soldAt: nextSoldAt } : {}),
+        ...(nextReceipts ? { caseReceipts: nextReceipts } : {}),
+      };
+
+      setCustomCases((prev) =>
+        prev.map((item) => (item.id === locallyUpdated.id ? locallyUpdated : item))
+      );
+      upsertCaseInLocalStorage(locallyUpdated);
+      savePersistedCaseStateToStorage(
+        {
+          caseId: locallyUpdated.id,
+          verifiedDocs: locallyUpdated.verifiedDocs,
+          uploadedArtifacts: locallyUpdated.uploadedArtifacts,
+          clarificationState: locallyUpdated.clarificationState,
+          updatedAnalysis: locallyUpdated.analysisJson,
+          dealStatus: locallyUpdated.dealStatus,
+          soldAt: locallyUpdated.soldAt,
+          caseReceipts: locallyUpdated.caseReceipts,
+          updatedAt: new Date().toISOString(),
+        },
+        locallyUpdated.shareCode
+      );
+
+      void fetch("/api/cases", {
+        method: "PATCH",
+        headers: patchHeaders,
+        body: JSON.stringify({
+          id: locallyUpdated.id,
+          userId: authUser?.id || "",
+          shareCode: locallyUpdated.shareCode,
+          loanCleared,
+          verifiedDocs: locallyUpdated.verifiedDocs,
+          clarificationState: locallyUpdated.clarificationState,
+          analysisJson: locallyUpdated.analysisJson,
+          uploadedArtifacts: locallyUpdated.uploadedArtifacts,
+          dealStatus: locallyUpdated.dealStatus,
+          soldAt: locallyUpdated.soldAt,
+          caseReceipts: locallyUpdated.caseReceipts,
+        }),
+      })
+        .then((r) => r.json())
+        .then((patchData) => {
+          if (patchData?.ok && patchData.case) {
+            const parsed = parseCustomCaseRecord(patchData.case);
+            if (parsed) {
+              setCustomCases((prev) =>
+                prev.map((item) => (item.id === parsed.id ? parsed : item))
+              );
+              upsertCaseInLocalStorage(parsed);
+            }
+          }
+        })
+        .catch(() => {
+          // Local custom case state already saved cleanly
+        });
+    },
+    [authUser?.accessToken, authUser?.id, customCaseMap, demoCaseStates]
+  );
+
   const runPipeline = useCallback(
     async (
       preset: DemoCasePreset,
@@ -547,6 +821,7 @@ export default function GaadiClearDashboard() {
         clarificationReply?: ClarificationReply;
         silent?: boolean;
         customCaseRecord?: CustomCaseRecord;
+        persistedState?: PersistedCaseState | null;
       }
     ) => {
       activeRequestRef.current?.abort();
@@ -576,6 +851,7 @@ export default function GaadiClearDashboard() {
             clarificationReply: options?.clarificationReply,
             userId: authUser?.id,
             ...(customRecord ? { customCase: customRecord } : {}),
+            ...(options?.persistedState ? { persistedState: options.persistedState } : {}),
           }),
           signal: controller.signal,
         });
@@ -594,6 +870,12 @@ export default function GaadiClearDashboard() {
         const resolved = data.result as DealAnalysisResult;
         setAnalysis(resolved);
         setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
+        if (Array.isArray(data.ai_trace)) {
+          setAiTrace(data.ai_trace as SieAiTraceStep[]);
+        }
+        if (data.sieMode === "live" || data.sieMode === "fallback") {
+          setSieMode(data.sieMode);
+        }
         if (options?.clarificationReply) {
           toast.success(
             dict.toasts.clarificationSavedTitle,
@@ -699,12 +981,45 @@ export default function GaadiClearDashboard() {
   );
 
   const handleSelectCase = useCallback(
-    (preset: DemoCasePreset, customRecordOverride?: CustomCaseRecord) => {
+    async (
+      preset: DemoCasePreset,
+      customRecordOverride?: CustomCaseRecord,
+      options?: { forceCleanReset?: boolean }
+    ): Promise<DealAnalysisResult | null> => {
       const targetRecord = customRecordOverride ?? customCaseMap.get(preset.id);
-      const hydratedPreset = targetRecord ? buildCustomCasePreset(targetRecord) : preset;
+      const savedDemo =
+        !options?.forceCleanReset && isBuiltInDemoCaseId(preset.id)
+          ? demoCaseStates[preset.id] ?? loadPersistedCaseStateFromStorage(preset.id)
+          : null;
+
+      const hydratedPreset = targetRecord
+        ? buildCustomCasePreset(targetRecord)
+        : savedDemo
+        ? mergePersistedStateIntoPreset(preset, savedDemo)
+        : preset;
+
+      const restoredUploads = targetRecord
+        ? targetRecord.uploadedArtifacts ?? []
+        : savedDemo?.uploadedArtifacts ?? [];
+
+      const hasSavedProgress = Boolean(
+        !options?.forceCleanReset &&
+          (restoredUploads.length > 0 ||
+            savedDemo?.clarificationState?.clarificationResolved ||
+            savedDemo?.verifiedDocs?.rcVerified ||
+            savedDemo?.verifiedDocs?.nocVerified ||
+            savedDemo?.verifiedDocs?.insuranceVerified ||
+            savedDemo?.verifiedDocs?.pucVerified ||
+            targetRecord?.clarificationState?.clarificationResolved ||
+            targetRecord?.verifiedDocs?.rcVerified ||
+            targetRecord?.verifiedDocs?.nocVerified ||
+            targetRecord?.verifiedDocs?.insuranceVerified ||
+            targetRecord?.verifiedDocs?.pucVerified)
+      );
 
       setSelectedCaseId(hydratedPreset.id);
-      setUploadedArtifacts([]);
+      saveActiveSessionCase(hydratedPreset.id, targetRecord?.shareCode ?? null);
+      setUploadedArtifacts(restoredUploads);
       setEscrowFunding(null);
       setEscrowOfficialReceipt(null);
       setPayoutOfficialReceipt(null);
@@ -713,9 +1028,11 @@ export default function GaadiClearDashboard() {
       setShowCaseLogs(false);
       setDealStep("rto");
       setAnalysis(hydratedPreset.expectedResult);
-      runPipeline(hydratedPreset, {
-        preserveUploads: false,
+
+      const resolved = await runPipeline(hydratedPreset, {
+        preserveUploads: hasSavedProgress,
         customCaseRecord: targetRecord,
+        persistedState: savedDemo,
       });
 
       // Cross-device fresh sync for custom cases: pull latest verifiedDocs, SOLD status & receipts from Supabase
@@ -735,6 +1052,11 @@ export default function GaadiClearDashboard() {
               prev.map((item) => (item.id === fresh.id ? fresh : item))
             );
             upsertCaseInLocalStorage(fresh);
+            if (fresh.uploadedArtifacts && fresh.uploadedArtifacts.length > 0) {
+              setUploadedArtifacts((prev) =>
+                mergeArtifactsById(prev, fresh.uploadedArtifacts)
+              );
+            }
             if (fresh.dealStatus === "SOLD") {
               const soldTs = fresh.soldAt || fresh.createdAt;
               saveSoldDealToStorage(fresh.id, soldTs);
@@ -759,9 +1081,26 @@ export default function GaadiClearDashboard() {
             // Keep already hydrated local state cleanly
           });
       }
+
+      return resolved;
     },
-    [customCaseMap, joinedRoleByCase, runPipeline]
+    [customCaseMap, demoCaseStates, joinedRoleByCase, runPipeline]
   );
+
+  // Reload persistence: immediately re-open the last active Deal Room from sessionStorage
+  useEffect(() => {
+    if (sessionRestoredRef.current || selectedCaseId) return;
+    const savedSession = loadActiveSessionCase();
+    if (!savedSession.caseId) {
+      sessionRestoredRef.current = true;
+      return;
+    }
+    const matchedPreset = allPresets.find((item) => item.id === savedSession.caseId);
+    if (matchedPreset) {
+      sessionRestoredRef.current = true;
+      void handleSelectCase(matchedPreset, customCaseMap.get(matchedPreset.id));
+    }
+  }, [allPresets, customCaseMap, handleSelectCase, selectedCaseId]);
 
   const handleBackToCases = useCallback(() => {
     activeRequestRef.current?.abort();
@@ -769,6 +1108,7 @@ export default function GaadiClearDashboard() {
     setShowRawJson(false);
     setShowCaseLogs(false);
     setSelectedCaseId(null);
+    saveActiveSessionCase(null);
   }, []);
 
   const handleOpenNewRequest = useCallback(() => {
@@ -846,7 +1186,8 @@ export default function GaadiClearDashboard() {
   }, [toast]);
 
   const handleCreateCustomCase = useCallback(
-    async (input: NewCustomCaseInput) => {
+    async (input: NewCustomCaseInput): Promise<{ ok: boolean; error?: string }> => {
+      const startedAt = Date.now();
       const enrichedInput: NewCustomCaseInput = {
         ...input,
         userId: authUser?.id,
@@ -885,8 +1226,9 @@ export default function GaadiClearDashboard() {
 
       const created = savedRecord ?? createCustomCaseRecord(enrichedInput, customCases);
       if (!created) {
-        toast.error("Could not create case", "Please check the entered vehicle details.");
-        return;
+        const errMsg = "Please check the entered vehicle details.";
+        toast.error("Could not create case", errMsg);
+        return { ok: false, error: errMsg };
       }
 
       const updated = [
@@ -895,16 +1237,33 @@ export default function GaadiClearDashboard() {
       ];
       setCustomCases(updated);
       upsertCaseInLocalStorage(created);
+      savePersistedCaseStateToStorage(
+        {
+          caseId: created.id,
+          verifiedDocs: created.verifiedDocs,
+          uploadedArtifacts: created.uploadedArtifacts,
+          updatedAnalysis: created.analysisJson,
+          updatedAt: new Date().toISOString(),
+        },
+        created.shareCode
+      );
       const roleScopeId = authUser?.id || "guest";
       const creatorEffectiveRole: ActiveDealRole =
         created.creatorRole === "buyer" ? "buyer" : "broker";
       saveJoinedRoleToStorage(created.id, roleScopeId, creatorEffectiveRole);
       setJoinedRoleByCase((prev) => ({ ...prev, [created.id]: creatorEffectiveRole }));
 
-      setAddModalOpen(false);
       setActiveTab("deals");
       const newPreset = buildCustomCasePreset(created);
-      handleSelectCase(newPreset, created);
+      await handleSelectCase(newPreset, created);
+
+      // Ensure smooth "Creating Deal Room" progressive animation completes cleanly with zero grid flash
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 650) {
+        await new Promise((resolve) => setTimeout(resolve, 650 - elapsed));
+      }
+
+      setAddModalOpen(false);
       void appendCaseLog({
         caseId: created.id,
         role: created.creatorRole === "buyer" ? "buyer" : "broker",
@@ -926,6 +1285,7 @@ export default function GaadiClearDashboard() {
           9000
         );
       }
+      return { ok: true };
     },
     [appendCaseLog, authUser, customCases, handleSelectCase, toast]
   );
@@ -1178,6 +1538,50 @@ export default function GaadiClearDashboard() {
     [authUser, customCases, handleBackToCases, selectedCaseId, toast]
   );
 
+  const handleResetDemo = useCallback(async () => {
+    setResettingDemo(true);
+    try {
+      clearAllDemoCaseStatesFromStorage();
+      setDemoCaseStates({});
+      setSoldDealsByCase((prev) => {
+        const next = { ...prev };
+        for (const id of BUILTIN_DEMO_CASE_IDS) {
+          delete next[id];
+        }
+        try {
+          window.localStorage.setItem(SOLD_DEALS_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage error safely
+        }
+        return next;
+      });
+
+      try {
+        await fetch("/api/cases", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resetAllDemo: true }),
+        });
+      } catch {
+        // Local demo reset already completed cleanly
+      }
+
+      if (selectedCaseId && isBuiltInDemoCaseId(selectedCaseId)) {
+        const cleanPreset = ALL_PRESETS.find((p) => p.id === selectedCaseId);
+        if (cleanPreset) {
+          await handleSelectCase(cleanPreset, undefined, { forceCleanReset: true });
+        }
+      }
+
+      toast.success(
+        "Demo cases reset",
+        "Cases 1–5 restored to their clean initial scenarios."
+      );
+    } finally {
+      setResettingDemo(false);
+    }
+  }, [handleSelectCase, selectedCaseId, toast]);
+
   const handleTestCustomMessage = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
@@ -1185,7 +1589,8 @@ export default function GaadiClearDashboard() {
       const draftText = customDraft.trim();
       const analyzed = await runPipeline(selectedPreset, {
         overrideMsg: draftText,
-        preserveUploads: uploadedArtifacts.length > 0,
+        preserveUploads: true,
+        persistedState: activeDemoState,
       });
       if (!analyzed) return;
       const wasBlocked =
@@ -1202,23 +1607,41 @@ export default function GaadiClearDashboard() {
         guardrailBlocked: wasBlocked,
       });
     },
-    [appendCaseLog, customDraft, runPipeline, selectedPreset, uploadedArtifacts.length]
+    [activeDemoState, appendCaseLog, customDraft, runPipeline, selectedPreset]
   );
 
   const handleClarificationSubmit = useCallback(
-    (reply: ClarificationReply) => {
+    async (reply: ClarificationReply) => {
       if (!selectedPreset) return;
+      const resolved = await runPipeline(selectedPreset, {
+        preserveUploads: true,
+        clarificationReply: reply,
+        persistedState: activeDemoState,
+      });
+      if (!resolved) return;
+
+      const nextClarification: ClarificationState = {
+        clarificationResolved: true,
+        upiConfirmed: Boolean(reply.confirmThirdPartySender),
+        selectedChallanSplit: reply.challanSplit,
+        confirmedAt: new Date().toISOString(),
+      };
+
+      persistCaseProgress({
+        caseId: selectedPreset.id,
+        clarificationState: nextClarification,
+        updatedAnalysis: resolved,
+      });
+
       void appendCaseLog({
         caseId: selectedPreset.id,
         action: "Confirmed UPI & Fine Split Clarification",
-        details: `Confirmed Buyer UPI sender & challan deduction split (${reply.challanSplit}).`,
-      });
-      runPipeline(selectedPreset, {
-        preserveUploads: uploadedArtifacts.length > 0,
-        clarificationReply: reply,
+        details: `Confirmed Buyer UPI sender & challan deduction split (${reply.challanSplit}) · Recalculated Balance: ${formatInr(
+          resolved.escrow_calculation.net_payable_on_clearance_inr
+        )}.`,
       });
     },
-    [appendCaseLog, runPipeline, selectedPreset, uploadedArtifacts.length]
+    [activeDemoState, appendCaseLog, persistCaseProgress, runPipeline, selectedPreset]
   );
 
   const submitUploadForm = useCallback(
@@ -1247,7 +1670,17 @@ export default function GaadiClearDashboard() {
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          toast.error(dict.toasts.uploadFailedTitle, data.error || dict.errors.uploadInvalid);
+          if (data?.fraudLog) {
+            const fraudEntry = data.fraudLog as CaseAuditLogEntry;
+            appendLocalCaseLog(fraudEntry);
+            if (selectedPreset?.id === fraudEntry.caseId) {
+              setCaseLogs((prev) => mergeAndSortCaseLogs([fraudEntry], prev));
+            }
+          }
+          toast.error(
+            data?.fraudBlocked ? "Document Rejected by Firewall" : dict.toasts.uploadFailedTitle,
+            data.error || dict.errors.uploadInvalid
+          );
           return;
         }
 
@@ -1257,7 +1690,7 @@ export default function GaadiClearDashboard() {
           (data.effectiveCategory as UploadDocumentCategory | undefined) || categoryHint || "auto";
 
         const nextUploadedList = uploadedArt
-          ? [...uploadedArtifacts, uploadedArt]
+          ? mergeArtifactsById(uploadedArtifacts, [uploadedArt])
           : uploadedArtifacts;
 
         if (uploadedArt) {
@@ -1267,6 +1700,12 @@ export default function GaadiClearDashboard() {
           setAnalysis(updatedResult);
         }
         setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
+        if (Array.isArray(data.ai_trace)) {
+          setAiTrace(data.ai_trace as SieAiTraceStep[]);
+        }
+        if (data.sieMode === "live" || data.sieMode === "fallback") {
+          setSieMode(data.sieMode);
+        }
 
         const nocJustVerified = Boolean(
           updatedResult &&
@@ -1274,70 +1713,52 @@ export default function GaadiClearDashboard() {
             (wasLoanBlockedBefore || effectiveCategory === "form35_noc")
         );
 
-        // Persist verified_docs, analysis_json & uploadedArtifacts across devices (Supabase + localStorage)
+        // Persist verified_docs, analysis_json & uploadedArtifacts across reloads & devices (demo cases 1-5 + custom deals)
         if (selectedPreset && updatedResult) {
-          const customRec = customCaseMap.get(selectedPreset.id);
-          if (customRec) {
-            const loanCleared = Boolean(
-              updatedResult.extracted_records.hypothecation.form_35_noc_verified
-            );
-            const allCaseArtifacts = mergeArtifactsById(
-              selectedPreset.artifacts,
+          const allCaseArtifacts = mergeArtifactsById(
+            selectedPreset.artifacts,
+            nextUploadedList
+          );
+          const serverVerified = data.verifiedDocs as VerifiedDocsSnapshot | undefined;
+          const computedVerified = buildVerifiedDocsSnapshot(
+            updatedResult,
+            allCaseArtifacts,
+            activeVerifiedDocs
+          );
+          const nextVerifiedDocs: VerifiedDocsSnapshot = {
+            rcVerified: Boolean(
+              computedVerified.rcVerified ||
+                serverVerified?.rcVerified ||
+                effectiveCategory === "rc"
+            ),
+            nocVerified: Boolean(
+              computedVerified.nocVerified ||
+                serverVerified?.nocVerified ||
+                effectiveCategory === "form35_noc"
+            ),
+            insuranceVerified: Boolean(
+              computedVerified.insuranceVerified ||
+                serverVerified?.insuranceVerified ||
+                effectiveCategory === "insurance"
+            ),
+            pucVerified: Boolean(
+              computedVerified.pucVerified ||
+                serverVerified?.pucVerified ||
+                effectiveCategory === "puc"
+            ),
+            uploadedItems: mergeArtifactsById(
+              computedVerified.uploadedItems,
               nextUploadedList
-            );
-            const nextVerifiedDocs = buildVerifiedDocsSnapshot(
-              updatedResult,
-              allCaseArtifacts,
-              customRec.verifiedDocs
-            );
-            const locallyUpdated: CustomCaseRecord = {
-              ...customRec,
-              loanCleared,
-              verifiedDocs: nextVerifiedDocs,
-              analysisJson: updatedResult,
-              uploadedArtifacts: mergeArtifactsById(
-                customRec.uploadedArtifacts,
-                nextUploadedList
-              ).slice(-16),
-            };
-            setCustomCases((prev) =>
-              prev.map((item) => (item.id === locallyUpdated.id ? locallyUpdated : item))
-            );
-            upsertCaseInLocalStorage(locallyUpdated);
+            ).slice(-16),
+            updatedAt: new Date().toISOString(),
+          };
 
-            const patchHeaders: HeadersInit = { "Content-Type": "application/json" };
-            if (authUser?.accessToken) {
-              patchHeaders.Authorization = `Bearer ${authUser.accessToken}`;
-            }
-            void fetch("/api/cases", {
-              method: "PATCH",
-              headers: patchHeaders,
-              body: JSON.stringify({
-                id: customRec.id,
-                userId: authUser?.id || "",
-                shareCode: customRec.shareCode,
-                loanCleared,
-                verifiedDocs: nextVerifiedDocs,
-                analysisJson: updatedResult,
-                uploadedArtifacts: locallyUpdated.uploadedArtifacts,
-              }),
-            })
-              .then((r) => r.json())
-              .then((patchData) => {
-                if (patchData?.ok && patchData.case) {
-                  const parsed = parseCustomCaseRecord(patchData.case);
-                  if (parsed) {
-                    setCustomCases((prev) =>
-                      prev.map((item) => (item.id === parsed.id ? parsed : item))
-                    );
-                    upsertCaseInLocalStorage(parsed);
-                  }
-                }
-              })
-              .catch(() => {
-                // Local state & localStorage already updated cleanly
-              });
-          }
+          persistCaseProgress({
+            caseId: selectedPreset.id,
+            verifiedDocs: nextVerifiedDocs,
+            uploadedArtifacts: nextUploadedList,
+            updatedAnalysis: updatedResult,
+          });
         }
 
         if (selectedPreset && uploadedArt) {
@@ -1353,6 +1774,8 @@ export default function GaadiClearDashboard() {
 
           const logAction = nocJustVerified
             ? "Form 35 Bank NOC uploaded & verified — Loan NOC unlocked"
+            : effectiveCategory === "rc"
+            ? "Physical RC uploaded & verified via SIE OCR"
             : effectiveCategory === "insurance"
             ? "Vehicle Insurance Policy uploaded & verified"
             : effectiveCategory === "puc"
@@ -1369,9 +1792,13 @@ export default function GaadiClearDashboard() {
         }
 
         toast.success(
-          nocJustVerified ? "Form 35 NOC Verified · Payout Unlocked" : dict.toasts.uploadSuccessTitle,
           nocJustVerified
-            ? "Loan NOC cleared — Deal is now Safe and Step 4 Pay is unlocked."
+            ? "Form 35 NOC Verified · Payout Unlocked"
+            : effectiveCategory === "rc"
+            ? "RC & Chassis Verified via SIE OCR"
+            : dict.toasts.uploadSuccessTitle,
+          nocJustVerified
+            ? "Loan NOC cleared — Physical paper verified and overrides Vahan Kundli."
             : `${dict.errors.uploadSuccessPrefix} "${data.artifact?.label || "Uploaded File"}" ${dict.errors.uploadSuccessSuffix}`
         );
       } catch {
@@ -1382,18 +1809,19 @@ export default function GaadiClearDashboard() {
       }
     },
     [
+      activeVerifiedDocs,
       analysis.extracted_records.hypothecation.active_on_rc,
       analysis.extracted_records.hypothecation.form_35_noc_verified,
       appendCaseLog,
       authUser?.accessToken,
       authUser?.id,
-      customCaseMap,
       dict.errors.uploadInvalid,
       dict.errors.uploadNetwork,
       dict.errors.uploadSuccessPrefix,
       dict.errors.uploadSuccessSuffix,
       dict.toasts.uploadFailedTitle,
       dict.toasts.uploadSuccessTitle,
+      persistCaseProgress,
       selectedPreset,
       toast,
       uploadedArtifacts,
@@ -1407,14 +1835,32 @@ export default function GaadiClearDashboard() {
       formData.append("file", file);
       formData.append("caseId", selectedPreset.id);
       formData.append("docCategory", docCategory);
+      const expectedDocType = mapCategoryToExpectedDocType(docCategory);
+      if (expectedDocType) {
+        formData.append("expectedDocType", expectedDocType);
+      }
+      formData.append("expectedRegNumber", analysis.vehicle_match.registration_number);
+      formData.append("expectedChassisLast5", analysis.vehicle_match.chassis_last_5);
       formData.append("sender", activeDealRole === "buyer" ? "buyer" : "seller");
+      formData.append("actorRole", activeDealRole);
+      if (authUser?.email) {
+        formData.append("actorEmail", authUser.email);
+      }
       const customRecord = customCaseMap.get(selectedPreset.id);
       if (customRecord) {
         formData.append("customCase", JSON.stringify(customRecord));
       }
       await submitUploadForm(formData, docCategory);
     },
-    [activeDealRole, customCaseMap, selectedPreset, submitUploadForm]
+    [
+      activeDealRole,
+      analysis.vehicle_match.chassis_last_5,
+      analysis.vehicle_match.registration_number,
+      authUser?.email,
+      customCaseMap,
+      selectedPreset,
+      submitUploadForm,
+    ]
   );
 
   const handleTrySampleNoc = useCallback(() => {
@@ -1422,36 +1868,69 @@ export default function GaadiClearDashboard() {
     const formData = new FormData();
     formData.append("caseId", selectedPreset.id);
     formData.append("demoSample", "form35_noc_pdf");
+    formData.append("expectedDocType", "FORM_35_NOC");
+    formData.append("expectedRegNumber", analysis.vehicle_match.registration_number);
+    formData.append("expectedChassisLast5", analysis.vehicle_match.chassis_last_5);
+    formData.append("actorRole", activeDealRole);
     const customRecord = customCaseMap.get(selectedPreset.id);
     if (customRecord) {
       formData.append("customCase", JSON.stringify(customRecord));
     }
     submitUploadForm(formData, "form35_noc");
-  }, [customCaseMap, selectedPreset, submitUploadForm]);
+  }, [
+    activeDealRole,
+    analysis.vehicle_match.chassis_last_5,
+    analysis.vehicle_match.registration_number,
+    customCaseMap,
+    selectedPreset,
+    submitUploadForm,
+  ]);
 
   const handleAddSampleInsurance = useCallback(() => {
     if (!selectedPreset) return;
     const formData = new FormData();
     formData.append("caseId", selectedPreset.id);
     formData.append("demoSample", "insurance_policy_pdf");
+    formData.append("expectedDocType", "INSURANCE");
+    formData.append("expectedRegNumber", analysis.vehicle_match.registration_number);
+    formData.append("expectedChassisLast5", analysis.vehicle_match.chassis_last_5);
+    formData.append("actorRole", activeDealRole);
     const customRecord = customCaseMap.get(selectedPreset.id);
     if (customRecord) {
       formData.append("customCase", JSON.stringify(customRecord));
     }
     submitUploadForm(formData, "insurance");
-  }, [customCaseMap, selectedPreset, submitUploadForm]);
+  }, [
+    activeDealRole,
+    analysis.vehicle_match.chassis_last_5,
+    analysis.vehicle_match.registration_number,
+    customCaseMap,
+    selectedPreset,
+    submitUploadForm,
+  ]);
 
   const handleAddSamplePuc = useCallback(() => {
     if (!selectedPreset) return;
     const formData = new FormData();
     formData.append("caseId", selectedPreset.id);
     formData.append("demoSample", "puc_certificate_pdf");
+    formData.append("expectedDocType", "PUC");
+    formData.append("expectedRegNumber", analysis.vehicle_match.registration_number);
+    formData.append("expectedChassisLast5", analysis.vehicle_match.chassis_last_5);
+    formData.append("actorRole", activeDealRole);
     const customRecord = customCaseMap.get(selectedPreset.id);
     if (customRecord) {
       formData.append("customCase", JSON.stringify(customRecord));
     }
     submitUploadForm(formData, "puc");
-  }, [customCaseMap, selectedPreset, submitUploadForm]);
+  }, [
+    activeDealRole,
+    analysis.vehicle_match.chassis_last_5,
+    analysis.vehicle_match.registration_number,
+    customCaseMap,
+    selectedPreset,
+    submitUploadForm,
+  ]);
 
   const activePartySummary = useMemo(
     () => (selectedPreset ? getCasePartySummary(selectedPreset, customCaseMap) : null),
@@ -1554,6 +2033,7 @@ export default function GaadiClearDashboard() {
             dealId: analysis.deal_id,
             caseId: selectedPreset.id,
             action,
+            actorRole: activeDealRole,
             userId: authUser?.id,
             expectedNetPayableInr: analysis.escrow_calculation.net_payable_on_clearance_inr,
             dealStateToken: dealStateToken || undefined,
@@ -1635,62 +2115,15 @@ export default function GaadiClearDashboard() {
             // Keep payout approval successful even if email route fails
           }
 
-          // Mark vehicle SOLD in state, localStorage, and Supabase deal_cases (locks terms)
+          // Mark vehicle SOLD in state, localStorage, and Supabase (works for both demo cases 1-5 & custom deals)
           saveSoldDealToStorage(selectedPreset.id, soldAtIso);
           setSoldDealsByCase((prev) => ({ ...prev, [selectedPreset.id]: soldAtIso }));
-
-          if (customRecForPayout) {
-            const nextReceipts = officialReceipt
-              ? [
-                  ...(customRecForPayout.caseReceipts || []).filter(
-                    (r) => r.receiptId !== officialReceipt!.receiptId
-                  ),
-                  officialReceipt,
-                ]
-              : customRecForPayout.caseReceipts;
-            const locallySold: CustomCaseRecord = {
-              ...customRecForPayout,
-              dealStatus: "SOLD",
-              soldAt: soldAtIso,
-              ...(nextReceipts ? { caseReceipts: nextReceipts } : {}),
-            };
-            setCustomCases((prev) =>
-              prev.map((item) => (item.id === locallySold.id ? locallySold : item))
-            );
-            upsertCaseInLocalStorage(locallySold);
-
-            const patchHeaders: HeadersInit = { "Content-Type": "application/json" };
-            if (authUser?.accessToken) {
-              patchHeaders.Authorization = `Bearer ${authUser.accessToken}`;
-            }
-            void fetch("/api/cases", {
-              method: "PATCH",
-              headers: patchHeaders,
-              body: JSON.stringify({
-                id: customRecForPayout.id,
-                userId: authUser?.id || "",
-                shareCode: customRecForPayout.shareCode,
-                dealStatus: "SOLD",
-                soldAt: soldAtIso,
-                ...(nextReceipts ? { caseReceipts: nextReceipts } : {}),
-              }),
-            })
-              .then((r) => r.json())
-              .then((patchData) => {
-                if (patchData?.ok && patchData.case) {
-                  const parsed = parseCustomCaseRecord(patchData.case);
-                  if (parsed) {
-                    setCustomCases((prev) =>
-                      prev.map((item) => (item.id === parsed.id ? parsed : item))
-                    );
-                    upsertCaseInLocalStorage(parsed);
-                  }
-                }
-              })
-              .catch(() => {
-                // Local SOLD state already persisted cleanly
-              });
-          }
+          persistCaseProgress({
+            caseId: selectedPreset.id,
+            dealStatus: "SOLD",
+            soldAt: soldAtIso,
+            ...(officialReceipt ? { caseReceipts: [officialReceipt] } : {}),
+          });
 
           void appendCaseLog({
             caseId: selectedPreset.id,
@@ -1717,6 +2150,7 @@ export default function GaadiClearDashboard() {
       }
     },
     [
+      activeDealRole,
       activePartyEmails.brokerEmail,
       activePartyEmails.buyerEmail,
       activePartyEmails.sellerEmail,
@@ -1743,6 +2177,7 @@ export default function GaadiClearDashboard() {
       dict.toasts.whatsappApprovedTitle,
       escrowFunding,
       isSellerRole,
+      persistCaseProgress,
       registerOfficialReceipt,
       selectedPreset,
       toast,
@@ -1756,42 +2191,12 @@ export default function GaadiClearDashboard() {
         registerOfficialReceipt(issuedReceipt);
         setEscrowOfficialReceipt(issuedReceipt);
 
-        // Sync Escrow Hold receipt to Supabase deal_cases so Broker, Buyer & Seller see it in Receipt tab
+        // Sync Escrow Hold receipt to state, localStorage & Supabase (demo cases 1-5 + custom deals)
         if (selectedPreset) {
-          const customRec = customCaseMap.get(selectedPreset.id);
-          if (customRec) {
-            const nextReceipts = [
-              ...(customRec.caseReceipts || []).filter(
-                (r) => r.receiptId !== issuedReceipt.receiptId
-              ),
-              issuedReceipt,
-            ];
-            const locallyUpdated: CustomCaseRecord = {
-              ...customRec,
-              caseReceipts: nextReceipts,
-            };
-            setCustomCases((prev) =>
-              prev.map((item) => (item.id === locallyUpdated.id ? locallyUpdated : item))
-            );
-            upsertCaseInLocalStorage(locallyUpdated);
-
-            const patchHeaders: HeadersInit = { "Content-Type": "application/json" };
-            if (authUser?.accessToken) {
-              patchHeaders.Authorization = `Bearer ${authUser.accessToken}`;
-            }
-            void fetch("/api/cases", {
-              method: "PATCH",
-              headers: patchHeaders,
-              body: JSON.stringify({
-                id: customRec.id,
-                userId: authUser?.id || "",
-                shareCode: customRec.shareCode,
-                caseReceipts: nextReceipts,
-              }),
-            }).catch(() => {
-              // Local receipt state already persisted cleanly
-            });
-          }
+          persistCaseProgress({
+            caseId: selectedPreset.id,
+            caseReceipts: [issuedReceipt],
+          });
         }
       }
       if (funding && selectedPreset) {
@@ -1811,9 +2216,7 @@ export default function GaadiClearDashboard() {
     [
       analysis.escrow_calculation.net_payable_on_clearance_inr,
       appendCaseLog,
-      authUser?.accessToken,
-      authUser?.id,
-      customCaseMap,
+      persistCaseProgress,
       registerOfficialReceipt,
       selectedPreset,
     ]
@@ -1874,7 +2277,15 @@ export default function GaadiClearDashboard() {
 
   const progressSteps = useMemo<StepperItem[]>(() => {
     const [s1, s2, s3, s4] = dict.workflow.stepLabels;
-    const rtoClear = analysis.escrow_calculation.payout_unlocked;
+    const clearance = evaluateDealClearance({
+      analysis,
+      artifacts: combinedArtifacts,
+      dealStatus: isActiveCaseSold ? "SOLD" : "OPEN",
+      isCustomCase: Boolean(activeCustomCase),
+      clarificationState: activeClarificationState,
+      verifiedDocs: activeVerifiedDocs,
+    });
+    const rtoClear = clearance.allFiveChecksGreen;
     const hasReceipt = activeCaseReceipts.length > 0;
     const baseThreeSteps: StepperItem[] = [
       { id: "rto", label: s1, state: rtoClear ? "complete" : "blocked" },
@@ -1902,7 +2313,11 @@ export default function GaadiClearDashboard() {
     ];
   }, [
     activeCaseReceipts.length,
-    analysis.escrow_calculation.payout_unlocked,
+    activeClarificationState,
+    activeCustomCase,
+    activeVerifiedDocs,
+    analysis,
+    combinedArtifacts,
     dict.workflow.stepLabels,
     isActiveCaseSold,
     isSellerRole,
@@ -2112,6 +2527,8 @@ export default function GaadiClearDashboard() {
               kundli={activeKundli}
               onKundliChange={setActiveKundli}
               onSelectPreset={handleSelectCase}
+              onResetDemo={handleResetDemo}
+              resettingDemo={resettingDemo}
             />
           </div>
         )}
@@ -2232,6 +2649,7 @@ export default function GaadiClearDashboard() {
                     hidePayment={isSellerRole}
                     isSold={isActiveCaseSold}
                     soldAt={activeCaseSoldAt}
+                    hasPendingChecks={progressSteps[0]?.state !== "complete"}
                     onDownloadPdf={handleDownloadAuditPdf}
                     onToggleRawJson={() => {
                       setShowCaseLogs(false);
@@ -2290,7 +2708,7 @@ export default function GaadiClearDashboard() {
                     <>
                       <DealLedgerStrip analysis={analysis} language={language} />
 
-                      {analysis.status === "NEEDS_CLARIFICATION" && (
+                      {analysis.status === "NEEDS_CLARIFICATION" ? (
                         <ClarificationBox
                           key={analysis.deal_id}
                           analysis={analysis}
@@ -2298,12 +2716,23 @@ export default function GaadiClearDashboard() {
                           loading={loading}
                           onConfirm={handleClarificationSubmit}
                         />
-                      )}
+                      ) : activeClarificationState?.clarificationResolved ? (
+                        <ClarificationResolvedBanner
+                          senderName={analysis.extracted_records.upi_sender_name}
+                          challanSplit={activeClarificationState.selectedChallanSplit}
+                          netPayableInr={
+                            analysis.escrow_calculation.net_payable_on_clearance_inr
+                          }
+                        />
+                      ) : null}
 
                       <MandatoryChecks
                         analysis={analysis}
                         artifacts={combinedArtifacts}
                         language={language}
+                        verifiedDocs={activeVerifiedDocs}
+                        isCustomCase={Boolean(activeCustomCase)}
+                        clarificationState={activeClarificationState}
                         uploading={uploading}
                         uploadingCategory={uploadingCategory}
                         onUploadCategoryFile={handleUploadFile}
@@ -2431,6 +2860,14 @@ export default function GaadiClearDashboard() {
                     <>
                       <ApprovalGate
                         analysis={analysis}
+                        artifacts={combinedArtifacts}
+                        verifiedDocs={activeVerifiedDocs}
+                        isCustomCase={Boolean(activeCustomCase)}
+                        clarificationState={activeClarificationState}
+                        dealStateToken={dealStateToken}
+                        authUserId={authUser?.id ?? null}
+                        authAccessToken={authUser?.accessToken ?? null}
+                        actorRole={activeDealRole}
                         caseId={selectedPreset.id}
                         sellerName={activePartySummary?.sellerName || "Registered Seller"}
                         buyerName={activePartySummary?.buyerName || "Verified Buyer"}
@@ -2468,6 +2905,8 @@ export default function GaadiClearDashboard() {
                       <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] px-4">
                         <ModelTracePanel
                           trace={analysis.sie_trace}
+                          aiTrace={aiTrace}
+                          sieMode={sieMode}
                           language={language}
                           sieHealth={sieHealth}
                           testingSie={testingSie}

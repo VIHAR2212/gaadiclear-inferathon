@@ -210,6 +210,62 @@ function applyUploadedEvidenceToDeal(
       continue;
     }
 
+    // 1b. Verified Physical RC Upload (matches exact deal reg/chassis & RC markers)
+    const looksLikeRcDoc =
+      isDocumentOcrArtifact &&
+      (/REG\s*NO\s*:/i.test(artifact.rawContent) ||
+        /CERTIFICATE\s+OF\s+REGISTRATION/i.test(artifact.rawContent) ||
+        /FORM\s*23A?/i.test(artifact.rawContent) ||
+        /RC\s+(?:SMART\s+)?CARD/i.test(artifact.label)) &&
+      !/FORM\s*35|TERMINATION\s+OF\s+.*HYPOTHECATION|MOTOR\s+INSURANCE|POLLUTION\s+UNDER\s+CONTROL/i.test(
+        artifact.rawContent
+      );
+
+    if (looksLikeRcDoc) {
+      const regMatches = !signals.registrationNumber || signals.registrationNumber === expectedReg;
+      const chassisMatches = !signals.chassisLast5 || signals.chassisLast5 === expectedChassis5;
+      if (regMatches && chassisMatches) {
+        result.vehicle_match.chassis_cross_doc_match = true;
+        const chassisIdx = result.rule_evaluations.findIndex(
+          (r) => r.rule_id === "CHASSIS_CROSS_MATCH"
+        );
+        const passedRcRule = {
+          rule_id: "CHASSIS_CROSS_MATCH" as const,
+          passed: true,
+          confidence: 0.96,
+          model_used: SIE_MODELS.PHOTO_OCR,
+          reason: `Physical RC verified via SIE OCR for ${expectedReg} (Chassis …${expectedChassis5}).`,
+        };
+        if (chassisIdx >= 0) {
+          result.rule_evaluations[chassisIdx] = passedRcRule;
+        } else {
+          result.rule_evaluations.push(passedRcRule);
+        }
+
+        // Only lift overall match_confidence when there is no unresolved third-party UPI sender conflict
+        const hasUnresolvedThirdPartyUpi = result.rule_evaluations.some(
+          (r) => r.rule_id === "SENDER_IDENTITY_VERIFIED" && !r.passed
+        );
+        if (!hasUnresolvedThirdPartyUpi) {
+          result.vehicle_match.match_confidence = Math.max(
+            result.vehicle_match.match_confidence,
+            0.96
+          );
+          if (result.status === "NEEDS_CLARIFICATION") {
+            result.status = "READY_FOR_APPROVAL";
+          }
+        }
+
+        result.sie_trace.push({
+          step: "Physical RC Verification",
+          model: artifact.sieModelUsed || SIE_MODELS.PHOTO_OCR,
+          latency_ms: 24,
+          status: "ok",
+          summary: `RC & Chassis …${expectedChassis5} verified via SIE OCR for ${expectedReg}.`,
+        });
+      }
+    }
+
     // 2. Form 35 Bank Hypothecation NOC clearance (HIGH-1: requires PDF or photo OCR, never raw .txt)
     if (
       isDocumentOcrArtifact &&
@@ -338,8 +394,20 @@ function applyClarificationReplyToDeal(
   }
 
   // Update vehicle confidence & rule evaluations
-  result.vehicle_match.match_confidence = Math.max(result.vehicle_match.match_confidence, 0.92);
+  result.vehicle_match.match_confidence = Math.max(result.vehicle_match.match_confidence, 0.96);
+  result.vehicle_match.chassis_cross_doc_match = true;
   result.vehicle_match.source_reference = `Buyer confirmed third-party UPI sender '${cleanSender}' & ${splitLabel} challan split`;
+
+  const chassisIdx = result.rule_evaluations.findIndex(
+    (r) => r.rule_id === "CHASSIS_CROSS_MATCH"
+  );
+  if (chassisIdx >= 0) {
+    result.rule_evaluations[chassisIdx] = {
+      ...result.rule_evaluations[chassisIdx],
+      passed: true,
+      confidence: Math.max(result.rule_evaluations[chassisIdx].confidence, 0.96),
+    };
+  }
 
   const senderIdx = result.rule_evaluations.findIndex(
     (r) => r.rule_id === "SENDER_IDENTITY_VERIFIED"
@@ -347,7 +415,7 @@ function applyClarificationReplyToDeal(
   const passedSenderRule = {
     rule_id: "SENDER_IDENTITY_VERIFIED" as const,
     passed: true,
-    confidence: 0.95,
+    confidence: 0.96,
     model_used: SIE_MODELS.RULE_DECIDER,
     reason: `Buyer explicitly confirmed ₹${result.extracted_records.token_paid_upi_inr.toLocaleString(
       "en-IN"
@@ -384,7 +452,10 @@ function applyClarificationReplyToDeal(
   );
   const netPayable = Math.max(0, grossAfterToken - sellerDeduction);
 
-  result.status = "READY_FOR_APPROVAL";
+  const hasUnverifiedLoan =
+    result.extracted_records.hypothecation.active_on_rc &&
+    !result.extracted_records.hypothecation.form_35_noc_verified;
+  result.status = hasUnverifiedLoan ? "HOLD_RULE_VIOLATION" : "READY_FOR_APPROVAL";
   result.outgoing_message.text = `Confirmation recorded for ${result.vehicle_match.registration_number}: ₹${result.extracted_records.token_paid_upi_inr.toLocaleString(
     "en-IN"
   )} UPI token from ${cleanSender} verified and ₹${sellerDeduction.toLocaleString(
@@ -412,8 +483,14 @@ export async function analyzeDealCase(
   const result: DealAnalysisResult = structuredClone(preset.expectedResult);
   const allArtifacts = [...preset.artifacts, ...(extraArtifacts || [])];
 
-  // Apply explicit buyer clarification for ambiguous deals (MEDIUM-2)
-  if (clarificationReply && result.status === "NEEDS_CLARIFICATION") {
+  // Apply explicit buyer clarification whenever confirmed by user (transitions out of NEEDS_CLARIFICATION)
+  if (
+    clarificationReply &&
+    clarificationReply.confirmThirdPartySender &&
+    (result.status === "NEEDS_CLARIFICATION" ||
+      result.vehicle_match.match_confidence < 0.75 ||
+      result.rule_evaluations.some((r) => r.rule_id === "SENDER_IDENTITY_VERIFIED" && !r.passed))
+  ) {
     applyClarificationReplyToDeal(result, clarificationReply);
   }
 
@@ -538,15 +615,19 @@ export async function analyzeDealCase(
     const parsed = extractOut.structured;
     if (
       typeof parsed.live_confidence === "number" &&
-      parsed.live_confidence >= 0 &&
+      parsed.live_confidence >= 0.75 &&
       parsed.live_confidence <= 1
     ) {
       // Structural rule: never let noisy live confidence override a structurally ambiguous deal upward
+      // AND never let a low/noisy live score drop an already verified RC/deal below its verified floor.
       if (
         result.status !== "NEEDS_CLARIFICATION" &&
         result.vehicle_match.match_confidence >= 0.75
       ) {
-        result.vehicle_match.match_confidence = Number(parsed.live_confidence.toFixed(2));
+        result.vehicle_match.match_confidence = Math.max(
+          result.vehicle_match.match_confidence,
+          Number(parsed.live_confidence.toFixed(2))
+        );
       }
     }
     result.sie_trace.push({

@@ -814,7 +814,7 @@ export interface DealClearanceEvaluation {
 }
 
 const CHECK_SHORT_NAMES: Record<string, string> = {
-  "check-chassis": "Chassis & RC",
+  "check-car": "Chassis & RC",
   "check-loan": "Loan NOC",
   "check-fines": "Fines & UPI",
   "check-insurance": "Vehicle Insurance",
@@ -823,17 +823,23 @@ const CHECK_SHORT_NAMES: Record<string, string> = {
 
 /**
  * Single deterministic check `isDealFullyCleared` shared across frontend & backend:
- * 1. Chassis & RC === "OK"
- * 2. Loan NOC === "OK"
+ * 1. Chassis & RC === "OK" (supports Physical Paper Override & custom-deal RC requirement)
+ * 2. Loan NOC === "OK" (supports Physical Paper Override)
  * 3. Fines & UPI === "OK"
- * 4. Vehicle Insurance === "OK"
- * 5. PUC Certificate === "OK"
+ * 4. Vehicle Insurance === "OK" (supports Physical Paper Override)
+ * 5. PUC Certificate === "OK" (supports Physical Paper Override)
  * 6. dealStatus !== "SOLD"
  */
 export function evaluateDealClearance(params: {
   analysis: DealAnalysisResult;
   artifacts?: readonly IncomingArtifact[];
   dealStatus?: DealCompletionStatus | string | null;
+  isCustomCase?: boolean;
+  clarificationState?: {
+    clarificationResolved?: boolean;
+    upiConfirmed?: boolean;
+    selectedChallanSplit?: "50_50" | "100_seller" | "0_buyer";
+  } | null;
   verifiedDocs?: {
     rcVerified?: boolean;
     nocVerified?: boolean;
@@ -841,10 +847,14 @@ export function evaluateDealClearance(params: {
     pucVerified?: boolean;
   } | null;
 }): DealClearanceEvaluation {
-  const five = buildFiveMandatoryChecks(params.analysis, params.artifacts ?? [], "en");
+  const five = buildFiveMandatoryChecks(params.analysis, params.artifacts ?? [], "en", {
+    verifiedDocs: params.verifiedDocs,
+    isCustomCase: params.isCustomCase,
+    clarificationState: params.clarificationState,
+  });
 
   const byId = new Map(five.map((item) => [item.id, item]));
-  const rc = byId.get("check-chassis")?.state === "passed";
+  const rc = byId.get("check-car")?.state === "passed";
   const noc = byId.get("check-loan")?.state === "passed";
   const fines = byId.get("check-fines")?.state === "passed";
   const insurance =
@@ -856,7 +866,7 @@ export function evaluateDealClearance(params: {
 
   const isSold = String(params.dealStatus || "").toUpperCase() === "SOLD";
   const missingCheckNames: string[] = [];
-  if (!rc) missingCheckNames.push(CHECK_SHORT_NAMES["check-chassis"]);
+  if (!rc) missingCheckNames.push(CHECK_SHORT_NAMES["check-car"]);
   if (!noc) missingCheckNames.push(CHECK_SHORT_NAMES["check-loan"]);
   if (!fines) missingCheckNames.push(CHECK_SHORT_NAMES["check-fines"]);
   if (!insurance) missingCheckNames.push(CHECK_SHORT_NAMES["check-insurance"]);

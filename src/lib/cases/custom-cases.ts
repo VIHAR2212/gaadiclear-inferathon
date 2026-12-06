@@ -104,6 +104,12 @@ export interface CustomCaseRecord {
   dealStatus?: DealCompletionStatus;
   soldAt?: string | null;
   verifiedDocs?: VerifiedDocsSnapshot;
+  clarificationState?: {
+    clarificationResolved: boolean;
+    upiConfirmed: boolean;
+    selectedChallanSplit: "50_50" | "100_seller" | "0_buyer";
+    confirmedAt?: string;
+  };
   caseReceipts?: OfficialReceiptRecord[];
   analysisJson?: DealAnalysisResult | null;
   uploadedArtifacts?: IncomingArtifact[];
@@ -286,12 +292,19 @@ export function buildVerifiedDocsSnapshot(
     );
   });
 
-  const rcVerified = Boolean(
-    existing?.rcVerified ||
-      (analysis &&
-        analysis.vehicle_match.chassis_cross_doc_match &&
-        analysis.vehicle_match.match_confidence >= 0.75)
-  );
+  const rcFromUploadedArtifact = mergedItems.some((art) => {
+    const isUploaded =
+      art.id.startsWith("upload-") ||
+      art.id.endsWith("-synced-rc") ||
+      art.id.startsWith("demo-rc-");
+    if (!isUploaded) return false;
+    const combined = `${art.label} ${art.rawContent}`;
+    return /REG\s*NO\s*:|CHASSIS\s*:|FORM\s*23A?|CERTIFICATE\s+OF\s+REGISTRATION|RC\s+SMART\s+CARD|RC\s+CARD/i.test(
+      combined
+    );
+  });
+
+  const rcVerified = Boolean(existing?.rcVerified || rcFromUploadedArtifact);
   const nocVerified = Boolean(
     existing?.nocVerified ||
       nocFromArtifact ||
@@ -570,6 +583,33 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
 
   const verifiedDocs = parseVerifiedDocsSnapshot(obj.verifiedDocs ?? obj.verified_docs);
 
+  const rawClarif = obj.clarificationState ?? obj.clarification_state;
+  const clarificationState =
+    rawClarif && typeof rawClarif === "object"
+      ? (() => {
+          const cObj = rawClarif as Record<string, unknown>;
+          const resolved = Boolean(cObj.clarificationResolved ?? cObj.clarification_resolved);
+          const upiConfirmed = Boolean(cObj.upiConfirmed ?? cObj.upi_confirmed ?? resolved);
+          const rawSplit = String(
+            cObj.selectedChallanSplit ?? cObj.selected_challan_split ?? "50_50"
+          );
+          const selectedChallanSplit: "50_50" | "100_seller" | "0_buyer" =
+            rawSplit === "100_seller" || rawSplit === "0_buyer" ? rawSplit : "50_50";
+          const confirmedAt =
+            typeof (cObj.confirmedAt ?? cObj.confirmed_at) === "string"
+              ? String(cObj.confirmedAt ?? cObj.confirmed_at).trim().slice(0, 40)
+              : undefined;
+          return resolved || upiConfirmed
+            ? {
+                clarificationResolved: resolved,
+                upiConfirmed,
+                selectedChallanSplit,
+                ...(confirmedAt ? { confirmedAt } : {}),
+              }
+            : undefined;
+        })()
+      : undefined;
+
   const rawDealStatus = String(obj.dealStatus ?? obj.deal_status ?? "ACTIVE")
     .trim()
     .toUpperCase();
@@ -612,6 +652,7 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     dealStatus,
     ...(soldAt ? { soldAt } : { soldAt: null }),
     ...(verifiedDocs ? { verifiedDocs } : {}),
+    ...(clarificationState ? { clarificationState } : {}),
     ...(caseReceipts ? { caseReceipts } : {}),
     ...(analysisJson ? { analysisJson } : {}),
     ...(uploadedArtifacts && uploadedArtifacts.length > 0 ? { uploadedArtifacts } : {}),

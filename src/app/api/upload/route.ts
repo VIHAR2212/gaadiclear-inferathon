@@ -22,12 +22,21 @@ import {
 import { getPresetOrDefault } from "@/lib/data/presets";
 import {
   buildCustomCasePreset,
+  buildVerifiedDocsSnapshot,
   canUserAccessDeal,
   CustomCaseRecord,
   isCustomCaseId,
+  mergeArtifactsById,
   parseCustomCaseRecord,
   resolveActiveDealRole,
 } from "@/lib/cases/custom-cases";
+import {
+  getServerDemoCaseState,
+  isBuiltInDemoCaseId,
+  mergePersistedCaseStates,
+  mergePersistedStateIntoPreset,
+  setServerDemoCaseState,
+} from "@/lib/cases/case-persistence";
 import {
   findCustomCaseById,
   isDemoActorId,
@@ -173,6 +182,11 @@ export async function POST(req: NextRequest) {
         }
         selected = buildCustomCasePreset(parsedCustom);
       }
+    } else if (isBuiltInDemoCaseId(selected.id)) {
+      const savedDemo = getServerDemoCaseState(selected.id);
+      if (savedDemo) {
+        selected = mergePersistedStateIntoPreset(selected, savedDemo);
+      }
     }
 
     const logRole: CaseLogRole = canonicalCustomCase
@@ -229,6 +243,22 @@ export async function POST(req: NextRequest) {
       const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
       const verified = saveVerifiedDealState(selected.id, result);
       const dealStateToken = issueDealStateToken(selected.id, verified);
+      if (isBuiltInDemoCaseId(selected.id)) {
+        const existingDemo = getServerDemoCaseState(selected.id);
+        const nextVerifiedDocs = buildVerifiedDocsSnapshot(
+          verified,
+          mergeArtifactsById(selected.artifacts, allUploadedForCase),
+          existingDemo?.verifiedDocs
+        );
+        setServerDemoCaseState(
+          mergePersistedCaseStates(existingDemo, {
+            caseId: selected.id,
+            verifiedDocs: { ...nextVerifiedDocs, nocVerified: true },
+            uploadedArtifacts: allUploadedForCase,
+            updatedAnalysis: verified,
+          })
+        );
+      }
 
       return NextResponse.json({
         ok: true,
@@ -236,6 +266,7 @@ export async function POST(req: NextRequest) {
         effectiveCategory: "form35_noc",
         artifact: demoArtifact,
         result: verified,
+        ai_trace: buildAiTraceForDeal(verified, isLiveSieEnabled()),
         dealStateToken,
       });
     }
@@ -255,6 +286,22 @@ export async function POST(req: NextRequest) {
       const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
       const verified = saveVerifiedDealState(selected.id, result);
       const dealStateToken = issueDealStateToken(selected.id, verified);
+      if (isBuiltInDemoCaseId(selected.id)) {
+        const existingDemo = getServerDemoCaseState(selected.id);
+        const nextVerifiedDocs = buildVerifiedDocsSnapshot(
+          verified,
+          mergeArtifactsById(selected.artifacts, allUploadedForCase),
+          existingDemo?.verifiedDocs
+        );
+        setServerDemoCaseState(
+          mergePersistedCaseStates(existingDemo, {
+            caseId: selected.id,
+            verifiedDocs: { ...nextVerifiedDocs, insuranceVerified: true },
+            uploadedArtifacts: allUploadedForCase,
+            updatedAnalysis: verified,
+          })
+        );
+      }
 
       return NextResponse.json({
         ok: true,
@@ -262,6 +309,7 @@ export async function POST(req: NextRequest) {
         effectiveCategory: "insurance",
         artifact: demoArtifact,
         result: verified,
+        ai_trace: buildAiTraceForDeal(verified, isLiveSieEnabled()),
         dealStateToken,
       });
     }
@@ -279,6 +327,22 @@ export async function POST(req: NextRequest) {
       const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
       const verified = saveVerifiedDealState(selected.id, result);
       const dealStateToken = issueDealStateToken(selected.id, verified);
+      if (isBuiltInDemoCaseId(selected.id)) {
+        const existingDemo = getServerDemoCaseState(selected.id);
+        const nextVerifiedDocs = buildVerifiedDocsSnapshot(
+          verified,
+          mergeArtifactsById(selected.artifacts, allUploadedForCase),
+          existingDemo?.verifiedDocs
+        );
+        setServerDemoCaseState(
+          mergePersistedCaseStates(existingDemo, {
+            caseId: selected.id,
+            verifiedDocs: { ...nextVerifiedDocs, pucVerified: true },
+            uploadedArtifacts: allUploadedForCase,
+            updatedAnalysis: verified,
+          })
+        );
+      }
 
       return NextResponse.json({
         ok: true,
@@ -286,6 +350,7 @@ export async function POST(req: NextRequest) {
         effectiveCategory: "puc",
         artifact: demoArtifact,
         result: verified,
+        ai_trace: buildAiTraceForDeal(verified, isLiveSieEnabled()),
         dealStateToken,
       });
     }
@@ -555,12 +620,42 @@ export async function POST(req: NextRequest) {
         !verified.extracted_records.hypothecation.form_35_noc_verified
     );
 
+    const existingVerifiedDocs = canonicalCustomCase?.verifiedDocs ??
+      (isBuiltInDemoCaseId(selected.id) ? getServerDemoCaseState(selected.id)?.verifiedDocs : undefined);
+    const nextVerifiedDocs = buildVerifiedDocsSnapshot(
+      verified,
+      mergeArtifactsById(selected.artifacts, allUploadedForCase),
+      existingVerifiedDocs
+    );
+    if (effectiveExpectedDocType === "RC") {
+      nextVerifiedDocs.rcVerified = true;
+    } else if (effectiveExpectedDocType === "FORM_35_NOC") {
+      nextVerifiedDocs.nocVerified = true;
+    } else if (effectiveExpectedDocType === "INSURANCE") {
+      nextVerifiedDocs.insuranceVerified = true;
+    } else if (effectiveExpectedDocType === "PUC") {
+      nextVerifiedDocs.pucVerified = true;
+    }
+
+    if (isBuiltInDemoCaseId(selected.id)) {
+      const existingDemo = getServerDemoCaseState(selected.id);
+      setServerDemoCaseState(
+        mergePersistedCaseStates(existingDemo, {
+          caseId: selected.id,
+          verifiedDocs: nextVerifiedDocs,
+          uploadedArtifacts: allUploadedForCase,
+          updatedAnalysis: verified,
+        })
+      );
+    }
+
     return NextResponse.json({
       ok: true,
       sanitizedFilename: extracted.sanitizedFilename,
       effectiveCategory: extracted.effectiveCategory,
       expectedDocType: effectiveExpectedDocType,
       loanActive,
+      verifiedDocs: nextVerifiedDocs,
       artifact: extracted.artifact,
       result: verified,
       ai_trace: buildAiTraceForDeal(verified, isLiveSieEnabled()),

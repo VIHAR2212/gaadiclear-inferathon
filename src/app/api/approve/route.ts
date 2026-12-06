@@ -262,6 +262,8 @@ export async function POST(req: NextRequest) {
         analysis: enforcedDeal,
         artifacts: mergedArtifacts,
         dealStatus: canonicalCustom?.dealStatus ?? "OPEN",
+        isCustomCase: Boolean(canonicalCustom),
+        clarificationState: canonicalCustom?.clarificationState ?? null,
         verifiedDocs: canonicalCustom?.verifiedDocs ?? null,
       });
 

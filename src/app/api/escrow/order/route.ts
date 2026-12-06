@@ -201,6 +201,8 @@ export async function POST(req: NextRequest) {
         analysis: effectiveDeal,
         artifacts: mergedArtifacts,
         dealStatus: canonicalCustom.dealStatus,
+        isCustomCase: true,
+        clarificationState: canonicalCustom.clarificationState ?? null,
         verifiedDocs: canonicalCustom.verifiedDocs,
       });
 

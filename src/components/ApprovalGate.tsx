@@ -84,6 +84,12 @@ interface ApprovalGateProps {
   analysis: DealAnalysisResult;
   artifacts?: readonly IncomingArtifact[];
   verifiedDocs?: VerifiedDocsSnapshot | null;
+  isCustomCase?: boolean;
+  clarificationState?: {
+    clarificationResolved?: boolean;
+    upiConfirmed?: boolean;
+    selectedChallanSplit?: "50_50" | "100_seller" | "0_buyer";
+  } | null;
   dealStateToken?: string | null;
   authUserId?: string | null;
   authAccessToken?: string | null;
@@ -121,6 +127,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   analysis,
   artifacts = [],
   verifiedDocs = null,
+  isCustomCase = false,
+  clarificationState = null,
   dealStateToken = null,
   authUserId = null,
   authAccessToken = null,
@@ -157,9 +165,11 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         analysis,
         artifacts,
         dealStatus: isSold ? "SOLD" : "OPEN",
+        isCustomCase,
+        clarificationState,
         verifiedDocs,
       }),
-    [analysis, artifacts, isSold, verifiedDocs]
+    [analysis, artifacts, clarificationState, isCustomCase, isSold, verifiedDocs]
   );
   const isRoleBlocked = sellerReadOnly || actorRole === "seller";
   const canPay =

@@ -2,8 +2,11 @@
 
 import React, { useRef } from "react";
 import { DealAnalysisResult, IncomingArtifact } from "@/types/deal";
-import { AlertTriangle, Check, Upload, X } from "lucide-react";
-import { buildFiveMandatoryChecks } from "@/lib/ui/plain-labels";
+import { AlertTriangle, Check, ShieldCheck, Upload, X } from "lucide-react";
+import {
+  buildFiveMandatoryChecks,
+  MandatoryChecksOptions,
+} from "@/lib/ui/plain-labels";
 import { UiLanguage } from "@/lib/i18n/translations";
 import type { UploadDocumentCategory } from "@/lib/sie/extractors";
 
@@ -11,6 +14,9 @@ interface MandatoryChecksProps {
   analysis: DealAnalysisResult;
   artifacts?: IncomingArtifact[];
   language: UiLanguage;
+  verifiedDocs?: MandatoryChecksOptions["verifiedDocs"];
+  isCustomCase?: boolean;
+  clarificationState?: MandatoryChecksOptions["clarificationState"];
   uploading?: boolean;
   uploadingCategory?: UploadDocumentCategory | null;
   onUploadCategoryFile?: (file: File, category: UploadDocumentCategory) => void;
@@ -46,6 +52,9 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
   analysis,
   artifacts = [],
   language,
+  verifiedDocs = null,
+  isCustomCase = false,
+  clarificationState = null,
   uploading = false,
   uploadingCategory = null,
   onUploadCategoryFile,
@@ -54,8 +63,13 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
   const pendingCategoryRef = useRef<UploadDocumentCategory>("auto");
 
   const checks = React.useMemo(
-    () => buildFiveMandatoryChecks(analysis, artifacts, language),
-    [analysis, artifacts, language]
+    () =>
+      buildFiveMandatoryChecks(analysis, artifacts, language, {
+        verifiedDocs,
+        isCustomCase,
+        clarificationState,
+      }),
+    [analysis, artifacts, clarificationState, isCustomCase, language, verifiedDocs]
   );
 
   const triggerRowUpload = (category: UploadDocumentCategory) => {
@@ -112,13 +126,14 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
         const isRowUploading = Boolean(
           uploading && inlineAction && uploadingCategory === inlineAction.category
         );
+        const hasDualLines = Boolean(item.vahanLine && item.paperLine);
 
         return (
           <div
             key={item.id}
             data-testid={`rto-check-${item.id}`}
             data-state={item.state}
-            className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+            className="px-4 py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5"
           >
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
               {item.state === "passed" && (
@@ -143,20 +158,55 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
                 />
               )}
 
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 space-y-1">
                 <div className="text-[13px] font-semibold text-[var(--ink-primary)] leading-snug">
                   {item.title}
                 </div>
-                <div
-                  className={`text-[12px] leading-snug tabular-nums mt-0.5 ${detailColor}`}
-                >
-                  {item.explanation}
-                </div>
+
+                {hasDualLines ? (
+                  <div className="space-y-0.5 text-[11.5px] leading-snug tabular-nums">
+                    <div
+                      data-testid={`rto-vahan-line-${item.id}`}
+                      className="text-[var(--ink-secondary)]"
+                    >
+                      {item.vahanLine}
+                    </div>
+                    <div
+                      data-testid={`rto-paper-line-${item.id}`}
+                      className={
+                        item.paperVerified
+                          ? "font-medium text-emerald-600 [html[data-ax-mode='dark']_&]:text-[#10B981]"
+                          : item.state === "blocked"
+                          ? "font-medium text-[var(--danger-ink)]"
+                          : "font-medium text-[var(--warn-ink)]"
+                      }
+                    >
+                      {item.paperLine}
+                    </div>
+                    {item.overridesVahan && (
+                      <div className="pt-0.5">
+                        <span
+                          data-testid={`rto-override-badge-${item.id}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 [html[data-ax-mode='dark']_&]:text-[#10B981]"
+                        >
+                          <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>Verified via Physical Paper (Overrides Vahan Kundli)</span>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    className={`text-[12px] leading-snug tabular-nums mt-0.5 ${detailColor}`}
+                  >
+                    {item.explanation}
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="flex items-center justify-end sm:justify-start gap-2 shrink-0 pl-6 sm:pl-0">
-              {inlineAction && (
+            <div className="flex items-center justify-end sm:justify-start gap-2 shrink-0 pl-6 sm:pl-0 sm:pt-0.5">
+              {inlineAction ? (
                 <button
                   type="button"
                   disabled={uploading}
@@ -167,7 +217,11 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
                   <Upload className="w-3 h-3 shrink-0" aria-hidden="true" />
                   <span>{isRowUploading ? "Reading..." : inlineAction.label}</span>
                 </button>
-              )}
+              ) : hasDualLines && item.paperVerified ? (
+                <span className="hidden sm:inline-flex items-center text-[11px] font-medium text-emerald-600 [html[data-ax-mode='dark']_&]:text-[#10B981] whitespace-nowrap">
+                  Verified ✓
+                </span>
+              ) : null}
 
               <span
                 className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 ${badgeClass}`}

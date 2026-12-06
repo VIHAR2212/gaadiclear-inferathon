@@ -130,6 +130,7 @@ export const ClarificationBox = React.memo(function ClarificationBox({
         type="submit"
         variant="primary"
         disabled={!confirmedSender || loading}
+        data-testid="clarification-confirm-btn"
         className="w-full h-12"
       >
         <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -138,3 +139,46 @@ export const ClarificationBox = React.memo(function ClarificationBox({
     </form>
   );
 });
+
+export const ClarificationResolvedBanner = React.memo(function ClarificationResolvedBanner({
+  senderName,
+  challanSplit,
+  netPayableInr,
+}: {
+  senderName: string;
+  challanSplit: ChallanSplitOption;
+  netPayableInr: number;
+}) {
+  const splitText =
+    challanSplit === "100_seller"
+      ? "100% Seller"
+      : challanSplit === "0_buyer"
+      ? "Buyer Pays (₹0 Cut)"
+      : "50-50 Split";
+  const cleanSender = senderName
+    .replace(/\s*\((?:Unmatched Third Party|Buyer Confirmed)\)/i, "")
+    .trim();
+
+  return (
+    <div
+      data-testid="clarification-resolved-banner"
+      role="status"
+      className="px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2"
+    >
+      <div className="flex items-center gap-2 min-w-0">
+        <Check
+          className="w-4 h-4 text-emerald-600 [html[data-ax-mode='dark']_&]:text-[#10B981] shrink-0"
+          strokeWidth={2.25}
+          aria-hidden="true"
+        />
+        <span className="text-[13px] font-semibold text-emerald-700 [html[data-ax-mode='dark']_&]:text-[#10B981]">
+          ✓ Details Confirmed &amp; Recalculated
+        </span>
+      </div>
+      <span className="text-[12px] font-medium text-[var(--ink-secondary)] tabular-nums">
+        UPI ({cleanSender}) · Split: {splitText} · Balance {formatInr(netPayableInr)}
+      </span>
+    </div>
+  );
+});
+
