@@ -2442,19 +2442,6 @@ export default function GaadiClearDashboard() {
                 className="h-[30px] sm:h-[34px] w-auto object-contain select-none hidden [html[data-ax-mode='dark']_&]:block"
               />
             </a>
-
-            {supabaseConnected && (
-              <span
-                data-testid="live-db-badge"
-                className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-300 whitespace-nowrap shrink-0"
-              >
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"
-                />
-                <span>Live DB</span>
-              </span>
-            )}
           </div>
 
           <nav
@@ -2581,7 +2568,11 @@ export default function GaadiClearDashboard() {
       <div
         id="top"
         className={`${
-          activeTab === "deals" && !selectedPreset ? "max-w-[1120px]" : "max-w-[760px]"
+          activeTab === "deals" && !selectedPreset
+            ? "max-w-[1120px]"
+            : activeTab === "calculator"
+            ? "max-w-[760px] lg:max-w-[1120px]"
+            : "max-w-[760px]"
         } mx-auto px-3.5 sm:px-6 pt-4 pb-6 sm:py-6 transition-[max-width] duration-200`}
       >
         <main className="space-y-3">
