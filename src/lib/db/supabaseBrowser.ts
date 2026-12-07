@@ -1,10 +1,14 @@
 "use client";
 
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { sanitizePersonName } from "@/lib/auth/pending-redirect";
 
 export interface AuthUser {
   id: string;
   email: string;
+  fullName?: string;
+  firstName?: string;
+  lastName?: string;
   isDemoJudge: boolean;
   accessToken?: string;
 }
@@ -16,6 +20,38 @@ function randomHexId(bytes = 12): string {
 }
 
 /**
+ * Extracts a normalized AuthUser including full_name / first_name / last_name metadata
+ * from a Supabase Auth user object and optional access token.
+ */
+export function extractAuthUserFromSupabase(
+  user: {
+    id?: string | null;
+    email?: string | null;
+    user_metadata?: Record<string, unknown> | null;
+  } | null | undefined,
+  accessToken?: string
+): AuthUser | null {
+  if (!user?.id || !user.email) return null;
+  const meta = user.user_metadata && typeof user.user_metadata === "object" ? user.user_metadata : {};
+  const firstName = sanitizePersonName(meta.first_name ?? meta.given_name, 60) || undefined;
+  const lastName = sanitizePersonName(meta.last_name ?? meta.family_name, 60) || undefined;
+  const combinedName = sanitizePersonName(
+    meta.full_name ?? meta.name ?? [firstName, lastName].filter(Boolean).join(" "),
+    120
+  );
+
+  return {
+    id: user.id,
+    email: user.email,
+    ...(combinedName ? { fullName: combinedName } : {}),
+    ...(firstName ? { firstName } : {}),
+    ...(lastName ? { lastName } : {}),
+    isDemoJudge: false,
+    ...(accessToken ? { accessToken } : {}),
+  };
+}
+
+/**
  * Each Demo Judge session gets its own unguessable ID, so judges never share (or can
  * impersonate) each other's private demo deals.
  */
@@ -23,6 +59,9 @@ export function createDemoJudgeUser(): AuthUser {
   return {
     id: `demo-judge-${randomHexId()}`,
     email: "judge@gaadiclear.demo",
+    fullName: "Demo Buyer / Broker",
+    firstName: "Demo",
+    lastName: "Broker",
     isDemoJudge: true,
   };
 }
@@ -68,6 +107,7 @@ export function getSupabaseBrowserClient(): SupabaseClient | null {
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
+      lock: async (_name, _acquireTimeout, fn) => await fn(),
     },
   });
   cachedBrowserKey = key;
@@ -86,9 +126,15 @@ export function loadDemoAuthUser(): AuthUser | null {
       typeof parsed?.email === "string" &&
       parsed.email.trim().length > 0
     ) {
+      const fullName = sanitizePersonName(parsed.fullName, 120) || undefined;
+      const firstName = sanitizePersonName(parsed.firstName, 60) || undefined;
+      const lastName = sanitizePersonName(parsed.lastName, 60) || undefined;
       return {
         id: parsed.id.trim(),
         email: parsed.email.trim(),
+        ...(fullName ? { fullName } : {}),
+        ...(firstName ? { firstName } : {}),
+        ...(lastName ? { lastName } : {}),
         isDemoJudge: Boolean(parsed.isDemoJudge),
       };
     }
@@ -106,6 +152,9 @@ export function saveDemoAuthUser(user: AuthUser): void {
       JSON.stringify({
         id: user.id,
         email: user.email,
+        ...(user.fullName ? { fullName: user.fullName } : {}),
+        ...(user.firstName ? { firstName: user.firstName } : {}),
+        ...(user.lastName ? { lastName: user.lastName } : {}),
         isDemoJudge: user.isDemoJudge,
       })
     );
@@ -130,7 +179,10 @@ const LOCAL_DEMO_IDS_STORAGE_KEY = "gaadiclear.localDemoIds.v2";
  * The ID is random (not derived from the email) and remembered per email in this browser,
  * so knowing someone's email is not enough to act as them.
  */
-export function buildLocalDemoUser(email: string): AuthUser {
+export function buildLocalDemoUser(
+  email: string,
+  profile?: { firstName?: string; lastName?: string; fullName?: string }
+): AuthUser {
   const normalized = email.trim().toLowerCase();
   let id = "";
   try {
@@ -147,9 +199,20 @@ export function buildLocalDemoUser(email: string): AuthUser {
   } catch {
     id = "";
   }
+  const firstName = sanitizePersonName(profile?.firstName, 60) || undefined;
+  const lastName = sanitizePersonName(profile?.lastName, 60) || undefined;
+  const fullName =
+    sanitizePersonName(
+      profile?.fullName ?? [firstName, lastName].filter(Boolean).join(" "),
+      120
+    ) || undefined;
+
   return {
     id: id || `demo-user-${randomHexId()}`,
     email: normalized,
+    ...(fullName ? { fullName } : {}),
+    ...(firstName ? { firstName } : {}),
+    ...(lastName ? { lastName } : {}),
     isDemoJudge: false,
   };
 }

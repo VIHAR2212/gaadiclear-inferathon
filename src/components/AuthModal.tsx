@@ -237,7 +237,7 @@ export function AuthModal({ open, reason, onClose, onAuthenticated }: AuthModalP
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

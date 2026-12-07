@@ -239,12 +239,11 @@ export function FloatingSieDiagnostics({
             aria-hidden="true"
             className="absolute top-0.5 right-0.5 flex h-2.5 w-2.5"
           >
-            {isLive && (
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            )}
             <span
               className={`relative inline-flex rounded-full h-2.5 w-2.5 border border-[#121212] ${
-                isLive ? "bg-emerald-500" : "bg-amber-400"
+                isLive
+                  ? "bg-emerald-500 ring-2 ring-emerald-400/35"
+                  : "bg-amber-400 ring-2 ring-amber-400/30"
               }`}
             />
           </span>

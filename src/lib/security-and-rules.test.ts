@@ -104,6 +104,12 @@ import {
   isValidEmailAddress,
 } from "./auth/validation";
 import {
+  buildSafeOAuthRedirectUrl,
+  parsePendingDealRedirect,
+  sanitizePersonName,
+} from "./auth/pending-redirect";
+import { extractAuthUserFromSupabase } from "./db/supabaseBrowser";
+import {
   buildCustomCasePreset,
   buildVerifiedDocsSnapshot,
   canUserAccessDeal,
@@ -2596,6 +2602,88 @@ test("High-Value Full-Balance Razorpay Escrow, Multi-Party Email Receipt Routing
     else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   }
 });
+
+test("Auth-First Gate: preserves valid ?code=/?case=/?role= across login & OAuth, rejects unsafe redirects, and forwards signup name metadata", async () => {
+  // 1. Valid 10-char share code + role parsing
+  const shareLink = parsePendingDealRedirect("?code=gc84-92x7-a9&role=seller");
+  assert.deepEqual(shareLink, { code: "GC8492X7A9", role: "seller" });
+
+  // 2. Valid demo case & custom case parsing
+  assert.deepEqual(parsePendingDealRedirect("?case=CASE-4"), { caseId: "case-4" });
+  assert.deepEqual(parsePendingDealRedirect("?case=custom-deal_9012"), {
+    caseId: "custom-deal_9012",
+  });
+
+  // 3. Rejects malformed codes, path traversal, and XSS attempts
+  assert.equal(parsePendingDealRedirect("?code=SHORT"), null);
+  assert.equal(parsePendingDealRedirect("?case=../etc/passwd"), null);
+  assert.equal(parsePendingDealRedirect("?case=javascript:alert(1)"), null);
+  assert.equal(parsePendingDealRedirect(""), null);
+
+  // 4. Safe same-origin OAuth redirect builder (blocks open redirects & non-http schemes)
+  assert.equal(
+    buildSafeOAuthRedirectUrl("https://gaadiclear.app", {
+      code: "gc8492x7a9",
+      role: "seller",
+    }),
+    "https://gaadiclear.app/?code=GC8492X7A9&role=seller"
+  );
+  assert.equal(
+    buildSafeOAuthRedirectUrl("https://gaadiclear.app", { caseId: "case-4" }),
+    "https://gaadiclear.app/?case=case-4"
+  );
+  assert.equal(
+    buildSafeOAuthRedirectUrl("javascript:alert(1)", { caseId: "case-1" }),
+    "/"
+  );
+
+  // 5. Name sanitization & Supabase user metadata extraction
+  assert.equal(sanitizePersonName("  Vihar <script>  "), "Vihar script");
+  const extracted = extractAuthUserFromSupabase(
+    {
+      id: "user-auth-01",
+      email: "vihar@example.com",
+      user_metadata: { first_name: "Vihar", last_name: "Makwana" },
+    },
+    "tok-abc"
+  );
+  assert.equal(extracted?.fullName, "Vihar Makwana");
+  assert.equal(extracted?.firstName, "Vihar");
+  assert.equal(extracted?.lastName, "Makwana");
+  assert.equal(extracted?.accessToken, "tok-abc");
+
+  // 6. /api/auth/signup forwards first/last/full name in fallback mode
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    const res = await authSignupPost(
+      new NextRequest("http://localhost:3000/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.99" },
+        body: JSON.stringify({
+          email: "vihar.gate@example.com",
+          password: "StrongPassword1!",
+          firstName: "Vihar",
+          lastName: "Makwana",
+        }),
+      })
+    );
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.user.fullName, "Vihar Makwana");
+    assert.equal(data.user.firstName, "Vihar");
+    assert.equal(data.user.lastName, "Makwana");
+  } finally {
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
+});
+
 
 test("Form 35 NOC, Insurance & PUC Upload Sync: binary PDF uploads immediately verify paper card, unlock Loan NOC, and persist analysis_json", async () => {
   const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

@@ -44,6 +44,7 @@ export function AddCaseModal({
   const [rtoInfoNote, setRtoInfoNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [creatingCaseNumber, setCreatingCaseNumber] = useState<number | null>(null);
   const [creationStepIndex, setCreationStepIndex] = useState(0);
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export function AddCaseModal({
   useEffect(() => {
     if (!open) {
       setCreating(false);
+      setCreatingCaseNumber(null);
       setCreationStepIndex(0);
       return;
     }
@@ -156,6 +158,7 @@ export function AddCaseModal({
     }
 
     setError(null);
+    setCreatingCaseNumber(nextCaseNumber);
     setCreating(true);
     try {
       const outcome = await onSubmit({
@@ -204,7 +207,7 @@ export function AddCaseModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-request-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-[3px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
       onClick={(e) => {
         if (e.target === e.currentTarget && !creating) onClose();
       }}
@@ -232,7 +235,7 @@ export function AddCaseModal({
 
             <div className="space-y-1">
               <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-[#C84B11]">
-                Case {nextCaseNumber} · {formatIndianPlate(vehicleNumber)}
+                Case {creatingCaseNumber ?? nextCaseNumber} · {formatIndianPlate(vehicleNumber)}
               </p>
               <h2
                 id="new-request-modal-title"

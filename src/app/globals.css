@@ -507,6 +507,184 @@ html[data-ax-mode="dark"] .gc-cases-scroll::-webkit-scrollbar-thumb:hover {
   animation: gc-toast-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* AuthShowcaseReel — Zero-Lag GPU-Composited 4-Stage Luxury Car & Verification Reel */
+@keyframes gc-reel-kenburns-1 {
+  0% {
+    transform: translate3d(-1%, 0.5%, 0) scale(1.02);
+  }
+  100% {
+    transform: translate3d(1.5%, -0.5%, 0) scale(1.12);
+  }
+}
+
+@keyframes gc-reel-kenburns-2 {
+  0% {
+    transform: translate3d(-2%, 0, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(2%, 0, 0) scale(1.11);
+  }
+}
+
+@keyframes gc-reel-kenburns-3 {
+  0% {
+    transform: translate3d(1.5%, 0.8%, 0) scale(1.03);
+  }
+  100% {
+    transform: translate3d(-1.5%, -0.6%, 0) scale(1.13);
+  }
+}
+
+@keyframes gc-reel-flare-sweep {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.72;
+  }
+  72% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes gc-reel-speed-streak {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(190%, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes gc-reel-letter-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.85);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes gc-reel-underline-draw {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes gc-reel-roofline-draw {
+  0% {
+    stroke-dashoffset: 380;
+    opacity: 0.4;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes gc-reel-headlight-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes gc-reel-progress-fill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.gc-reel-kb-1 {
+  will-change: transform, opacity;
+  animation: gc-reel-kenburns-1 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gc-reel-kb-2 {
+  will-change: transform, opacity;
+  animation: gc-reel-kenburns-2 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gc-reel-kb-3 {
+  will-change: transform, opacity;
+  animation: gc-reel-kenburns-3 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gc-reel-flare {
+  will-change: transform, opacity;
+  animation: gc-reel-flare-sweep 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gc-reel-streak {
+  will-change: transform, opacity;
+  animation: gc-reel-speed-streak 1.15s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.gc-reel-letter {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: gc-reel-letter-pop 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.gc-reel-underline {
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform, opacity;
+  animation: gc-reel-underline-draw 620ms cubic-bezier(0.16, 1, 0.3, 1) 520ms forwards;
+}
+
+.gc-reel-roofline {
+  stroke-dasharray: 380;
+  stroke-dashoffset: 380;
+  will-change: stroke-dashoffset, opacity;
+  animation: gc-reel-roofline-draw 1100ms cubic-bezier(0.16, 1, 0.3, 1) 80ms forwards;
+}
+
+.gc-reel-headlight {
+  will-change: transform, opacity;
+  animation: gc-reel-headlight-pulse 1.5s ease-in-out infinite;
+}
+
+.gc-reel-progress {
+  transform-origin: left center;
+  will-change: transform;
+  animation: gc-reel-progress-fill 14.2s linear forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -10,6 +10,7 @@ import {
   normalizeEmail,
   STRONG_PASSWORD_HINT,
 } from "@/lib/auth/validation";
+import { sanitizePersonName } from "@/lib/auth/pending-redirect";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,6 +49,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const email = normalizeEmail(body.email);
   const password = typeof body.password === "string" ? body.password : "";
+  const firstName = sanitizePersonName(body.firstName ?? body.first_name, 60);
+  const lastName = sanitizePersonName(body.lastName ?? body.last_name, 60);
+  const fullName = sanitizePersonName(
+    body.fullName ?? body.full_name ?? [firstName, lastName].filter(Boolean).join(" "),
+    120
+  );
+  const emailReceiptsOptIn =
+    typeof body.emailReceiptsOptIn === "boolean" ? body.emailReceiptsOptIn : true;
+  const userMetadata = {
+    ...(fullName ? { full_name: fullName } : {}),
+    ...(firstName ? { first_name: firstName } : {}),
+    ...(lastName ? { last_name: lastName } : {}),
+    email_receipts_opt_in: emailReceiptsOptIn,
+  };
 
   if (!isValidEmailAddress(email)) {
     return NextResponse.json(
@@ -84,6 +99,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       user: {
         id: `local-${Date.now()}`,
         email,
+        ...(fullName ? { fullName } : {}),
+        ...(firstName ? { firstName } : {}),
+        ...(lastName ? { lastName } : {}),
       },
     });
   }
@@ -96,6 +114,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       user: {
         id: `local-${Date.now()}`,
         email,
+        ...(fullName ? { fullName } : {}),
+        ...(firstName ? { firstName } : {}),
+        ...(lastName ? { lastName } : {}),
       },
     });
   }
@@ -117,7 +138,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const { data, error } = await anonClient.auth.signUp({
         email,
         password,
-        ...(origin ? { options: { emailRedirectTo: origin } } : {}),
+        options: {
+          ...(origin ? { emailRedirectTo: origin } : {}),
+          data: userMetadata,
+        },
       });
       if (error) {
         if (isDuplicateUserErrorMessage(error.message)) {
@@ -156,6 +180,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       email,
       password,
       email_confirm: true,
+      user_metadata: userMetadata,
     });
 
     if (error) {

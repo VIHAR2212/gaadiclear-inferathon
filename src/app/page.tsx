@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   FileCheck2,
   History,
+  Loader2,
   LogIn,
   LogOut,
   Moon,
@@ -52,6 +53,7 @@ import { AuditReceiptsPanel } from "@/components/AuditReceiptsPanel";
 import { RtoFinderDockControls, VahanKundliResults } from "@/components/RtoLookupSection";
 import { CasesOverviewGrid } from "@/components/CasesOverviewGrid";
 import { AddCaseModal } from "@/components/AddCaseModal";
+import { AuthGateScreen } from "@/components/AuthGateScreen";
 import { AuthModal } from "@/components/AuthModal";
 import { JoinCaseModal } from "@/components/JoinCaseModal";
 import { DealAccessBar } from "@/components/DealAccessBar";
@@ -77,9 +79,17 @@ import type { SieHealthResponse } from "@/app/api/sie-health/route";
 import {
   AuthUser,
   clearDemoAuthUser,
+  extractAuthUserFromSupabase,
   getSupabaseBrowserClient,
   loadDemoAuthUser,
 } from "@/lib/db/supabaseBrowser";
+import {
+  clearPendingDealRedirect,
+  loadPendingDealRedirect,
+  parsePendingDealRedirect,
+  PendingDealRedirect,
+  savePendingDealRedirect,
+} from "@/lib/auth/pending-redirect";
 import {
   ActiveDealRole,
   buildCustomCasePreset,
@@ -199,6 +209,9 @@ export default function GaadiClearDashboard() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("deals");
   const [language, setLanguage] = useState<UiLanguage>("en");
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [pendingRedirect, setPendingRedirect] = useState<PendingDealRedirect | null>(null);
+  const pendingRedirectConsumedRef = useRef<boolean>(false);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authReason, setAuthReason] = useState<string | null>(null);
   const [pendingAuthAction, setPendingAuthAction] = useState<"new" | "join" | null>(null);
@@ -299,63 +312,87 @@ export default function GaadiClearDashboard() {
     return () => controller.abort();
   }, []);
 
-  // Hydrate auth session from Supabase Auth or Demo Judge local session
+  // Capture and preserve pending ?code= / ?case= / ?role= deep links across login & OAuth redirects
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const fromUrl = parsePendingDealRedirect(window.location.search);
+    if (fromUrl) {
+      savePendingDealRedirect(fromUrl);
+      setPendingRedirect(fromUrl);
+      return;
+    }
+    const fromStorage = loadPendingDealRedirect();
+    if (fromStorage) {
+      setPendingRedirect(fromStorage);
+    }
+  }, []);
+
+  // Hydrate auth session from Supabase Auth or Demo Judge local session (zero flash via authLoading)
   useEffect(() => {
     let active = true;
     const supabase = getSupabaseBrowserClient();
 
     if (!supabase) {
       const localDemo = loadDemoAuthUser();
-      if (active && localDemo) {
+      if (active) {
         setAuthUser(localDemo);
+        setAuthLoading(false);
       }
       return;
     }
+
+    let settled = false;
+    const finishAuthLoading = () => {
+      if (!active || settled) return;
+      settled = true;
+      setAuthLoading(false);
+    };
+    const failsafeTimer = window.setTimeout(() => {
+      if (!active || settled) return;
+      setAuthUser((prev) => prev ?? loadDemoAuthUser());
+      finishAuthLoading();
+    }, 1500);
 
     supabase.auth
       .getSession()
       .then(({ data }) => {
         if (!active) return;
         const session = data.session;
-        if (session?.user?.id && session.user.email) {
-          setAuthUser({
-            id: session.user.id,
-            email: session.user.email,
-            isDemoJudge: false,
-            accessToken: session.access_token,
-          });
+        const extracted = session?.user
+          ? extractAuthUserFromSupabase(session.user, session.access_token)
+          : null;
+        if (extracted) {
+          setAuthUser(extracted);
         } else {
-          const localDemo = loadDemoAuthUser();
-          if (localDemo) {
-            setAuthUser(localDemo);
-          }
+          setAuthUser(loadDemoAuthUser());
         }
       })
       .catch(() => {
         if (!active) return;
-        const localDemo = loadDemoAuthUser();
-        if (localDemo) {
-          setAuthUser(localDemo);
-        }
+        setAuthUser(loadDemoAuthUser());
+      })
+      .finally(() => {
+        window.clearTimeout(failsafeTimer);
+        finishAuthLoading();
       });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
-      if (session?.user?.id && session.user.email) {
-        setAuthUser({
-          id: session.user.id,
-          email: session.user.email,
-          isDemoJudge: false,
-          accessToken: session.access_token,
-        });
+      const extracted = session?.user
+        ? extractAuthUserFromSupabase(session.user, session.access_token)
+        : null;
+      if (extracted) {
+        setAuthUser(extracted);
       } else {
-        const localDemo = loadDemoAuthUser();
-        setAuthUser(localDemo);
+        setAuthUser(loadDemoAuthUser());
       }
+      window.clearTimeout(failsafeTimer);
+      finishAuthLoading();
     });
 
     return () => {
       active = false;
+      window.clearTimeout(failsafeTimer);
       listener.subscription.unsubscribe();
     };
   }, []);
@@ -929,7 +966,9 @@ export default function GaadiClearDashboard() {
     ) => {
       const role: ActiveDealRole = input.role ?? activeDealRole;
       const actorEmail = authUser?.email || "judge@gaadiclear.in";
-      const actorName = authUser?.isDemoJudge
+      const actorName = authUser?.fullName
+        ? authUser.fullName
+        : authUser?.isDemoJudge
         ? `Demo Judge (${role === "seller" ? "Seller" : role === "buyer" ? "Buyer" : "Broker"})`
         : authUser?.email
         ? authUser.email.split("@")[0]
@@ -1101,9 +1140,11 @@ export default function GaadiClearDashboard() {
     [authUser?.accessToken, authUser?.id, customCaseMap, demoCaseStates, joinedRoleByCase, runPipeline]
   );
 
-  // Reload persistence: immediately re-open the last active Deal Room from sessionStorage
+  // Reload persistence: immediately re-open the last active Deal Room from sessionStorage once authenticated
   useEffect(() => {
-    if (sessionRestoredRef.current || selectedCaseId) return;
+    if (!authUser || authLoading || pendingRedirect || sessionRestoredRef.current || selectedCaseId) {
+      return;
+    }
     const savedSession = loadActiveSessionCase();
     if (!savedSession.caseId) {
       sessionRestoredRef.current = true;
@@ -1114,7 +1155,7 @@ export default function GaadiClearDashboard() {
       sessionRestoredRef.current = true;
       void handleSelectCase(matchedPreset, customCaseMap.get(matchedPreset.id));
     }
-  }, [allPresets, customCaseMap, handleSelectCase, selectedCaseId]);
+  }, [allPresets, authLoading, authUser, customCaseMap, handleSelectCase, pendingRedirect, selectedCaseId]);
 
   const handleBackToCases = useCallback(() => {
     activeRequestRef.current?.abort();
@@ -1159,8 +1200,8 @@ export default function GaadiClearDashboard() {
         setJoinModalOpen(true);
       }
       toast.success(
-        user.isDemoJudge ? "Demo Judge Access Enabled" : "Signed In",
-        user.email
+        user.isDemoJudge ? "Demo Buyer/Broker Access Enabled" : "Signed In",
+        user.fullName ? `${user.fullName} · ${user.email}` : user.email
       );
     },
     [pendingAuthAction, toast]
@@ -1176,13 +1217,15 @@ export default function GaadiClearDashboard() {
       }
     }
     clearDemoAuthUser();
+    clearPendingDealRedirect();
+    pendingRedirectConsumedRef.current = false;
+    sessionRestoredRef.current = false;
+    setPendingRedirect(null);
     setAuthUser(null);
     setCustomCases([]);
-    if (selectedCaseId && isCustomCaseId(selectedCaseId)) {
-      handleBackToCases();
-    }
-    toast.success("Signed Out", "Your private deals are now hidden.");
-  }, [handleBackToCases, selectedCaseId, toast]);
+    handleBackToCases();
+    toast.success("Signed Out", "Sign in to access GaadiClear Deal Rooms.");
+  }, [handleBackToCases, toast]);
 
   const handleTestAllSieModels = useCallback(async () => {
     setTestingSie(true);
@@ -1413,6 +1456,61 @@ export default function GaadiClearDashboard() {
     },
     [appendCaseLog, authUser, customCases, handleSelectCase, toast]
   );
+
+  // Automatically open pending shared link (?code=... or ?case=...) right after authentication
+  useEffect(() => {
+    if (!authUser || authLoading || !pendingRedirect || pendingRedirectConsumedRef.current) {
+      return;
+    }
+
+    const cleanUrlQuery = () => {
+      if (typeof window !== "undefined" && window.location.search) {
+        try {
+          window.history.replaceState({}, "", window.location.pathname);
+        } catch {
+          // Ignore history errors in sandboxed iframes
+        }
+      }
+    };
+
+    if (pendingRedirect.code) {
+      const targetCode = pendingRedirect.code;
+      const targetRole = pendingRedirect.role ?? "buyer";
+      pendingRedirectConsumedRef.current = true;
+      sessionRestoredRef.current = true;
+      clearPendingDealRedirect();
+      setPendingRedirect(null);
+      cleanUrlQuery();
+      void handleJoinCase(targetCode, targetRole).then((result) => {
+        if (!result.ok && result.error) {
+          toast.error("Could not open shared deal", result.error);
+        }
+      });
+      return;
+    }
+
+    if (pendingRedirect.caseId) {
+      const matchedPreset = allPresets.find((item) => item.id === pendingRedirect.caseId);
+      if (matchedPreset) {
+        pendingRedirectConsumedRef.current = true;
+        sessionRestoredRef.current = true;
+        clearPendingDealRedirect();
+        setPendingRedirect(null);
+        cleanUrlQuery();
+        setActiveTab("deals");
+        void handleSelectCase(matchedPreset, customCaseMap.get(matchedPreset.id));
+      }
+    }
+  }, [
+    allPresets,
+    authLoading,
+    authUser,
+    customCaseMap,
+    handleJoinCase,
+    handleSelectCase,
+    pendingRedirect,
+    toast,
+  ]);
 
   const handleTogglePermission = useCallback(
     async (field: "buyerCanEdit" | "sellerCanEdit", nextValue: boolean) => {
@@ -2407,6 +2505,42 @@ export default function GaadiClearDashboard() {
     { id: "receipts", label: dict.navReceipts, mobileLabel: dict.navReceipts, Icon: History },
   ];
 
+  if (authLoading) {
+    return (
+      <div
+        data-testid="auth-loading-screen"
+        className="min-h-screen bg-[#000000] text-[#f8fafc] flex flex-col items-center justify-center px-6 select-none"
+      >
+        <img
+          src="/brand/gaadiclear-logo-dark.png"
+          alt="GaadiClear"
+          width={555}
+          height={180}
+          draggable={false}
+          referrerPolicy="no-referrer"
+          className="h-[46px] sm:h-[54px] w-auto object-contain select-none"
+        />
+        <div
+          aria-hidden="true"
+          className="mt-3.5 h-[2.5px] w-14 rounded-full bg-[#f97316]"
+        />
+        <div className="mt-6 inline-flex items-center gap-2.5 text-[13px] text-zinc-400">
+          <Loader2 className="w-4 h-4 animate-spin text-[#f97316]" aria-hidden="true" />
+          <span>Verifying session…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <AuthGateScreen
+        pendingRedirect={pendingRedirect}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] pb-[76px] md:pb-8">
       <WelcomeSplash replayCount={introReplayCount} />
@@ -2480,11 +2614,15 @@ export default function GaadiClearDashboard() {
               <div className="flex items-center gap-1.5 shrink-0">
                 <span
                   data-testid="user-email-pill"
-                  title={authUser.email}
-                  className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border)] text-[11.5px] font-medium text-[var(--ink-primary)] max-w-[140px]"
+                  title={
+                    authUser.fullName
+                      ? `${authUser.fullName} · ${authUser.email}`
+                      : authUser.email
+                  }
+                  className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border)] text-[11.5px] font-medium text-[var(--ink-primary)] max-w-[170px]"
                 >
                   <User className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
-                  <span className="truncate">{authUser.email}</span>
+                  <span className="truncate">{authUser.fullName || authUser.email}</span>
                 </span>
                 <button
                   type="button"
