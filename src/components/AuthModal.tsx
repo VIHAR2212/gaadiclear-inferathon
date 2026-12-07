@@ -15,7 +15,7 @@ import {
 import {
   AuthUser,
   buildLocalDemoUser,
-  DEMO_JUDGE_USER,
+  createDemoJudgeUser,
   getSupabaseBrowserClient,
   isSupabaseBrowserConfigured,
   saveDemoAuthUser,
@@ -80,8 +80,9 @@ export function AuthModal({ open, reason, onClose, onAuthenticated }: AuthModalP
   if (!open) return null;
 
   const handleContinueAsDemoJudge = () => {
-    saveDemoAuthUser(DEMO_JUDGE_USER);
-    onAuthenticated(DEMO_JUDGE_USER);
+    const demoJudge = createDemoJudgeUser();
+    saveDemoAuthUser(demoJudge);
+    onAuthenticated(demoJudge);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -149,6 +150,7 @@ export function AuthModal({ open, reason, onClose, onAuthenticated }: AuthModalP
       let signupData: {
         ok?: boolean;
         fallbackLocal?: boolean;
+        needsEmailConfirmation?: boolean;
         error?: string;
         user?: { id?: string; email?: string };
       } = {};
@@ -165,6 +167,14 @@ export function AuthModal({ open, reason, onClose, onAuthenticated }: AuthModalP
             "Could not create account. Please check your details and try again."
           )
         );
+        return;
+      }
+
+      if (signupData.needsEmailConfirmation) {
+        setInfoMessage(
+          "Account created! Check your inbox and click the confirmation link, then sign in here."
+        );
+        setMode("signin");
         return;
       }
 

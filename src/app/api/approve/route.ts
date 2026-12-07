@@ -2,17 +2,15 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   ApprovalAction,
+  appendLocalAuditReceipt,
   AuditReceipt,
-  computeAuditHmac,
   fetchAuditReceiptsWithFallback,
-  getCanonicalDealRecord,
-  getUploadedArtifactsForCase,
+  hasDurableReceiptForDeal,
+  insertAuditReceiptToSupabase,
   isEscrowAlreadyReleased,
-  loadAuditRecords,
   markEscrowReleased,
-  persistAuditReceiptToSupabase,
-  saveAuditRecords,
-  verifyDealStateToken,
+  sealAuditReceipt,
+  toPublicAuditReceipt,
 } from "@/lib/audit/store";
 import {
   enforceDealInvariants,
@@ -20,22 +18,23 @@ import {
   MIN_MATCH_CONFIDENCE,
 } from "@/lib/rules/rto-engine";
 import { containsUnsafeDraft } from "@/lib/sie/pipeline";
-import { DealAnalysisResult } from "@/types/deal";
-import {
-  buildCustomCasePreset,
-  canUserAccessDeal,
-  CustomCaseRecord,
-  isCustomCaseId,
-  mergeArtifactsById,
-  resolveActiveDealRole,
-} from "@/lib/cases/custom-cases";
+import { canUserAccessDeal, isCustomCaseId } from "@/lib/cases/custom-cases";
+import { isBuiltInDemoCaseId } from "@/lib/cases/case-persistence";
 import { findCustomCaseById, resolveRequestActor } from "@/lib/db/supabase";
-import { getPresetById } from "@/lib/data/presets";
 import {
   ESCROW_FIVE_CHECK_LOCK_ERROR,
-  evaluateDealClearance,
   isPaymentRoleAuthorized,
 } from "@/lib/security/document-firewall";
+import {
+  persistContextState,
+  resolveDealContext,
+  resolveDealSnapshot,
+} from "@/lib/security/trusted-deal";
+import { verifyFundingToken } from "@/lib/escrow/funding";
+import { buildOfficialReceiptCore, issueReceiptToken } from "@/lib/receipts/server-receipts";
+import { hmacHex } from "@/lib/security/keys";
+import { getSandboxId } from "@/lib/security/sandbox";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
 
 const ALLOWED_ACTIONS = new Set<ApprovalAction>(["SEND_WHATSAPP_REPLY", "RELEASE_ESCROW"]);
 
@@ -49,16 +48,21 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const { receipts, supabaseConnected } = await fetchAuditReceiptsWithFallback(50);
+  const sandboxPrefix = `demo:${getSandboxId(req)}:`;
+  const { receipts, supabaseConnected } = await fetchAuditReceiptsWithFallback(100);
 
-  // Filter private custom-* deal receipts so strangers cannot inspect another user's private deals
+  // Demo receipts are visible only inside the sandbox that created them; private custom
+  // deal receipts only to deal participants.
   const visibleReceipts: AuditReceipt[] = [];
   const accessCache = new Map<string, boolean>();
   for (const item of receipts) {
-    if (!isCustomCaseId(item.case_id)) {
-      visibleReceipts.push(item);
+    if (isBuiltInDemoCaseId(item.case_id)) {
+      if (item.scope && item.scope.startsWith(sandboxPrefix)) {
+        visibleReceipts.push(toPublicAuditReceipt(item));
+      }
       continue;
     }
+    if (!isCustomCaseId(item.case_id)) continue;
     let allowed = accessCache.get(item.case_id);
     if (allowed === undefined) {
       const deal = await findCustomCaseById(item.case_id);
@@ -72,14 +76,21 @@ export async function GET(req: NextRequest) {
       accessCache.set(item.case_id, allowed);
     }
     if (allowed) {
-      visibleReceipts.push(item);
+      visibleReceipts.push(toPublicAuditReceipt(item));
     }
   }
 
-  return NextResponse.json({ ok: true, supabaseConnected, receipts: visibleReceipts });
+  return NextResponse.json({
+    ok: true,
+    supabaseConnected,
+    receipts: visibleReceipts.slice(0, 50),
+  });
 }
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "approve", 30, 60_000);
+  if (limited) return limited;
+
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -91,26 +102,25 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    // S-1 & CRITICAL-1 Zero-Trust: Read ONLY dealId, optional caseId, action,
-    // optional expectedNetPayableInr, and optional HMAC-SHA256 signed dealStateToken.
-    // Explicitly ignore any unsigned caller-supplied rule_evaluations, active_on_rc,
-    // form_35_noc_verified, match_confidence, payout_unlocked, or deal objects.
+    // Zero-Trust: only dealId, caseId, action, the server-signed dealStateToken and an
+    // optional server-signed fundingToken are read. Every flag, role, and amount the
+    // browser might send is ignored.
     const dealId = typeof body?.dealId === "string" ? body.dealId.trim() : "";
-    const caseId = typeof body?.caseId === "string" ? body.caseId.trim() : undefined;
+    const caseId = typeof body?.caseId === "string" ? body.caseId.trim() : "";
     const action = body?.action as ApprovalAction;
     const dealStateToken =
       typeof body?.dealStateToken === "string" && body.dealStateToken.trim().length > 0
         ? body.dealStateToken.trim()
-        : undefined;
+        : "";
     const expectedNetPayableInr =
       typeof body?.expectedNetPayableInr === "number" &&
       Number.isFinite(body.expectedNetPayableInr)
         ? Math.round(body.expectedNetPayableInr)
         : undefined;
 
-    if (!dealId) {
+    if (!dealId || !caseId) {
       return NextResponse.json(
-        { ok: false, error: "A valid dealId is required for approval." },
+        { ok: false, error: "A valid dealId and caseId are required for approval." },
         { status: 400 }
       );
     }
@@ -125,91 +135,57 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let resolvedCaseId: string;
-    let resolvedDeal: DealAnalysisResult;
-    let releaseKey: string | number;
-
-    if (dealStateToken) {
-      // CRITICAL-1: Stateless cross-container HMAC-SHA256 verification via timingSafeEqual
-      const verifiedToken = verifyDealStateToken(dealStateToken, dealId, caseId);
-      if (!verifiedToken.valid) {
-        return NextResponse.json(
-          { ok: false, error: verifiedToken.error },
-          { status: 400 }
-        );
-      }
-      resolvedCaseId = verifiedToken.payload.caseId;
-      resolvedDeal = verifiedToken.deal;
-      releaseKey = `tok:${verifiedToken.payload.nonce}`;
-    } else {
-      // Fallback lookup from canonical server-side records (rejects mismatched dealId/caseId pairs)
-      const canonical = getCanonicalDealRecord(dealId, caseId);
-      if (!canonical) {
-        return NextResponse.json(
-          { ok: false, error: `Unknown or mismatched dealId '${dealId}'. Approval denied.` },
-          { status: 404 }
-        );
-      }
-      resolvedCaseId = canonical.caseId;
-      resolvedDeal = canonical.deal;
-      releaseKey = `v${canonical.version}`;
+    const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
+    if (actor.rejectedUnsignedIdentity) {
+      return NextResponse.json(
+        { ok: false, error: "Valid authentication token required to approve this private deal." },
+        { status: 401 }
+      );
     }
 
-    const rawActorRole =
-      typeof body?.actorRole === "string"
-        ? body.actorRole.trim()
-        : typeof body?.role === "string"
-        ? body.role.trim()
-        : "";
+    const resolved = await resolveDealContext(req, {
+      caseId,
+      actor,
+      clientCustomCase: body?.customCase,
+    });
+    if (!resolved.ok) {
+      return NextResponse.json({ ok: false, error: resolved.error }, { status: resolved.status });
+    }
+    const ctx = resolved.ctx;
 
-    if (action === "RELEASE_ESCROW" && !isPaymentRoleAuthorized(rawActorRole)) {
+    const snapshot = await resolveDealSnapshot(ctx, {
+      dealId,
+      caseId,
+      ...(dealStateToken ? { dealStateToken } : {}),
+    });
+    if (!snapshot.ok) {
+      return NextResponse.json({ ok: false, error: snapshot.error }, { status: snapshot.status });
+    }
+
+    const rawActorRole = typeof body?.actorRole === "string" ? body.actorRole.trim() : "";
+    const effectiveRole = ctx.isCustom ? ctx.serverRole : rawActorRole || "broker";
+    if (!effectiveRole) {
+      return NextResponse.json(
+        { ok: false, error: "You do not have permission to approve actions on this private deal." },
+        { status: 403 }
+      );
+    }
+
+    if (action === "RELEASE_ESCROW" && !isPaymentRoleAuthorized(effectiveRole)) {
       return NextResponse.json(
         {
           ok: false,
-          error: ESCROW_FIVE_CHECK_LOCK_ERROR,
+          error:
+            "Seller accounts cannot release escrow payout. Only the Buyer or Broker can approve payout.",
         },
         { status: 403 }
       );
     }
 
-    // Server-side RBAC enforcement for custom deals (never rely on client-only Seller restriction)
-    let canonicalCustom: CustomCaseRecord | null = null;
-    if (isCustomCaseId(resolvedCaseId)) {
-      const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
-      if (actor.rejectedUnsignedIdentity) {
-        return NextResponse.json(
-          { ok: false, error: "Valid authentication token required to approve this private deal." },
-          { status: 401 }
-        );
-      }
-      canonicalCustom = await findCustomCaseById(resolvedCaseId);
-      if (canonicalCustom) {
-        if (
-          canonicalCustom.userId &&
-          !canUserAccessDeal(canonicalCustom, actor.userId || null)
-        ) {
-          return NextResponse.json(
-            { ok: false, error: "You do not have permission to approve actions on this private deal." },
-            { status: 403 }
-          );
-        }
-        const actorRole = resolveActiveDealRole(canonicalCustom, actor.userId || null);
-        if (action === "RELEASE_ESCROW" && actorRole === "seller") {
-          return NextResponse.json(
-            {
-              ok: false,
-              error:
-                "Seller accounts cannot release escrow payout. Only the Buyer or Broker can approve payout.",
-            },
-            { status: 403 }
-          );
-        }
-      }
-    }
-
-    // Re-run all mandatory RTO & confidence invariants server-side
-    const enforcedDeal = enforceDealInvariants(resolvedDeal);
+    const enforcedDeal = enforceDealInvariants(snapshot.deal);
     const eligibility = evaluateEscrowEligibility(enforcedDeal);
+    const approvedAt = new Date().toISOString();
+    const netPayable = enforcedDeal.escrow_calculation.net_payable_on_clearance_inr;
 
     if (action === "SEND_WHATSAPP_REPLY") {
       if (containsUnsafeDraft(enforcedDeal.outgoing_message.text)) {
@@ -221,138 +197,166 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-    }
-
-    if (action === "RELEASE_ESCROW") {
-      const hasUnverifiedLoan =
-        enforcedDeal.extracted_records.hypothecation.active_on_rc &&
-        !enforcedDeal.extracted_records.hypothecation.form_35_noc_verified;
-      const hasLowConfidence =
-        enforcedDeal.vehicle_match.match_confidence < MIN_MATCH_CONFIDENCE;
-
-      if (
-        !eligibility.eligible ||
-        !enforcedDeal.escrow_calculation.payout_unlocked ||
-        hasUnverifiedLoan ||
-        hasLowConfidence
-      ) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error:
-              eligibility.lockReason ||
-              "Escrow payout is locked until all mandatory RTO and confidence checks pass.",
-            reasons: eligibility.reasons,
-            dealId: enforcedDeal.deal_id,
-            status: enforcedDeal.status,
-          },
-          { status: 400 }
-        );
-      }
-
-      // Zero-Trust 5-Check Clearance Gate (RC, Loan NOC, Fines & UPI, Vehicle Insurance, PUC + not SOLD)
-      const casePresetArtifacts = canonicalCustom
-        ? buildCustomCasePreset(canonicalCustom).artifacts
-        : getPresetById(resolvedCaseId)?.artifacts ?? [];
-      const mergedArtifacts = mergeArtifactsById(
-        casePresetArtifacts,
-        getUploadedArtifactsForCase(resolvedCaseId)
-      );
-      const clearance = evaluateDealClearance({
-        analysis: enforcedDeal,
-        artifacts: mergedArtifacts,
-        dealStatus: canonicalCustom?.dealStatus ?? "OPEN",
-        isCustomCase: Boolean(canonicalCustom),
-        clarificationState: canonicalCustom?.clarificationState ?? null,
-        verifiedDocs: canonicalCustom?.verifiedDocs ?? null,
+      const receipt = sealAuditReceipt({
+        receipt_id: `REC-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
+        deal_id: enforcedDeal.deal_id,
+        case_id: caseId,
+        action,
+        approved_at: approvedAt,
+        status: enforcedDeal.status,
+        net_payable_inr: netPayable,
+        outgoing_message_text: enforcedDeal.outgoing_message.text,
+        ...(ctx.isCustom ? {} : { scope: ctx.scope }),
       });
-
-      if (!clearance.isDealFullyCleared) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: ESCROW_FIVE_CHECK_LOCK_ERROR,
-            missingChecks: clearance.missingCheckNames,
-            checks: clearance.checks,
-            dealId: enforcedDeal.deal_id,
-            status: enforcedDeal.status,
-          },
-          { status: 403 }
-        );
-      }
-
-      if (
-        expectedNetPayableInr !== undefined &&
-        expectedNetPayableInr !== enforcedDeal.escrow_calculation.net_payable_on_clearance_inr
-      ) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error:
-              "Payout amount changed since you last viewed this deal. Refresh and review before approving.",
-          },
-          { status: 409 }
-        );
-      }
-
-      if (isEscrowAlreadyReleased(enforcedDeal.deal_id, releaseKey)) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: `Escrow payout has already been released for ${enforcedDeal.deal_id}. Duplicate payout blocked.`,
-          },
-          { status: 409 }
-        );
-      }
+      const inserted = await insertAuditReceiptToSupabase(receipt);
+      appendLocalAuditReceipt(receipt);
+      return NextResponse.json({
+        ok: true,
+        receipt: toPublicAuditReceipt(receipt),
+        deal: enforcedDeal,
+        persisted: inserted === "inserted" ? "supabase" : "local",
+      });
     }
 
-    const existingRecords = loadAuditRecords();
-    const approvedAt = new Date().toISOString();
-    const receiptId = `REC-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    // ---------------- RELEASE_ESCROW ----------------
+    const hasUnverifiedLoan =
+      enforcedDeal.extracted_records.hypothecation.active_on_rc &&
+      !enforcedDeal.extracted_records.hypothecation.form_35_noc_verified;
+    const hasLowConfidence = enforcedDeal.vehicle_match.match_confidence < MIN_MATCH_CONFIDENCE;
 
-    const canonicalSnapshot = {
+    if (
+      !eligibility.eligible ||
+      !enforcedDeal.escrow_calculation.payout_unlocked ||
+      hasUnverifiedLoan ||
+      hasLowConfidence
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            eligibility.lockReason ||
+            "Escrow payout is locked until all mandatory RTO and confidence checks pass.",
+          reasons: eligibility.reasons,
+          dealId: enforcedDeal.deal_id,
+          status: enforcedDeal.status,
+        },
+        { status: 400 }
+      );
+    }
+
+    // 5-check clearance evaluated by the server when the token was issued, plus live SOLD state
+    const clearance = snapshot.clearance;
+    if (!clearance?.cleared || ctx.dealStatus === "SOLD") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            ctx.dealStatus === "SOLD"
+              ? `Escrow payout has already been released for ${enforcedDeal.deal_id}. Duplicate payout blocked.`
+              : ESCROW_FIVE_CHECK_LOCK_ERROR,
+          missingChecks: clearance?.missing ?? [],
+          dealId: enforcedDeal.deal_id,
+          status: enforcedDeal.status,
+        },
+        { status: ctx.dealStatus === "SOLD" ? 409 : 403 }
+      );
+    }
+
+    if (expectedNetPayableInr !== undefined && expectedNetPayableInr !== netPayable) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Payout amount changed since you last viewed this deal. Refresh and review before approving.",
+        },
+        { status: 409 }
+      );
+    }
+
+    if (
+      isEscrowAlreadyReleased(ctx.scope) ||
+      (ctx.isCustom &&
+        (await hasDurableReceiptForDeal(enforcedDeal.deal_id, caseId, "RELEASE_ESCROW")))
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Escrow payout has already been released for ${enforcedDeal.deal_id}. Duplicate payout blocked.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    // Escrow vs direct settlement is decided by server-verified funding, not by the client
+    const fundingProof = verifyFundingToken(body?.fundingToken, {
+      scope: ctx.scope,
+      dealId: enforcedDeal.deal_id,
+      caseId,
+    });
+    const escrowFunded =
+      Boolean(fundingProof) ||
+      (ctx.isCustom &&
+        (await hasDurableReceiptForDeal(enforcedDeal.deal_id, caseId, "ESCROW_FUNDED")));
+    const flowType = escrowFunded ? "ESCROW_TO_SELLER" : "DIRECT_PAYMENT";
+
+    // Deterministic receipt id per deal: a unique constraint on approval_receipts.receipt_id
+    // makes a second release impossible even across serverless instances.
+    const receiptId = `REC-${hmacHex("release-key", ctx.scope).slice(0, 12).toUpperCase()}`;
+    const receipt = sealAuditReceipt({
       receipt_id: receiptId,
       deal_id: enforcedDeal.deal_id,
-      case_id: resolvedCaseId,
+      case_id: caseId,
       action,
       approved_at: approvedAt,
       status: enforcedDeal.status,
-      registration_number: enforcedDeal.vehicle_match.registration_number,
-      match_confidence: enforcedDeal.vehicle_match.match_confidence,
-      hypothecation: enforcedDeal.extracted_records.hypothecation,
-      net_payable_inr: enforcedDeal.escrow_calculation.net_payable_on_clearance_inr,
-      payout_unlocked: enforcedDeal.escrow_calculation.payout_unlocked,
-      outgoing_message_text: enforcedDeal.outgoing_message.text,
-    };
+      net_payable_inr: netPayable,
+      outgoing_message_text:
+        flowType === "ESCROW_TO_SELLER"
+          ? `Escrow released to seller · Funding ${fundingProof?.receiptId ?? "on record"}`
+          : "Direct settlement approved (no escrow funds were held by GaadiClear)",
+      ...(ctx.isCustom ? {} : { scope: ctx.scope }),
+    });
 
-    // S-6: Tamper-evident HMAC-SHA256 signature for audit receipt
-    const snapshotHash = computeAuditHmac(canonicalSnapshot);
-
-    const receipt: AuditReceipt = {
-      receipt_id: receiptId,
-      deal_id: enforcedDeal.deal_id,
-      case_id: resolvedCaseId,
-      action,
-      approved_at: approvedAt,
-      status: enforcedDeal.status,
-      net_payable_inr: enforcedDeal.escrow_calculation.net_payable_on_clearance_inr,
-      outgoing_message_text: enforcedDeal.outgoing_message.text,
-      hash_algorithm: "HMAC-SHA256",
-      snapshot_hash: snapshotHash,
-    };
-
-    if (action === "RELEASE_ESCROW") {
-      markEscrowReleased(enforcedDeal.deal_id, releaseKey);
+    const inserted = await insertAuditReceiptToSupabase(receipt);
+    if (inserted === "duplicate") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Escrow payout has already been released for ${enforcedDeal.deal_id}. Duplicate payout blocked.`,
+        },
+        { status: 409 }
+      );
     }
+    markEscrowReleased(ctx.scope);
+    appendLocalAuditReceipt(receipt);
 
-    saveAuditRecords([...existingRecords.slice(-99), receipt]);
-    const savedToSupabase = await persistAuditReceiptToSupabase(receipt);
+    const receiptCore = buildOfficialReceiptCore({
+      ctx,
+      deal: enforcedDeal,
+      receiptId,
+      flowType,
+      amountInr: netPayable,
+      fullDealBalanceInr: netPayable,
+      transactionRef: fundingProof?.paymentId || receiptId,
+      ...(fundingProof?.orderId ? { orderId: fundingProof.orderId } : {}),
+      dealSold: true,
+      timestamp: approvedAt,
+    });
+
+    const updatedCase = await persistContextState(ctx, {
+      analysis: enforcedDeal,
+      dealStatus: "SOLD",
+      soldAt: approvedAt,
+    });
 
     return NextResponse.json({
       ok: true,
-      receipt,
+      receipt: toPublicAuditReceipt(receipt),
       deal: enforcedDeal,
-      persisted: savedToSupabase ? "supabase" : "local",
+      flowType,
+      persisted: inserted === "inserted" ? "supabase" : "local",
+      receiptToken: issueReceiptToken(receiptCore),
+      ...(updatedCase ? { case: updatedCase } : {}),
     });
   } catch (error) {
     console.error("Approve endpoint failed:", error);

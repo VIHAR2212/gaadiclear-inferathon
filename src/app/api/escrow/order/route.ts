@@ -9,27 +9,12 @@ import {
 } from "@/lib/escrow/razorpay";
 import {
   ESCROW_FIVE_CHECK_LOCK_ERROR,
-  evaluateDealClearance,
   isPaymentRoleAuthorized,
 } from "@/lib/security/document-firewall";
-import {
-  findCustomCaseById,
-  isSupabaseConfigured,
-  resolveRequestActor,
-} from "@/lib/db/supabase";
-import {
-  buildCustomCasePreset,
-  canUserAccessDeal,
-  isCustomCaseId,
-  mergeArtifactsById,
-  resolveActiveDealRole,
-} from "@/lib/cases/custom-cases";
-import {
-  getCanonicalDealRecord,
-  getUploadedArtifactsForCase,
-  verifyDealStateToken,
-} from "@/lib/audit/store";
-import { getPresetById } from "@/lib/data/presets";
+import { resolveRequestActor } from "@/lib/db/supabase";
+import { resolveDealContext, resolveDealSnapshot } from "@/lib/security/trusted-deal";
+import { issueDemoOrderId, scopeFingerprint } from "@/lib/escrow/funding";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
 
 const RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders";
 
@@ -40,6 +25,7 @@ async function createRazorpayGatewayOrder(params: {
   fullDealBalanceInr: number;
   dealId: string;
   caseId?: string;
+  scope: string;
   mode: string;
 }): Promise<
   | { ok: true; order: { id: string; amount: number; currency: string } }
@@ -61,6 +47,7 @@ async function createRazorpayGatewayOrder(params: {
         mode: params.mode || "escrow_hold",
         gateway_hold_inr: String(params.gatewayAmountInr),
         full_deal_balance_inr: String(params.fullDealBalanceInr),
+        gc_scope: scopeFingerprint(params.scope),
         platform: "GaadiClear",
       },
     }),
@@ -104,6 +91,9 @@ async function createRazorpayGatewayOrder(params: {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "escrow-order", 20, 60_000);
+  if (limited) return limited;
+
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -115,7 +105,7 @@ export async function POST(req: NextRequest) {
   }
 
   const dealId = typeof body?.dealId === "string" ? body.dealId.trim() : "";
-  const caseId = typeof body?.caseId === "string" ? body.caseId.trim() : undefined;
+  const caseId = typeof body?.caseId === "string" ? body.caseId.trim() : "";
   const mode = typeof body?.mode === "string" ? body.mode.trim().toLowerCase() : "";
   const rawActorRole =
     typeof body?.actorRole === "string"
@@ -126,142 +116,69 @@ export async function POST(req: NextRequest) {
   const dealStateToken =
     typeof body?.dealStateToken === "string" && body.dealStateToken.trim().length > 0
       ? body.dealStateToken.trim()
-      : undefined;
-  const amountValidation = validateEscrowAmountInr(body?.amountInr);
+      : "";
 
-  if (!dealId || dealId.length > 64) {
+  if (!dealId || dealId.length > 64 || !caseId) {
     return NextResponse.json(
-      { ok: false, error: "A valid dealId is required to create an escrow order." },
+      { ok: false, error: "A valid dealId and caseId are required to create an escrow order." },
       { status: 400 }
     );
   }
 
-  if (!amountValidation.valid || !amountValidation.amountInr || !amountValidation.amountPaise) {
+  const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
+  if (actor.rejectedUnsignedIdentity) {
     return NextResponse.json(
-      { ok: false, error: amountValidation.error || "Invalid escrow amount." },
-      { status: 400 }
+      { ok: false, error: "Valid authentication token required to initiate escrow on this deal." },
+      { status: 401 }
     );
   }
 
-  // Zero-Trust Role Gate: Sellers can NEVER initiate escrow or payment
-  if (!isPaymentRoleAuthorized(rawActorRole)) {
+  const resolved = await resolveDealContext(req, {
+    caseId,
+    actor,
+    clientCustomCase: body?.customCase,
+  });
+  if (!resolved.ok) {
+    return NextResponse.json({ ok: false, error: resolved.error }, { status: resolved.status });
+  }
+  const ctx = resolved.ctx;
+
+  // Zero-Trust Role Gate: custom deals use the server-resolved role only; built-in demo
+  // cases honor the demo role switcher. Sellers can NEVER initiate escrow or payment.
+  const effectiveRole = ctx.isCustom ? ctx.serverRole : rawActorRole || "broker";
+  if (!effectiveRole || !isPaymentRoleAuthorized(effectiveRole)) {
+    return NextResponse.json({ ok: false, error: ESCROW_FIVE_CHECK_LOCK_ERROR }, { status: 403 });
+  }
+
+  const snapshot = await resolveDealSnapshot(ctx, {
+    dealId,
+    caseId,
+    ...(dealStateToken ? { dealStateToken } : {}),
+  });
+  if (!snapshot.ok) {
+    return NextResponse.json({ ok: false, error: snapshot.error }, { status: snapshot.status });
+  }
+
+  // Zero-Trust 5-Check Clearance Gate evaluated by the server when the token was issued
+  if (ctx.dealStatus === "SOLD" || !snapshot.clearance?.cleared) {
     return NextResponse.json(
-      { ok: false, error: ESCROW_FIVE_CHECK_LOCK_ERROR },
+      {
+        ok: false,
+        error: ESCROW_FIVE_CHECK_LOCK_ERROR,
+        missingChecks: snapshot.clearance?.missing ?? [],
+      },
       { status: 403 }
     );
   }
 
-  // Zero-Trust 5-Check Clearance Gate anchored on authoritative server deal records
-  if (caseId && isCustomCaseId(caseId)) {
-    const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
-    if (actor.rejectedUnsignedIdentity) {
-      return NextResponse.json(
-        { ok: false, error: "Valid authentication token required to initiate escrow on this deal." },
-        { status: 401 }
-      );
-    }
-
-    const canonicalCustom = await findCustomCaseById(caseId);
-    if (canonicalCustom) {
-      if (
-        canonicalCustom.userId &&
-        !canUserAccessDeal(canonicalCustom, actor.userId || null)
-      ) {
-        return NextResponse.json(
-          { ok: false, error: "You do not have permission to initiate escrow on this private deal." },
-          { status: 403 }
-        );
-      }
-      const resolvedRole = resolveActiveDealRole(
-        canonicalCustom,
-        actor.userId || null,
-        rawActorRole === "seller" ? "seller" : null
-      );
-      if (!isPaymentRoleAuthorized(resolvedRole)) {
-        return NextResponse.json(
-          { ok: false, error: ESCROW_FIVE_CHECK_LOCK_ERROR },
-          { status: 403 }
-        );
-      }
-
-      const preset = buildCustomCasePreset(canonicalCustom);
-      const canonicalState = getCanonicalDealRecord(dealId, caseId);
-      const tokenCheck = dealStateToken
-        ? verifyDealStateToken(dealStateToken, dealId, caseId)
-        : null;
-      const effectiveDeal =
-        tokenCheck?.valid
-          ? tokenCheck.deal
-          : canonicalState?.deal ?? canonicalCustom.analysisJson ?? preset.expectedResult;
-      const mergedArtifacts = mergeArtifactsById(
-        preset.artifacts,
-        getUploadedArtifactsForCase(caseId)
-      );
-      const clearance = evaluateDealClearance({
-        analysis: effectiveDeal,
-        artifacts: mergedArtifacts,
-        dealStatus: canonicalCustom.dealStatus,
-        isCustomCase: true,
-        clarificationState: canonicalCustom.clarificationState ?? null,
-        verifiedDocs: canonicalCustom.verifiedDocs,
-      });
-
-      if (!clearance.isDealFullyCleared) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: ESCROW_FIVE_CHECK_LOCK_ERROR,
-            missingChecks: clearance.missingCheckNames,
-            checks: clearance.checks,
-          },
-          { status: 403 }
-        );
-      }
-    } else if (isSupabaseConfigured()) {
-      return NextResponse.json(
-        { ok: false, error: ESCROW_FIVE_CHECK_LOCK_ERROR },
-        { status: 403 }
-      );
-    }
-  } else {
-    const builtInPreset = caseId ? getPresetById(caseId) : undefined;
-    const canonical = getCanonicalDealRecord(dealId, caseId);
-    const tokenCheck = dealStateToken
-      ? verifyDealStateToken(dealStateToken, dealId, caseId)
-      : null;
-
-    const targetCaseId =
-      (tokenCheck?.valid ? tokenCheck.payload.caseId : undefined) ||
-      canonical?.caseId ||
-      builtInPreset?.id;
-    const targetPreset = targetCaseId ? getPresetById(targetCaseId) : builtInPreset;
-    const effectiveDeal =
-      (tokenCheck?.valid ? tokenCheck.deal : undefined) ||
-      canonical?.deal ||
-      targetPreset?.expectedResult;
-
-    if (effectiveDeal && targetCaseId) {
-      const mergedArtifacts = mergeArtifactsById(
-        targetPreset?.artifacts ?? [],
-        getUploadedArtifactsForCase(targetCaseId)
-      );
-      const clearance = evaluateDealClearance({
-        analysis: effectiveDeal,
-        artifacts: mergedArtifacts,
-        dealStatus: "OPEN",
-      });
-      if (!clearance.isDealFullyCleared) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: ESCROW_FIVE_CHECK_LOCK_ERROR,
-            missingChecks: clearance.missingCheckNames,
-            checks: clearance.checks,
-          },
-          { status: 403 }
-        );
-      }
-    }
+  // Server-canonical amount: never charge what the browser asks for
+  const netPayable = snapshot.deal.escrow_calculation.net_payable_on_clearance_inr;
+  const amountValidation = validateEscrowAmountInr(netPayable);
+  if (!amountValidation.valid || !amountValidation.amountInr) {
+    return NextResponse.json(
+      { ok: false, error: "There is no outstanding balance to hold in escrow for this deal." },
+      { status: 400 }
+    );
   }
 
   const { keyId, keySecret, liveEnabled } = getRazorpayServerConfig();
@@ -276,7 +193,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       mockMode: true,
-      orderId: `order_demo_${Date.now()}`,
+      orderId: issueDemoOrderId(
+        { scope: ctx.scope, dealId, caseId },
+        computed.amountPaise
+      ),
       amount: computed.amountPaise,
       amountPaise: computed.amountPaise,
       gatewayAmountInr: computed.gatewayAmountInr,
@@ -298,6 +218,7 @@ export async function POST(req: NextRequest) {
       fullDealBalanceInr: computed.fullDealBalanceInr,
       dealId,
       caseId,
+      scope: ctx.scope,
       mode,
     });
 
@@ -321,6 +242,7 @@ export async function POST(req: NextRequest) {
         fullDealBalanceInr: computed.fullDealBalanceInr,
         dealId,
         caseId,
+        scope: ctx.scope,
         mode,
       });
       if (retryResult.ok) {

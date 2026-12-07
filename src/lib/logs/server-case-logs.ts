@@ -7,10 +7,11 @@ import {
   getSeededCaseLogs,
   mergeAndSortCaseLogs,
 } from "@/lib/logs/case-logs";
+import crypto from "crypto";
 import { getSupabaseAdminClient } from "@/lib/db/supabase";
 
 const VALID_CASE_LOG_ID_PATTERN = /^(?:case-[1-5]|custom-[A-Za-z0-9_-]{1,50})$/i;
-const MAX_CASE_LOG_BUCKETS = 200;
+const MAX_CASE_LOG_BUCKETS = 2000;
 
 const globalForCaseLogs = globalThis as typeof globalThis & {
   __gaadiclearCaseLogsStore?: Map<string, CaseAuditLogEntry[]>;
@@ -27,9 +28,7 @@ function pruneCaseLogsStore(store: Map<string, CaseAuditLogEntry[]>): void {
   if (store.size <= MAX_CASE_LOG_BUCKETS) return;
   for (const key of Array.from(store.keys())) {
     if (store.size <= MAX_CASE_LOG_BUCKETS) break;
-    if (!/^case-[1-5]$/i.test(key)) {
-      store.delete(key);
-    }
+    store.delete(key);
   }
 }
 
@@ -81,7 +80,23 @@ function mapSupabaseRowToLog(row: Record<string, unknown>): CaseAuditLogEntry | 
   };
 }
 
-export async function fetchCaseAuditLogs(caseId: string): Promise<{
+const BUILTIN_LOG_CASE_PATTERN = /^case-[1-5]$/i;
+
+export interface CaseLogScopeOptions {
+  /** Demo sandbox for built-in cases. Built-in logs never go to the shared cloud table. */
+  sandboxId?: string | null;
+}
+
+function memoryKey(caseId: string, options?: CaseLogScopeOptions): string {
+  return BUILTIN_LOG_CASE_PATTERN.test(caseId)
+    ? `${options?.sandboxId || "public"}::${caseId}`
+    : caseId;
+}
+
+export async function fetchCaseAuditLogs(
+  caseId: string,
+  options?: CaseLogScopeOptions
+): Promise<{
   logs: CaseAuditLogEntry[];
   supabaseConnected: boolean;
 }> {
@@ -91,11 +106,11 @@ export async function fetchCaseAuditLogs(caseId: string): Promise<{
   }
 
   const seeded = getSeededCaseLogs(cleanId);
-  const memoryEntries = getMemoryCaseLogsStore().get(cleanId) ?? [];
+  const memoryEntries = getMemoryCaseLogsStore().get(memoryKey(cleanId, options)) ?? [];
   let supabaseEntries: CaseAuditLogEntry[] = [];
   let supabaseConnected = false;
 
-  const supabase = getSupabaseAdminClient();
+  const supabase = BUILTIN_LOG_CASE_PATTERN.test(cleanId) ? null : getSupabaseAdminClient();
   if (supabase) {
     try {
       const { data, error } = await supabase
@@ -123,7 +138,8 @@ export async function fetchCaseAuditLogs(caseId: string): Promise<{
 }
 
 export async function recordCaseAuditLogServer(
-  input: CreateCaseLogInput
+  input: CreateCaseLogInput,
+  options?: CaseLogScopeOptions
 ): Promise<{
   entry: CaseAuditLogEntry;
   supabaseConnected: boolean;
@@ -149,7 +165,7 @@ export async function recordCaseAuditLogServer(
   });
 
   const entry: CaseAuditLogEntry = {
-    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: `log-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
     caseId: cleanCaseId,
     createdAt: new Date().toISOString(),
     role,
@@ -162,12 +178,13 @@ export async function recordCaseAuditLogServer(
   };
 
   const store = getMemoryCaseLogsStore();
-  const current = store.get(cleanCaseId) ?? [];
-  store.set(cleanCaseId, [entry, ...current].slice(0, 120));
+  const key = memoryKey(cleanCaseId, options);
+  const current = store.get(key) ?? [];
+  store.set(key, [entry, ...current].slice(0, 120));
   pruneCaseLogsStore(store);
 
   let supabaseConnected = false;
-  const supabase = getSupabaseAdminClient();
+  const supabase = BUILTIN_LOG_CASE_PATTERN.test(cleanCaseId) ? null : getSupabaseAdminClient();
   if (supabase) {
     try {
       const { error } = await supabase.from("case_audit_logs").insert({

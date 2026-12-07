@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/db/supabase";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
 import {
   evaluatePasswordStrength,
   formatFriendlyAuthError,
@@ -14,7 +16,19 @@ export const dynamic = "force-dynamic";
 
 const MAX_PASSWORD_LENGTH = 128;
 
+/**
+ * Email confirmation is ON by default so nobody can register someone else's address and
+ * appear as that broker on receipts. Set SIGNUP_AUTO_CONFIRM_EMAIL="true" only for a
+ * closed demo environment.
+ */
+function autoConfirmEnabled(): boolean {
+  return process.env.SIGNUP_AUTO_CONFIRM_EMAIL?.trim().toLowerCase() === "true";
+}
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  const limited = rateLimitOrNull(req, "signup", 5, 10 * 60_000);
+  if (limited) return limited as NextResponse;
+
   let body: Record<string, unknown>;
   try {
     const parsed = await req.json();
@@ -84,6 +98,57 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         email,
       },
     });
+  }
+
+  if (!autoConfirmEnabled()) {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || "";
+    if (!url || !anonKey) {
+      return NextResponse.json(
+        { ok: false, error: "Sign up is not configured on this server." },
+        { status: 503 }
+      );
+    }
+    try {
+      const anonClient = createClient(url, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      });
+      const origin = req.nextUrl?.origin;
+      const { data, error } = await anonClient.auth.signUp({
+        email,
+        password,
+        ...(origin ? { options: { emailRedirectTo: origin } } : {}),
+      });
+      if (error) {
+        if (isDuplicateUserErrorMessage(error.message)) {
+          return NextResponse.json(
+            { ok: false, error: "An account with this email already exists. Please switch to Sign In." },
+            { status: 409 }
+          );
+        }
+        return NextResponse.json(
+          {
+            ok: false,
+            error: formatFriendlyAuthError(
+              error.message,
+              "Could not create your account right now. Please try again."
+            ),
+          },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        fallbackLocal: false,
+        needsEmailConfirmation: !data.session,
+        user: { id: data.user?.id || "", email: data.user?.email || email },
+      });
+    } catch {
+      return NextResponse.json(
+        { ok: false, error: "Unable to create account right now. Please try again." },
+        { status: 500 }
+      );
+    }
   }
 
   try {

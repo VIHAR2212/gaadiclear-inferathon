@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
 import { lookupRtoRegistration } from "@/lib/rto/lookup";
 import { generateVahanCarKundli } from "@/lib/rto/kundli";
 
 export async function GET(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "rto-lookup", 60, 60_000);
+  if (limited) return limited;
   const reg = req.nextUrl.searchParams.get("reg") || "";
   const kundliResult = generateVahanCarKundli(reg);
 
@@ -69,6 +72,12 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       ok: true,
+      // Only the 5 demo cars have curated records; every other plate gets a deterministic
+      // SIMULATED profile. Nothing here comes from the real Vahan / Parivahan database.
+      simulated: true,
+      dataSource: kundli.isDemoPresetCar ? "DEMO_FIXTURE" : "SIMULATED_FROM_PLATE",
+      disclaimer:
+        "Simulated Vahan data for demo purposes only. Not fetched from the Government of India Vahan database.",
       // Top-level Full Vahan Car Kundli fields
       registrationNumber: kundli.registrationNumber,
       formattedRegistration: kundli.formattedRegistration,

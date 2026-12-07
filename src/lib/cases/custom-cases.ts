@@ -75,6 +75,11 @@ export interface VerifiedDocsSnapshot {
   pucVerified: boolean;
   uploadedItems: IncomingArtifact[];
   updatedAt?: string;
+  /**
+   * Server-signed evidence attestations (see lib/security/evidence.ts). Verification flags are
+   * only honored server-side when backed by a valid attestation for this deal.
+   */
+  evidence?: string[];
 }
 
 export interface CustomCaseRecord {
@@ -109,10 +114,13 @@ export interface CustomCaseRecord {
     upiConfirmed: boolean;
     selectedChallanSplit: "50_50" | "100_seller" | "0_buyer";
     confirmedAt?: string;
+    attestation?: string;
   };
   caseReceipts?: OfficialReceiptRecord[];
   analysisJson?: DealAnalysisResult | null;
   uploadedArtifacts?: IncomingArtifact[];
+  /** Server HMAC over the record's core terms & participants (offline cross-instance sync). */
+  serverSignature?: string;
 }
 
 export interface NewCustomCaseInput {
@@ -322,6 +330,7 @@ export function buildVerifiedDocsSnapshot(
     pucVerified,
     uploadedItems: mergedItems,
     updatedAt: new Date().toISOString(),
+    ...(existing?.evidence ? { evidence: existing.evidence } : {}),
   };
 }
 
@@ -350,7 +359,34 @@ export function parseVerifiedDocsSnapshot(raw: unknown): VerifiedDocsSnapshot | 
     ...(typeof obj.updatedAt === "string" && obj.updatedAt.trim()
       ? { updatedAt: obj.updatedAt.trim().slice(0, 40) }
       : {}),
+    ...(parseEvidenceList(obj.evidence) ? { evidence: parseEvidenceList(obj.evidence) } : {}),
   };
+}
+
+/**
+ * Keeps only well-formed signed evidence strings (signature checks happen server-side).
+ */
+export function parseEvidenceList(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const items = Array.from(
+    new Set(
+      raw.filter(
+        (item): item is string =>
+          typeof item === "string" && item.length > 16 && item.length < 4096
+      )
+    )
+  ).slice(-32);
+  return items.length > 0 ? items : undefined;
+}
+
+export function mergeEvidenceLists(
+  ...lists: Array<readonly string[] | undefined | null>
+): string[] | undefined {
+  const merged: string[] = [];
+  for (const list of lists) {
+    if (Array.isArray(list)) merged.push(...list);
+  }
+  return parseEvidenceList(merged);
 }
 
 export function parseCaseReceiptsList(raw: unknown): OfficialReceiptRecord[] | undefined {
@@ -412,6 +448,24 @@ export function resolveActiveDealRole(
   if (record.sellerUserId && record.sellerUserId === uid) return "seller";
   if (record.buyerUserId && record.buyerUserId === uid) return "buyer";
   return "broker";
+}
+
+/**
+ * Server-side role resolution used for every authorization decision. Unlike
+ * resolveActiveDealRole (a UI helper), it never defaults strangers to "broker" and ignores
+ * any client-declared role. Returns null when the caller is not a participant.
+ */
+export function resolveServerDealRole(
+  record: Pick<CustomCaseRecord, "userId" | "creatorRole" | "buyerUserId" | "sellerUserId">,
+  userId?: string | null
+): ActiveDealRole | null {
+  const uid = userId?.trim() || "";
+  if (!record.userId) return "broker";
+  if (!uid) return null;
+  if (record.userId === uid) return record.creatorRole === "buyer" ? "buyer" : "broker";
+  if (record.buyerUserId === uid) return "buyer";
+  if (record.sellerUserId === uid) return "seller";
+  return null;
 }
 
 export interface StoredJoinedRoleEntry {
@@ -599,12 +653,17 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
             typeof (cObj.confirmedAt ?? cObj.confirmed_at) === "string"
               ? String(cObj.confirmedAt ?? cObj.confirmed_at).trim().slice(0, 40)
               : undefined;
+          const attestation =
+            typeof cObj.attestation === "string" && cObj.attestation.length < 4096
+              ? cObj.attestation
+              : undefined;
           return resolved || upiConfirmed
             ? {
                 clarificationResolved: resolved,
                 upiConfirmed,
                 selectedChallanSplit,
                 ...(confirmedAt ? { confirmedAt } : {}),
+                ...(attestation ? { attestation } : {}),
               }
             : undefined;
         })()
@@ -656,6 +715,9 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     ...(caseReceipts ? { caseReceipts } : {}),
     ...(analysisJson ? { analysisJson } : {}),
     ...(uploadedArtifacts && uploadedArtifacts.length > 0 ? { uploadedArtifacts } : {}),
+    ...(typeof obj.serverSignature === "string" && /^[a-f0-9]{64}$/i.test(obj.serverSignature)
+      ? { serverSignature: obj.serverSignature.toLowerCase() }
+      : {}),
   };
 }
 
@@ -785,12 +847,9 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
   const utrCode = `UTR${deterministicDigits(`${regNo}#${record.tokenPaidInr}`, 9)}`;
   const rtoOffice = kundli?.rtoOffice || "Regional Transport Office";
   const kundliLoanActive = kundli ? kundli.loanActive : false;
-  const savedNocVerified = Boolean(
-    record.loanCleared ||
-      record.verifiedDocs?.nocVerified ||
-      (record.analysisJson?.extracted_records?.hypothecation?.form_35_noc_verified &&
-        record.analysisJson?.vehicle_match?.registration_number?.toUpperCase() === regNo)
-  );
+  // Server routes pass a record whose verifiedDocs/loanCleared were rebuilt from signed
+  // evidence (lib/security/trusted-deal.ts); client-supplied analysisJson is never trusted.
+  const savedNocVerified = Boolean(record.loanCleared || record.verifiedDocs?.nocVerified);
   const loanActive = savedNocVerified ? false : kundliLoanActive;
   const financier = kundliLoanActive && kundli ? kundli.hypothecationBank : null;
   const challanCount = kundli ? kundli.pendingChallanCount : 0;
@@ -876,7 +935,9 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
       passed: true,
       confidence: 0.96,
       model_used: SIE_MODELS.RERANKER,
-      reason: `Registration ${regNo} and chassis ending ${chassisLast5} verified against ${rtoOffice} Vahan records.`,
+      reason: record.verifiedDocs?.rcVerified
+        ? `Uploaded RC for ${regNo} verified against deal registration and chassis ending ${chassisLast5}.`
+        : `Registration ${regNo} entered by deal creator (simulated Vahan record). Physical RC upload still required before payment.`,
     },
     {
       rule_id: "RTO_NOC_MANDATORY",
@@ -904,7 +965,7 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
       passed: true,
       confidence: 0.95,
       model_used: SIE_MODELS.PII_REDACT,
-      reason: `Buyer ${record.buyerName} and Seller ${record.sellerName} details recorded cleanly.`,
+      reason: `Buyer ${record.buyerName} and Seller ${record.sellerName} names were entered by the deal creator (not identity-verified).`,
     },
   ];
 
@@ -928,14 +989,16 @@ export function buildCustomCasePreset(record: CustomCaseRecord): DemoCasePreset 
       model: SIE_MODELS.PHOTO_OCR,
       latency_ms: 148,
       status: "ok",
-      summary: `Extracted ${regNo} (${record.carName}), Owner ${record.sellerName}, and token ₹${record.tokenPaidInr.toLocaleString("en-IN")}.`,
+      summary: `Deal terms entered by creator for ${regNo} (${record.carName}). Vahan data shown is simulated for this demo.`,
     },
     {
       step: "2. Vehicle & RTO Cross-Match",
       model: SIE_MODELS.RERANKER,
       latency_ms: 92,
       status: "ok",
-      summary: `Matched ${regNo} with ${rtoOffice} record (96% confidence).`,
+      summary: record.verifiedDocs?.rcVerified
+        ? `Uploaded RC matched ${regNo} and chassis ending ${chassisLast5}.`
+        : `Awaiting physical RC upload to cross-match ${regNo}.`,
     },
     {
       step: "3. Deterministic RTO Rule Gate",

@@ -9,6 +9,7 @@ import type {
 } from "@/lib/cases/custom-cases";
 import {
   mergeArtifactsById,
+  mergeEvidenceLists,
   parseCaseReceiptsList,
   parseVerifiedDocsSnapshot,
 } from "@/lib/cases/custom-cases";
@@ -39,6 +40,8 @@ export interface ClarificationState {
   upiConfirmed: boolean;
   selectedChallanSplit: ChallanSplitOption;
   confirmedAt?: string;
+  /** Server-signed clarification attestation (lib/security/evidence.ts). */
+  attestation?: string;
 }
 
 export interface PersistedCaseState {
@@ -71,12 +74,18 @@ export function parseClarificationState(raw: unknown): ClarificationState | unde
       ? String(obj.confirmedAt ?? obj.confirmed_at).trim().slice(0, 40)
       : undefined;
 
+  const attestation =
+    typeof obj.attestation === "string" && obj.attestation.length < 4096
+      ? obj.attestation
+      : undefined;
+
   if (!resolved && !upiConfirmed) return undefined;
   return {
     clarificationResolved: resolved,
     upiConfirmed,
     selectedChallanSplit,
     ...(confirmedAt ? { confirmedAt } : {}),
+    ...(attestation ? { attestation } : {}),
   };
 }
 
@@ -187,6 +196,14 @@ export function mergePersistedCaseStates(
             mergedUploaded
           ).slice(-16),
           updatedAt: new Date().toISOString(),
+          ...(mergeEvidenceLists(existing?.verifiedDocs?.evidence, incoming.verifiedDocs?.evidence)
+            ? {
+                evidence: mergeEvidenceLists(
+                  existing?.verifiedDocs?.evidence,
+                  incoming.verifiedDocs?.evidence
+                ),
+              }
+            : {}),
         }
       : undefined;
 
@@ -422,40 +439,61 @@ export function loadActiveSessionCase(): { caseId: string | null; shareCode: str
   }
 }
 
-// ---------- Server-Side Fallback Store for Demo Cases (case-1..case-5) ----------
+// ---------- Server-Side Store for Demo Cases (case-1..case-5), isolated per sandbox ----------
+
+const MAX_SERVER_DEMO_STATES = 2000;
 
 const globalForDemoStates = globalThis as typeof globalThis & {
-  __gaadiClearDemoCaseStates?: Record<string, PersistedCaseState>;
+  __gaadiClearDemoCaseStatesV2?: Map<string, PersistedCaseState>;
 };
 
-function getDemoStatesStore(): Record<string, PersistedCaseState> {
-  if (!globalForDemoStates.__gaadiClearDemoCaseStates) {
-    globalForDemoStates.__gaadiClearDemoCaseStates = {};
+function getDemoStatesStore(): Map<string, PersistedCaseState> {
+  if (!globalForDemoStates.__gaadiClearDemoCaseStatesV2) {
+    globalForDemoStates.__gaadiClearDemoCaseStatesV2 = new Map();
   }
-  return globalForDemoStates.__gaadiClearDemoCaseStates;
+  return globalForDemoStates.__gaadiClearDemoCaseStatesV2;
 }
 
-export function getServerDemoCaseState(caseId: string): PersistedCaseState | null {
+function demoStateKey(sandboxId: string, caseId: string): string {
+  return `${sandboxId}::${caseId.trim().toLowerCase()}`;
+}
+
+export function getServerDemoCaseState(
+  caseId: string,
+  sandboxId: string
+): PersistedCaseState | null {
   if (!isBuiltInDemoCaseId(caseId)) return null;
-  return getDemoStatesStore()[caseId] ?? null;
+  return getDemoStatesStore().get(demoStateKey(sandboxId, caseId)) ?? null;
 }
 
-export function getAllServerDemoCaseStates(): Record<string, PersistedCaseState> {
-  return { ...getDemoStatesStore() };
+export function getAllServerDemoCaseStates(sandboxId: string): Record<string, PersistedCaseState> {
+  const out: Record<string, PersistedCaseState> = {};
+  for (const id of BUILTIN_DEMO_CASE_IDS) {
+    const state = getDemoStatesStore().get(demoStateKey(sandboxId, id));
+    if (state) out[id] = state;
+  }
+  return out;
 }
 
-export function setServerDemoCaseState(state: PersistedCaseState): void {
+export function setServerDemoCaseState(state: PersistedCaseState, sandboxId: string): void {
   if (!isBuiltInDemoCaseId(state.caseId)) return;
-  getDemoStatesStore()[state.caseId] = state;
+  const store = getDemoStatesStore();
+  const key = demoStateKey(sandboxId, state.caseId);
+  store.delete(key);
+  store.set(key, state);
+  if (store.size > MAX_SERVER_DEMO_STATES) {
+    const oldest = store.keys().next().value;
+    if (oldest) store.delete(oldest);
+  }
 }
 
-export function clearServerDemoCaseState(caseId?: string): void {
+export function clearServerDemoCaseState(sandboxId: string, caseId?: string): void {
   const store = getDemoStatesStore();
   if (caseId) {
-    delete store[caseId];
+    store.delete(demoStateKey(sandboxId, caseId));
     return;
   }
   for (const id of BUILTIN_DEMO_CASE_IDS) {
-    delete store[id];
+    store.delete(demoStateKey(sandboxId, id));
   }
 }

@@ -59,6 +59,7 @@ import {
 import { GET as approveGet, POST as approvePost } from "../app/api/approve/route";
 import { POST as analyzePost } from "../app/api/analyze/route";
 import { POST as uploadPost } from "../app/api/upload/route";
+import { POST as receiptsVerifyPost } from "../app/api/receipts/verify/route";
 import {
   DELETE as casesDelete,
   GET as casesGet,
@@ -156,6 +157,16 @@ import {
 } from "./escrow/razorpay";
 import { evaluateDealClearance } from "./security/document-firewall";
 import { clearServerDemoCaseState } from "./cases/case-persistence";
+
+process.env.GAADICLEAR_DISABLE_RATE_LIMIT = "true";
+
+/** Each test that completes a demo payout runs in its own demo sandbox (as each browser does). */
+function newSandboxHeaders(): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    "x-gc-sandbox": Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(""),
+  };
+}
 
 test("S-1 Critical: POST /api/approve rejects forged RELEASE_ESCROW for Case 4 (active loan, no Form 35 NOC)", async () => {
   const forgedBody = {
@@ -626,10 +637,11 @@ test("CRITICAL-1: Vercel-safe tmpdir audit log & HMAC-SHA256 stateless dealState
     `Expected AUDIT_LOG_PATH (${AUDIT_LOG_PATH}) to reside inside os.tmpdir()`
   );
 
+  const sbx = newSandboxHeaders();
   // /api/analyze issues a verifiable HMAC-signed dealStateToken
   const analyzeReq = new NextRequest("http://localhost:3000/api/analyze", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: sbx,
     body: JSON.stringify({ caseId: "case-1" }),
   });
   const analyzeRes = await analyzePost(analyzeReq);
@@ -648,7 +660,7 @@ test("CRITICAL-1: Vercel-safe tmpdir audit log & HMAC-SHA256 stateless dealState
 
   const forgedApproveReq = new NextRequest("http://localhost:3000/api/approve", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: sbx,
     body: JSON.stringify({
       dealId: "GC-2026-MH12-8841",
       caseId: "case-1",
@@ -662,7 +674,7 @@ test("CRITICAL-1: Vercel-safe tmpdir audit log & HMAC-SHA256 stateless dealState
   // Valid stateless token approves once and blocks replay with 409
   const okApproveReq = new NextRequest("http://localhost:3000/api/approve", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: sbx,
     body: JSON.stringify({
       dealId: "GC-2026-MH12-8841",
       caseId: "case-1",
@@ -676,7 +688,7 @@ test("CRITICAL-1: Vercel-safe tmpdir audit log & HMAC-SHA256 stateless dealState
 
   const replayReq = new NextRequest("http://localhost:3000/api/approve", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: sbx,
     body: JSON.stringify({
       dealId: "GC-2026-MH12-8841",
       caseId: "case-1",
@@ -692,7 +704,7 @@ test("CRITICAL-1: Vercel-safe tmpdir audit log & HMAC-SHA256 stateless dealState
   const case4Token = issueDealStateToken("case-4", getPresetById("case-4")!.expectedResult);
   const lockedReq = new NextRequest("http://localhost:3000/api/approve", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: sbx,
     body: JSON.stringify({
       dealId: "GC-2026-MH02-9012",
       caseId: "case-4",
@@ -907,45 +919,68 @@ test("MEDIUM-4: buildThreeMandatoryChecks localizes check explanations in EN, HI
   assert.match(mrChecks[1].explanation, /कर्ज/);
 });
 
-test("Razorpay Test Escrow: POST /api/escrow/order validates INR bounds and falls back cleanly to mockMode when keys are absent", async () => {
+test("Razorpay Test Escrow: POST /api/escrow/order charges the server-computed balance, requires a known deal, and blocks sellers", async () => {
   const prevKeyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
   const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
   delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
   delete process.env.RAZORPAY_KEY_SECRET;
+  const sbx = newSandboxHeaders();
 
   try {
-    for (const invalidAmount of [0, 50, 99.99, 50_000_001, -500, "435000"]) {
-      const badReq = new NextRequest("http://localhost:3000/api/escrow/order", {
+    // Client-supplied amounts are ignored: the order is always the server's net payable
+    for (const clientAmount of [1, 50_000_001, "435000", undefined]) {
+      const req = new NextRequest("http://localhost:3000/api/escrow/order", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          dealId: "GC-2026-MH12-8841",
-          caseId: "case-1",
-          amountInr: invalidAmount,
-        }),
+        headers: sbx,
+        body: JSON.stringify({ dealId: "GC-2026-MH12-8841", caseId: "case-1", amountInr: clientAmount }),
       });
-      const badRes = await escrowOrderPost(badReq);
-      assert.equal(badRes.status, 400, `Expected 400 for amountInr=${String(invalidAmount)}`);
+      const res = await escrowOrderPost(req);
+      const data = await res.json();
+      assert.equal(res.status, 200, `order should succeed for client amount ${String(clientAmount)}`);
+      assert.equal(data.mockMode, true);
+      assert.match(data.orderId, /^order_demo_[a-z0-9]+_43500000_[a-f0-9]{24}$/);
+      assert.equal(data.amountPaise, 43500000);
+      assert.equal(data.currency, "INR");
+      assert.equal("keySecret" in data, false);
     }
 
-    const okReq = new NextRequest("http://localhost:3000/api/escrow/order", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dealId: "GC-2026-MH12-8841",
-        caseId: "case-1",
-        amountInr: 435000,
-      }),
-    });
-    const okRes = await escrowOrderPost(okReq);
-    const okData = await okRes.json();
+    // Unknown deal (no caseId, or caseId that does not exist) never reaches order creation
+    const noCase = await escrowOrderPost(
+      new NextRequest("http://localhost:3000/api/escrow/order", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({ dealId: "anything", amountInr: 123456 }),
+      })
+    );
+    assert.equal(noCase.status, 400);
+    const ghost = await escrowOrderPost(
+      new NextRequest("http://localhost:3000/api/escrow/order", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({ dealId: "anything", caseId: "custom-99999", amountInr: 123456 }),
+      })
+    );
+    assert.equal(ghost.status, 404);
 
-    assert.equal(okRes.status, 200);
-    assert.equal(okData.mockMode, true);
-    assert.match(okData.orderId, /^order_demo_\d+$/);
-    assert.equal(okData.amountPaise, 43500000);
-    assert.equal(okData.currency, "INR");
-    assert.equal("keySecret" in okData, false);
+    // Locked deal (Case 4, active loan) is refused
+    const locked = await escrowOrderPost(
+      new NextRequest("http://localhost:3000/api/escrow/order", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({ dealId: "GC-2026-MH02-9012", caseId: "case-4" }),
+      })
+    );
+    assert.equal(locked.status, 403);
+
+    // Seller role is refused
+    const seller = await escrowOrderPost(
+      new NextRequest("http://localhost:3000/api/escrow/order", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({ dealId: "GC-2026-MH12-8841", caseId: "case-1", actorRole: "seller" }),
+      })
+    );
+    assert.equal(seller.status, 403);
   } finally {
     if (prevKeyId !== undefined) process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = prevKeyId;
     else delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
@@ -954,92 +989,170 @@ test("Razorpay Test Escrow: POST /api/escrow/order validates INR bounds and fall
   }
 });
 
-test("Razorpay Test Escrow: POST /api/escrow/verify enforces timing-safe HMAC-SHA256 and blocks mockMode spoofing when live keys are set", async () => {
+test("Razorpay Test Escrow: POST /api/escrow/verify binds payment to deal & amount, blocks forged demo orders, replays and mockMode spoofing", async () => {
   const prevKeyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
   const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
+  const prevFetch = globalThis.fetch;
   delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
   delete process.env.RAZORPAY_KEY_SECRET;
+  const sbx = newSandboxHeaders();
 
   try {
-    // 1. Mock mode works when server keys are unset and orderId starts with order_demo_
-    const mockOkReq = new NextRequest("http://localhost:3000/api/escrow/verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dealId: "GC-2026-MH12-8841",
-        razorpay_order_id: "order_demo_1735689600000",
-        razorpay_payment_id: "pay_demo_1735689600001",
-        mockMode: true,
-      }),
-    });
-    const mockOkRes = await escrowVerifyPost(mockOkReq);
+    // 1. Demo mode: only server-issued (HMAC-bound) demo orders verify
+    const orderRes = await escrowOrderPost(
+      new NextRequest("http://localhost:3000/api/escrow/order", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({ dealId: "GC-2026-MH12-8841", caseId: "case-1" }),
+      })
+    );
+    const order = await orderRes.json();
+    assert.equal(orderRes.status, 200);
+
+    const verifyBody = {
+      dealId: "GC-2026-MH12-8841",
+      caseId: "case-1",
+      razorpay_order_id: order.orderId,
+      razorpay_payment_id: "pay_demo_ABC123",
+      mockMode: true,
+      amountInr: 9_999_999,
+    };
+    const mockOkRes = await escrowVerifyPost(
+      new NextRequest("http://localhost:3000/api/escrow/verify", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify(verifyBody),
+      })
+    );
     const mockOkData = await mockOkRes.json();
     assert.equal(mockOkRes.status, 200);
     assert.equal(mockOkData.verified, true);
     assert.equal(mockOkData.escrowStatus, "FUNDED_IN_ESCROW");
-    assert.equal(mockOkData.orderId, "order_demo_1735689600000");
+    assert.equal(mockOkData.amountInr, 435000, "client amountInr must be ignored");
+    assert.equal(typeof mockOkData.fundingToken, "string");
+    assert.equal(typeof mockOkData.receiptToken, "string");
 
-    // 2. Live mode HMAC-SHA256 verification
+    // Replay of the same order/payment is blocked
+    const replay = await escrowVerifyPost(
+      new NextRequest("http://localhost:3000/api/escrow/verify", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify(verifyBody),
+      })
+    );
+    assert.equal(replay.status, 409);
+
+    // Hand-made demo order ids, or a demo order from another deal/sandbox, are rejected
+    for (const forgedOrder of ["order_demo_1735689600000", `${order.orderId.slice(0, -1)}${order.orderId.endsWith("0") ? "1" : "0"}`]) {
+      const forged = await escrowVerifyPost(
+        new NextRequest("http://localhost:3000/api/escrow/verify", {
+          method: "POST",
+          headers: sbx,
+          body: JSON.stringify({ ...verifyBody, razorpay_order_id: forgedOrder, razorpay_payment_id: "pay_demo_X1Y2" }),
+        })
+      );
+      assert.equal(forged.status, 400);
+    }
+    const otherSandbox = await escrowVerifyPost(
+      new NextRequest("http://localhost:3000/api/escrow/verify", {
+        method: "POST",
+        headers: newSandboxHeaders(),
+        body: JSON.stringify({ ...verifyBody, razorpay_payment_id: "pay_demo_OTHER1" }),
+      })
+    );
+    assert.equal(otherSandbox.status, 400);
+
+    // 2. Live mode: signature + Razorpay API re-check (stubbed fetch) bind the payment to the deal
     const testSecret = "rzp_test_secret_unit_check_only";
     process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_unit123";
     process.env.RAZORPAY_KEY_SECRET = testSecret;
+    const { scopeFingerprint } = await import("./escrow/funding");
+    const { buildEvidenceScope } = await import("./security/sandbox");
+    const scope = buildEvidenceScope({
+      caseId: "case-1",
+      sandboxId: sbx["x-gc-sandbox"],
+      registrationNumber: "MH12AB4589",
+      isBuiltInDemo: true,
+    });
 
     const orderId = "order_LiveTest999";
     const paymentId = "pay_LiveTest888";
+    let orderNotes: Record<string, string> = {
+      deal_id: "GC-2026-MH12-8841",
+      case_id: "case-1",
+      gc_scope: scopeFingerprint(scope),
+      full_deal_balance_inr: "435000",
+    };
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/v1/orders/")) {
+        return new Response(JSON.stringify({ id: orderId, amount: 43500000, notes: orderNotes }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ id: paymentId, order_id: orderId, status: "captured", amount: 43500000 }),
+        { status: 200 }
+      );
+    }) as typeof fetch;
+
     const validSig = computeRazorpaySignature(orderId, paymentId, testSecret);
     assert.equal(verifyRazorpaySignature(orderId, paymentId, validSig, testSecret), true);
-    assert.equal(
-      verifyRazorpaySignature(orderId, paymentId, "0".repeat(64), testSecret),
-      false
-    );
+    assert.equal(verifyRazorpaySignature(orderId, paymentId, "0".repeat(64), testSecret), false);
 
-    const liveOkReq = new NextRequest("http://localhost:3000/api/escrow/verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dealId: "GC-2026-MH12-8841",
-        razorpay_order_id: orderId,
-        razorpay_payment_id: paymentId,
-        razorpay_signature: validSig,
-        mockMode: false,
-      }),
-    });
-    const liveOkRes = await escrowVerifyPost(liveOkReq);
+    const liveBody = {
+      dealId: "GC-2026-MH12-8841",
+      caseId: "case-1",
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: validSig,
+      mockMode: false,
+    };
+
+    // Order that belongs to a different deal is rejected even with a valid signature
+    orderNotes = { ...orderNotes, deal_id: "GC-2026-SOMEONE-ELSE" };
+    const wrongDeal = await escrowVerifyPost(
+      new NextRequest("http://localhost:3000/api/escrow/verify", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify(liveBody),
+      })
+    );
+    assert.equal(wrongDeal.status, 400);
+    orderNotes = { ...orderNotes, deal_id: "GC-2026-MH12-8841" };
+
+    const liveOkRes = await escrowVerifyPost(
+      new NextRequest("http://localhost:3000/api/escrow/verify", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify(liveBody),
+      })
+    );
     const liveOkData = await liveOkRes.json();
     assert.equal(liveOkRes.status, 200);
     assert.equal(liveOkData.verified, true);
-    assert.equal(liveOkData.escrowStatus, "FUNDED_IN_ESCROW");
+    assert.equal(liveOkData.amountInr, 435000);
     assert.equal(liveOkData.paymentId, paymentId);
 
-    // 3. Tampered signature must fail with 400
-    const badSigReq = new NextRequest("http://localhost:3000/api/escrow/verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dealId: "GC-2026-MH12-8841",
-        razorpay_order_id: orderId,
-        razorpay_payment_id: paymentId,
-        razorpay_signature: "f".repeat(64),
-        mockMode: false,
-      }),
-    });
-    const badSigRes = await escrowVerifyPost(badSigReq);
+    // Tampered signature fails
+    const badSigRes = await escrowVerifyPost(
+      new NextRequest("http://localhost:3000/api/escrow/verify", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({ ...liveBody, razorpay_signature: "f".repeat(64) }),
+      })
+    );
     assert.equal(badSigRes.status, 400);
 
-    // 4. Anti-spoof: sending mockMode: true when live Razorpay keys are configured must be rejected with 400
-    const spoofMockReq = new NextRequest("http://localhost:3000/api/escrow/verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dealId: "GC-2026-MH12-8841",
-        razorpay_order_id: "order_demo_1735689600000",
-        razorpay_payment_id: "pay_demo_spoof",
-        mockMode: true,
-      }),
-    });
-    const spoofMockRes = await escrowVerifyPost(spoofMockReq);
+    // mockMode: true is ignored when live keys are configured (signature still required)
+    const spoofMockRes = await escrowVerifyPost(
+      new NextRequest("http://localhost:3000/api/escrow/verify", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({ ...verifyBody, razorpay_payment_id: "pay_demo_spoof" }),
+      })
+    );
     assert.equal(spoofMockRes.status, 400);
   } finally {
+    globalThis.fetch = prevFetch;
     if (prevKeyId !== undefined) process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = prevKeyId;
     else delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
     if (prevKeySecret !== undefined) process.env.RAZORPAY_KEY_SECRET = prevKeySecret;
@@ -1382,9 +1495,12 @@ test("Supabase Integration: server-only config guard, /api/cases CRUD with Case 
     assert.match(createdBody.case.id, /^custom-/);
 
     // Row mapper roundtrip preserves all fields cleanly
-    const dbRow = mapCustomCaseToDbRow(createdBody.case);
+    // (serverSignature is an offline-sync HMAC that is not a database column)
+    const { serverSignature: createdSig, ...createdCore } = createdBody.case;
+    assert.match(createdSig, /^[a-f0-9]{64}$/);
+    const dbRow = mapCustomCaseToDbRow(createdCore);
     const roundTripped = mapDbRowToCustomCase(dbRow);
-    assert.deepEqual(roundTripped, createdBody.case);
+    assert.deepEqual(roundTripped, createdCore);
 
     const listRes = await casesGet(new NextRequest("http://localhost:3000/api/cases"));
     assert.equal(listRes.status, 200);
@@ -1762,12 +1878,23 @@ test("Upgrade 3 — Tamper-Proof Per-Case Logs: append-only GET/POST with auto f
   assert.equal(c4Body.immutable, true);
   assert.ok(c4Body.logs.some((l: { verdict: string }) => l.verdict === "FRAUD_ALERT"));
 
-  const postRes = await caseLogsPost(
+  // Logging against a deal that does not exist is rejected (no orphan / forged deal logs)
+  const ghostRes = await caseLogsPost(
     new NextRequest("http://localhost:3000/api/case-logs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ caseId: "custom-audit-test", action: "Fake NOC verified" }),
+    })
+  );
+  assert.equal(ghostRes.status, 404);
+
+  const sbx = newSandboxHeaders();
+  const postRes = await caseLogsPost(
+    new NextRequest("http://localhost:3000/api/case-logs", {
+      method: "POST",
+      headers: sbx,
       body: JSON.stringify({
-        caseId: "custom-audit-test",
+        caseId: "case-1",
         role: "seller",
         actorEmail: "seller@test.in",
         actorName: "Test Seller",
@@ -1781,12 +1908,24 @@ test("Upgrade 3 — Tamper-Proof Per-Case Logs: append-only GET/POST with auto f
   assert.equal(postBody.ok, true);
   assert.equal(postBody.log.role, "seller");
   assert.equal(postBody.log.verdict, "VERIFIED_MATCH");
+  // Unauthenticated identity claims are labelled as such
+  assert.match(postBody.log.actorName, /unverified/);
+  assert.match(postBody.log.actorEmail, /unverified/);
 
-  const getCustomRes = await caseLogsGet(
-    new NextRequest("http://localhost:3000/api/case-logs?caseId=custom-audit-test")
+  const getSameSandbox = await caseLogsGet(
+    new NextRequest("http://localhost:3000/api/case-logs?caseId=case-1", { headers: sbx })
   );
-  const getCustomBody = await getCustomRes.json();
-  assert.ok(getCustomBody.logs.some((l: { id: string }) => l.id === postBody.log.id));
+  const sameBody = await getSameSandbox.json();
+  assert.ok(sameBody.logs.some((l: { id: string }) => l.id === postBody.log.id));
+
+  // Another browser's demo sandbox never sees this entry
+  const getOtherSandbox = await caseLogsGet(
+    new NextRequest("http://localhost:3000/api/case-logs?caseId=case-1", {
+      headers: newSandboxHeaders(),
+    })
+  );
+  const otherBody = await getOtherSandbox.json();
+  assert.equal(otherBody.logs.some((l: { id: string }) => l.id === postBody.log.id), false);
 
   const putRes = await caseLogsPut();
   const patchRes = await caseLogsPatch();
@@ -2153,11 +2292,15 @@ test("Cross-Device Share Code Join & Clean Owner Card Footer: GET/POST join with
     assert.equal(createRes.status, 201);
     const createdBody = await createRes.json();
     assert.equal(createdBody.ok, true);
-    assert.equal(createdBody.case.shareCode, "GCJCKB3UWZ");
+    // Share codes are always server-generated (a caller cannot pick a guessable code)
+    assert.notEqual(createdBody.case.shareCode, "GCJCKB3UWZ");
+    assert.match(createdBody.case.shareCode, /^GC[A-Z0-9]{8}$/);
+    const code: string = createdBody.case.shareCode;
+    const messyCode = encodeURIComponent(` ${code.slice(0, 6).toLowerCase()}-${code.slice(6).toLowerCase()} `);
 
     // 2. Unauthenticated guest calls (GET & POST without userId) are strictly rejected with HTTP 401
     const guestGetRes = await casesJoinGet(
-      new NextRequest("http://localhost:3000/api/cases/join?code=%20gcjckb-3uwz%20&role=seller")
+      new NextRequest(`http://localhost:3000/api/cases/join?code=${messyCode}&role=seller`)
     );
     assert.equal(guestGetRes.status, 401);
     const guestGetBody = await guestGetRes.json();
@@ -2169,7 +2312,7 @@ test("Cross-Device Share Code Join & Clean Owner Card Footer: GET/POST join with
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          shareCode: "gcjckb3uwz",
+          shareCode: code.toLowerCase(),
           role: "buyer",
         }),
       })
@@ -2182,7 +2325,7 @@ test("Cross-Device Share Code Join & Clean Owner Card Footer: GET/POST join with
     // 3. Signed-in user joins via GET and POST /api/cases/join cleanly
     const authedGetRes = await casesJoinGet(
       new NextRequest(
-        "http://localhost:3000/api/cases/join?code=%20gcjckb-3uwz%20&role=seller&userId=user-phone-seller"
+        `http://localhost:3000/api/cases/join?code=${messyCode}&role=seller&userId=user-phone-seller`
       )
     );
     assert.equal(authedGetRes.status, 200);
@@ -2191,14 +2334,14 @@ test("Cross-Device Share Code Join & Clean Owner Card Footer: GET/POST join with
     assert.equal(authedGetBody.role, "seller");
     assert.equal(authedGetBody.joinedAs, "seller");
     assert.equal(authedGetBody.case.id, createdBody.case.id);
-    assert.equal(authedGetBody.case.shareCode, "GCJCKB3UWZ");
+    assert.equal(authedGetBody.case.shareCode, code);
 
     const authedPostRes = await casesJoinPost(
       new NextRequest("http://localhost:3000/api/cases/join", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          shareCode: "gcjckb3uwz",
+          shareCode: code.toLowerCase(),
           role: "buyer",
           userId: "user-phone-buyer",
         }),
@@ -2271,6 +2414,7 @@ test("High-Value Full-Balance Razorpay Escrow, Multi-Party Email Receipt Routing
     assert.equal(computed.fullDealBalanceInr, 1_700_000);
     assert.equal(computed.cappedForTestUpi, false);
 
+    // The legacy /api/razorpay/order alias refuses deals that do not exist on the server
     const rzpOrderRes = await razorpayOrderPost(
       new NextRequest("http://localhost:3000/api/razorpay/order", {
         method: "POST",
@@ -2283,15 +2427,7 @@ test("High-Value Full-Balance Razorpay Escrow, Multi-Party Email Receipt Routing
         }),
       })
     );
-    assert.equal(rzpOrderRes.status, 200);
-    const rzpOrderData = await rzpOrderRes.json();
-    assert.equal(rzpOrderData.ok, true);
-    assert.equal(rzpOrderData.amountPaise, 170_000_000);
-    assert.equal(rzpOrderData.amount, 170_000_000);
-    assert.equal(rzpOrderData.gatewayAmountInr, 1_700_000);
-    assert.equal(rzpOrderData.displayAmountInr, 1_700_000);
-    assert.equal(rzpOrderData.fullDealBalanceInr, 1_700_000);
-    assert.equal(rzpOrderData.cappedForTestUpi, false);
+    assert.equal(rzpOrderRes.status, 404);
 
     // Razorpay error parser & max-amount detector surface exact error.description cleanly
     const parsedErr = extractRazorpayErrorDescription(
@@ -2330,26 +2466,61 @@ test("High-Value Full-Balance Razorpay Escrow, Multi-Party Email Receipt Routing
     assert.deepEqual(dedup.to, ["same@example.in"]);
     assert.deepEqual(dedup.cc, []);
 
-    // 3. POST /api/receipts/send logs cleanly without RESEND_API_KEY and escapes HTML safely
-    const rcptRes = await receiptsSendPost(
+    // 3. POST /api/receipts/send only dispatches server-issued receipts
+    const forgedRcpt = await receiptsSendPost(
       new NextRequest("http://localhost:3000/api/receipts/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           caseId: "case-1",
-          dealId: "GC-2026-MH12-8841",
           regNumber: "MH12AB4589",
-          carModel: "Hyundai i20 Asta 2021",
-          chassisLast5: "94821",
           flowType: "ESCROW_TO_SELLER",
-          amountInr: 435000,
-          fullDealBalanceInr: 435000,
-          transactionRef: "pay_test_bmw17",
-          sellerName: "<script>alert(1)</script>Rohan",
-          buyerName: "Aditya Joshi",
+          amountInr: 1_500_000,
+          buyerEmail: "victim@example.com",
+          signatureHash: "a".repeat(64),
+        }),
+      })
+    );
+    assert.equal(forgedRcpt.status, 400);
+
+    const sbx = newSandboxHeaders();
+    const analyzed = await (
+      await analyzePost(
+        new NextRequest("http://localhost:3000/api/analyze", {
+          method: "POST",
+          headers: sbx,
+          body: JSON.stringify({ caseId: "case-1" }),
+        })
+      )
+    ).json();
+    const released = await (
+      await approvePost(
+        new NextRequest("http://localhost:3000/api/approve", {
+          method: "POST",
+          headers: sbx,
+          body: JSON.stringify({
+            dealId: "GC-2026-MH12-8841",
+            caseId: "case-1",
+            action: "RELEASE_ESCROW",
+            dealStateToken: analyzed.dealStateToken,
+          }),
+        })
+      )
+    ).json();
+    assert.equal(released.ok, true);
+    assert.equal(released.flowType, "DIRECT_PAYMENT", "no escrow funding proof -> direct settlement");
+    assert.equal(typeof released.receiptToken, "string");
+
+    const rcptRes = await receiptsSendPost(
+      new NextRequest("http://localhost:3000/api/receipts/send", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({
+          receiptToken: released.receiptToken,
           sellerEmail: "seller@gaadiclear.in",
           buyerEmail: "buyer@gaadiclear.in",
           brokerEmail: "broker@gaadiclear.in",
+          amountInr: 1, // ignored: amounts come from the signed token
         }),
       })
     );
@@ -2357,18 +2528,29 @@ test("High-Value Full-Balance Razorpay Escrow, Multi-Party Email Receipt Routing
     const rcptData = await rcptRes.json();
     assert.equal(rcptData.ok, true);
     assert.equal(rcptData.mode, "LOGGED_AND_READY");
-    assert.deepEqual(rcptData.to, ["seller@gaadiclear.in"]);
-    assert.deepEqual(rcptData.cc, ["buyer@gaadiclear.in", "broker@gaadiclear.in"]);
-    assert.match(rcptData.receiptId, /^RCPT-/);
+    assert.equal(rcptData.receipt.amountInr, 435000);
+    assert.deepEqual(rcptData.to, ["seller@gaadiclear.in", "buyer@gaadiclear.in", "broker@gaadiclear.in"]);
     assert.match(rcptData.signatureHash, /^[a-f0-9]{64}$/);
 
-    const html = buildReceiptEmailHtml(rcptData.receipt);
+    // A receipt token cannot be replayed from another browser's sandbox
+    const otherSandboxSend = await receiptsSendPost(
+      new NextRequest("http://localhost:3000/api/receipts/send", {
+        method: "POST",
+        headers: newSandboxHeaders(),
+        body: JSON.stringify({ receiptToken: released.receiptToken, buyerEmail: "x@example.com" }),
+      })
+    );
+    assert.equal(otherSandboxSend.status, 403);
+
+    const html = buildReceiptEmailHtml({
+      ...rcptData.receipt,
+      sellerName: "<script>alert(1)</script>Rohan",
+    });
     assert.ok(!html.includes("<script>alert(1)</script>"));
     assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;Rohan"));
 
     const mailtoUrl = buildReceiptMailtoUrl(rcptData.receipt);
-    assert.ok(mailtoUrl.startsWith("mailto:seller%40gaadiclear.in?"));
-    assert.ok(mailtoUrl.includes("cc=buyer%40gaadiclear.in%2Cbroker%40gaadiclear.in"));
+    assert.ok(mailtoUrl.startsWith("mailto:seller%40gaadiclear.in"));
 
     // 4. POST /api/cases persists optional sellerEmail, buyerEmail, brokerEmail
     const createCaseRes = await casesPost(
@@ -2425,21 +2607,35 @@ test("Form 35 NOC, Insurance & PUC Upload Sync: binary PDF uploads immediately v
     process.env.USE_MOCK_SIE = "true";
 
     const case4 = getPresetById("case-4")!;
+    const sbx = newSandboxHeaders();
+    const uploadHeaders = { "x-gc-sandbox": sbx["x-gc-sandbox"] };
     const minimalPdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF", "latin1");
+    const upload = async (category: string, filename: string, bytes: Buffer) => {
+      const fd = new FormData();
+      fd.append("caseId", "case-4");
+      fd.append("docCategory", category);
+      fd.append("file", new File([new Uint8Array(bytes)], filename, { type: "application/pdf" }));
+      return uploadPost(
+        new NextRequest("http://localhost:3000/api/upload", {
+          method: "POST",
+          headers: uploadHeaders,
+          body: fd,
+        })
+      );
+    };
 
-    // 1. Upload genuine PDF under Paper Type "form35_noc" on Case 4
-    const nocFd = new FormData();
-    nocFd.append("caseId", "case-4");
-    nocFd.append("docCategory", "form35_noc");
-    nocFd.append(
-      "file",
-      new File([minimalPdfBytes], "icici_form35_noc.pdf", { type: "application/pdf" })
-    );
-    const nocRes = await uploadPost(
-      new NextRequest("http://localhost:3000/api/upload", {
-        method: "POST",
-        body: nocFd,
-      })
+    // 0. A PDF with no readable content can no longer slip past the firewall as a "NOC"
+    const emptyRes = await upload("form35_noc", "icici_form35_noc.pdf", minimalPdfBytes);
+    assert.equal(emptyRes.status, 422);
+
+    // 1. Readable Form 35 NOC for the deal vehicle unlocks the loan rule
+    const nocRes = await upload(
+      "form35_noc",
+      "icici_form35_noc.pdf",
+      Buffer.from(
+        "%PDF-1.4\nFORM 35 NOTICE OF TERMINATION OF HYPOTHECATION ICICI BANK LTD REG MH02EX9012 CHASSIS 01244 LOAN CLOSED\n%%EOF",
+        "latin1"
+      )
     );
     assert.equal(nocRes.status, 200);
     const nocData = await nocRes.json();
@@ -2447,61 +2643,93 @@ test("Form 35 NOC, Insurance & PUC Upload Sync: binary PDF uploads immediately v
     assert.equal(nocData.effectiveCategory, "form35_noc");
     assert.equal(nocData.loanActive, false);
     assert.equal(nocData.result.extracted_records.hypothecation.form_35_noc_verified, true);
-    assert.equal(nocData.result.status, "READY_FOR_APPROVAL");
-    assert.equal(nocData.result.escrow_calculation.payout_unlocked, true);
+    assert.equal(nocData.verifiedDocs.nocVerified, true);
+    assert.ok(Array.isArray(nocData.verifiedDocs.evidence) && nocData.verifiedDocs.evidence.length > 0);
 
-    // Paper card must render Verified emerald badge & Verified — Hypothecation Terminated (never Unverified/Check)
     const parsedNocCard = parseArtifactFacts(nocData.artifact);
     assert.equal(parsedNocCard.statusTone, "ok");
     assert.equal(parsedNocCard.statusLabel, "Verified");
-    assert.equal(parsedNocCard.facts[0]?.value, "Verified — Hypothecation Terminated");
 
-    // 2. Upload genuine PDFs for Vehicle Insurance & PUC Certificate -> Rows 4 & 5 flip to OK immediately
-    const insFd = new FormData();
-    insFd.append("caseId", "case-4");
-    insFd.append("docCategory", "insurance");
-    insFd.append(
-      "file",
-      new File([minimalPdfBytes], "motor_insurance_policy.pdf", { type: "application/pdf" })
-    );
-    const insRes = await uploadPost(
-      new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: insFd })
+    // 2. Readable Insurance & PUC certificates flip rows 4 & 5
+    const insRes = await upload(
+      "insurance",
+      "motor_insurance_policy.pdf",
+      Buffer.from(
+        "%PDF-1.4\nMOTOR INSURANCE POLICY CERTIFICATE Policy No POL-9012 Insurer ICICI Lombard Vehicle Reg MH02EX9012 Chassis 01244 Valid till 10 Sep 2027\n%%EOF",
+        "latin1"
+      )
     );
     assert.equal(insRes.status, 200);
     const insData = await insRes.json();
-    assert.equal(insData.ok, true);
+    assert.equal(insData.verifiedDocs.insuranceVerified, true);
 
-    const pucFd = new FormData();
-    pucFd.append("caseId", "case-4");
-    pucFd.append("docCategory", "puc");
-    pucFd.append(
-      "file",
-      new File([minimalPdfBytes], "vehicle_puc_cert.pdf", { type: "application/pdf" })
-    );
-    const pucRes = await uploadPost(
-      new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: pucFd })
+    const pucRes = await upload(
+      "puc",
+      "vehicle_puc_cert.pdf",
+      Buffer.from(
+        "%PDF-1.4\nPOLLUTION UNDER CONTROL CERTIFICATE PUC No PUC-9012 Vehicle Reg MH02EX9012 Emission Test PASS Valid till 04 May 2027\n%%EOF",
+        "latin1"
+      )
     );
     assert.equal(pucRes.status, 200);
     const pucData = await pucRes.json();
-    assert.equal(pucData.ok, true);
+    assert.equal(pucData.verifiedDocs.pucVerified, true);
 
     const checksAfterAll = buildFiveMandatoryChecks(
       pucData.result,
       [...case4.artifacts, nocData.artifact, insData.artifact, pucData.artifact],
-      "en"
+      "en",
+      { verifiedDocs: pucData.verifiedDocs }
     );
-    const rowLoan = checksAfterAll.find((c) => c.id === "check-loan");
-    const rowIns = checksAfterAll.find((c) => c.id === "check-insurance");
-    const rowPuc = checksAfterAll.find((c) => c.id === "check-puc");
-    assert.equal(rowLoan?.state, "passed");
-    assert.equal(rowLoan?.stateLabel, "OK");
-    assert.ok(rowLoan?.explanation.includes("Form 35 Bank NOC verified"));
-    assert.equal(rowIns?.state, "passed");
-    assert.equal(rowIns?.stateLabel, "OK");
-    assert.equal(rowPuc?.state, "passed");
-    assert.equal(rowPuc?.stateLabel, "OK");
+    assert.equal(checksAfterAll.find((c) => c.id === "check-loan")?.state, "passed");
+    assert.equal(checksAfterAll.find((c) => c.id === "check-insurance")?.state, "passed");
+    assert.equal(checksAfterAll.find((c) => c.id === "check-puc")?.state, "passed");
 
-    // 3. Persist updated analysis_json to PATCH /api/cases and confirm reload keeps Loan NOC unlocked
+    // 3. Forged client state (flags without signed evidence, or evidence from another
+    //    sandbox, or an edited artifact) never unlocks Case 4
+    const forgedStates = [
+      { caseId: "case-4", verifiedDocs: { rcVerified: true, nocVerified: true, insuranceVerified: true, pucVerified: true } },
+      {
+        caseId: "case-4",
+        verifiedDocs: {
+          ...pucData.verifiedDocs,
+          uploadedItems: pucData.verifiedDocs.uploadedItems.map((a: { rawContent: string }) => ({
+            ...a,
+            rawContent: `${a.rawContent} edited`,
+          })),
+        },
+      },
+    ];
+    for (const persistedState of forgedStates) {
+      const forged = await (
+        await analyzePost(
+          new NextRequest("http://localhost:3000/api/analyze", {
+            method: "POST",
+            headers: newSandboxHeaders(),
+            body: JSON.stringify({ caseId: "case-4", preserveUploads: true, persistedState }),
+          })
+        )
+      ).json();
+      assert.equal(forged.result.extracted_records.hypothecation.form_35_noc_verified, false);
+      assert.equal(forged.result.escrow_calculation.payout_unlocked, false);
+    }
+    // Genuine evidence presented from a different sandbox is also rejected (scope-bound)
+    const crossSandbox = await (
+      await analyzePost(
+        new NextRequest("http://localhost:3000/api/analyze", {
+          method: "POST",
+          headers: newSandboxHeaders(),
+          body: JSON.stringify({
+            caseId: "case-4",
+            preserveUploads: true,
+            persistedState: { caseId: "case-4", verifiedDocs: pucData.verifiedDocs },
+          }),
+        })
+      )
+    ).json();
+    assert.equal(crossSandbox.result.escrow_calculation.payout_unlocked, false);
+
+    // 4. PATCH /api/cases ignores client-written verification fields on custom deals
     const createRes = await casesPost(
       new NextRequest("http://localhost:3000/api/cases", {
         method: "POST",
@@ -2529,18 +2757,31 @@ test("Form 35 NOC, Insurance & PUC Upload Sync: binary PDF uploads immediately v
           userId: "user-noc-persist",
           loanCleared: true,
           analysisJson: nocData.result,
+          verifiedDocs: { rcVerified: true, nocVerified: true, insuranceVerified: true, pucVerified: true },
           uploadedArtifacts: [nocData.artifact, insData.artifact, pucData.artifact],
         }),
       })
     );
     assert.equal(patchRes.status, 200);
     const patchedPayload = await patchRes.json();
-    assert.equal(patchedPayload.case.loanCleared, true);
+    assert.notEqual(patchedPayload.case.loanCleared, true);
+    assert.ok(patchedPayload.ignoredFields.includes("loanCleared"));
+    assert.ok(patchedPayload.ignoredFields.includes("verifiedDocs"));
 
-    const rebuiltPreset = buildCustomCasePreset(patchedPayload.case);
-    assert.equal(rebuiltPreset.expectedResult.extracted_records.hypothecation.form_35_noc_verified, true);
-    assert.equal(rebuiltPreset.expectedResult.escrow_calculation.payout_unlocked, true);
-    assert.equal(rebuiltPreset.expectedResult.status, "READY_FOR_APPROVAL");
+    const releaseAttempt = await approvePost(
+      new NextRequest("http://localhost:3000/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dealId: buildCustomCasePreset(createdPayload.case).expectedResult.deal_id,
+          caseId: createdPayload.case.id,
+          action: "RELEASE_ESCROW",
+          userId: "user-noc-persist",
+        }),
+      })
+    );
+    assert.equal(releaseAttempt.status, 400);
+    assert.match((await releaseAttempt.json()).error, /NOC|loan/i);
 
     await casesDelete(
       new NextRequest(
@@ -2607,54 +2848,8 @@ test("Cross-Device verified_docs Hydration, Full Balance ₹15,98,500 Escrow, SO
     const shareCode: string = created.case.shareCode;
     assert.equal(isValidShareCode(shareCode), true);
 
-    // 3. Sync verified_docs (NOC + Insurance + PUC) using shareCode (cross-device participant sync)
-    const basePreset = buildCustomCasePreset(created.case);
-    const verifiedSnapshot = buildVerifiedDocsSnapshot(
-      {
-        ...basePreset.expectedResult,
-        extracted_records: {
-          ...basePreset.expectedResult.extracted_records,
-          hypothecation: {
-            ...basePreset.expectedResult.extracted_records.hypothecation,
-            form_35_noc_verified: true,
-          },
-        },
-      },
-      [
-        {
-          id: "art-sync-noc",
-          format: "pdf_doc",
-          language: "en-IN",
-          sender: "seller",
-          label: "Form 35 Bank NOC — icici_noc.pdf",
-          rawContent:
-            "Verified — Hypothecation Terminated. Form 35 Bank NOC confirmed via ICICI Bank. Loan Closed.",
-          sieModelUsed: "lightonai/LightOnOCR-2-1B",
-        },
-        {
-          id: "art-sync-ins",
-          format: "pdf_doc",
-          language: "en-IN",
-          sender: "seller",
-          label: "Vehicle Insurance Policy — hdfc_ergo.pdf",
-          rawContent:
-            "Comprehensive Insurance Verified. Policy Active till Mar 2027.",
-          sieModelUsed: "lightonai/LightOnOCR-2-1B",
-        },
-        {
-          id: "art-sync-puc",
-          format: "pdf_doc",
-          language: "en-IN",
-          sender: "seller",
-          label: "PUC Emission Certificate — puc_2026.pdf",
-          rawContent:
-            "PUC Verified — Emission Test Passed. Valid till Oct 2026.",
-          sieModelUsed: "lightonai/LightOnOCR-2-1B",
-        },
-      ]
-    );
-
-    const syncDocsRes = await casesPatch(
+    // 3. Knowing the share code is NOT enough to write verification state
+    const strangerPatch = await casesPatch(
       new NextRequest("http://localhost:3000/api/cases", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -2662,13 +2857,57 @@ test("Cross-Device verified_docs Hydration, Full Balance ₹15,98,500 Escrow, SO
           id: created.case.id,
           shareCode,
           loanCleared: true,
-          verifiedDocs: verifiedSnapshot,
+          verifiedDocs: { rcVerified: true, nocVerified: true, insuranceVerified: true, pucVerified: true },
         }),
       })
     );
-    assert.equal(syncDocsRes.status, 200);
+    assert.equal(strangerPatch.status, 403);
 
-    // 4. Signed-in Buyer / Seller joins on a separate phone via 10-char share code -> all 5 RTO checks are OK
+    // 4. Seller joins on a phone and uploads the papers; the SERVER records the evidence
+    const joinPost = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shareCode, role: "seller", userId: "user-seller-phone" }),
+      })
+    );
+    assert.equal(joinPost.status, 200);
+
+    const basePreset = buildCustomCasePreset(created.case);
+    const chassis5 = basePreset.expectedResult.vehicle_match.chassis_last_5;
+    const sellerUpload = async (fields: Record<string, string>, file?: File) => {
+      const fd = new FormData();
+      fd.append("caseId", created.case.id);
+      fd.append("userId", "user-seller-phone");
+      for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+      if (file) fd.append("file", file);
+      const res = await uploadPost(
+        new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: fd })
+      );
+      return { status: res.status, data: await res.json() };
+    };
+    const rcUpload = await sellerUpload(
+      { docCategory: "rc", expectedDocType: "RC" },
+      new File(
+        [
+          Buffer.from(
+            `%PDF-1.4\nFORM 23A CERTIFICATE OF REGISTRATION\nREG NO: MH02BM9999\nCHASSIS NO: WBA11AA0${chassis5}\nOWNER: KARAN MALHOTRA\n%%EOF`,
+            "latin1"
+          ),
+        ],
+        "rc.pdf",
+        { type: "application/pdf" }
+      )
+    );
+    assert.equal(rcUpload.status, 200, JSON.stringify(rcUpload.data));
+    if (basePreset.expectedResult.extracted_records.hypothecation.active_on_rc) {
+      assert.equal((await sellerUpload({ demoSample: "form35_noc_pdf" })).status, 200);
+    }
+    assert.equal((await sellerUpload({ demoSample: "insurance_policy_pdf" })).status, 200);
+    const lastUpload = await sellerUpload({ demoSample: "puc_certificate_pdf" });
+    assert.equal(lastUpload.status, 200);
+
+    // 5. Another device hydrates the server-written verification state through the share code
     const joinRes = await casesJoinGet(
       new NextRequest(
         `http://localhost:3000/api/cases/join?code=${encodeURIComponent(shareCode)}&role=seller&userId=user-seller-phone`
@@ -2676,51 +2915,85 @@ test("Cross-Device verified_docs Hydration, Full Balance ₹15,98,500 Escrow, SO
     );
     assert.equal(joinRes.status, 200);
     const joined = await joinRes.json();
-    assert.equal(joined.ok, true);
-    assert.equal(joined.role, "seller");
-    assert.equal(joined.case.verifiedDocs.nocVerified, true);
+    assert.equal(joined.case.verifiedDocs.rcVerified, true);
     assert.equal(joined.case.verifiedDocs.insuranceVerified, true);
     assert.equal(joined.case.verifiedDocs.pucVerified, true);
+    assert.ok(joined.case.verifiedDocs.evidence.length >= 3);
 
     const hydratedPreset = buildCustomCasePreset(joined.case);
     const fiveChecks = buildFiveMandatoryChecks(
       hydratedPreset.expectedResult,
       hydratedPreset.artifacts,
-      "en"
+      "en",
+      { verifiedDocs: joined.case.verifiedDocs, isCustomCase: true }
     );
-    assert.equal(fiveChecks.length, 5);
     for (const row of fiveChecks) {
       assert.equal(row.state, "passed", `Expected check ${row.id} to be passed on phone`);
-      assert.equal(row.stateLabel, "OK");
     }
 
-    // 5. Generate receipt with full breakdown & mark case as SOLD
+    // 6. Seller can never release; broker releases once; the deal becomes SOLD server-side
+    const sellerRelease = await approvePost(
+      new NextRequest("http://localhost:3000/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dealId: lastUpload.data.result.deal_id,
+          caseId: created.case.id,
+          action: "RELEASE_ESCROW",
+          actorRole: "broker",
+          userId: "user-seller-phone",
+          dealStateToken: lastUpload.data.dealStateToken,
+        }),
+      })
+    );
+    assert.equal(sellerRelease.status, 403);
+
+    const brokerAnalyze = await (
+      await analyzePost(
+        new NextRequest("http://localhost:3000/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ caseId: created.case.id, userId: "user-broker-laptop" }),
+        })
+      )
+    ).json();
+    const net = brokerAnalyze.result.escrow_calculation.net_payable_on_clearance_inr;
+    const releaseBody = {
+      dealId: brokerAnalyze.result.deal_id,
+      caseId: created.case.id,
+      action: "RELEASE_ESCROW",
+      userId: "user-broker-laptop",
+      dealStateToken: brokerAnalyze.dealStateToken,
+    };
+    const releaseRes = await approvePost(
+      new NextRequest("http://localhost:3000/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(releaseBody),
+      })
+    );
+    const released = await releaseRes.json();
+    assert.equal(releaseRes.status, 200, JSON.stringify(released));
+    assert.equal(released.case.dealStatus, "SOLD");
+
+    const doubleRelease = await approvePost(
+      new NextRequest("http://localhost:3000/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(releaseBody),
+      })
+    );
+    assert.equal(doubleRelease.status, 409);
+
+    // 7. Receipt is composed from server data; recipients come from the stored deal emails
     const rcptRes = await receiptsSendPost(
       new NextRequest("http://localhost:3000/api/receipts/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          caseId: created.case.id,
-          dealId: hydratedPreset.expectedResult.deal_id,
-          shareCode,
-          regNumber: "MH02BM9999",
-          carModel: "BMW X1 sDrive18i 2022",
-          chassisLast5: "99991",
-          flowType: "ESCROW_TO_SELLER",
-          amountInr: 1_598_500,
-          fullDealBalanceInr: 1_598_500,
-          agreedPriceInr: 1_650_000,
-          tokenPaidInr: 50_000,
-          challanFinesInr: 1_500,
-          orderId: "order_test_full_1598500",
-          transactionRef: "pay_test_full_1598500",
-          sellerName: "Karan Malhotra",
-          buyerName: "Nikhil Deshpande",
-          brokerName: "GaadiClear Broker",
-          sellerEmail: "karan@example.in",
-          buyerEmail: "nikhil@example.in",
-          brokerEmail: "broker@example.in",
-          dealSold: true,
+          receiptToken: released.receiptToken,
+          userId: "user-broker-laptop",
+          buyerEmail: "attacker@example.com",
         }),
       })
     );
@@ -2728,35 +3001,12 @@ test("Cross-Device verified_docs Hydration, Full Balance ₹15,98,500 Escrow, SO
     const rcptPayload = await rcptRes.json();
     assert.equal(rcptPayload.receipt.agreedPriceInr, 1_650_000);
     assert.equal(rcptPayload.receipt.tokenPaidInr, 50_000);
-    assert.equal(rcptPayload.receipt.challanFinesInr, 1_500);
+    assert.equal(rcptPayload.receipt.amountInr, net);
     assert.equal(rcptPayload.receipt.shareCode, shareCode);
     assert.equal(rcptPayload.receipt.dealSold, true);
+    assert.ok(!rcptPayload.recipients.some((r: { email: string }) => r.email === "attacker@example.com"));
 
-    const soldAtIso = "2026-04-06T10:30:00.000Z";
-    const markSoldRes = await casesPatch(
-      new NextRequest("http://localhost:3000/api/cases", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: created.case.id,
-          userId: "user-broker-laptop",
-          dealStatus: "SOLD",
-          soldAt: soldAtIso,
-          caseReceipts: [rcptPayload.receipt],
-        }),
-      })
-    );
-    assert.equal(markSoldRes.status, 200);
-    const soldCasePayload = await markSoldRes.json();
-    assert.equal(soldCasePayload.case.dealStatus, "SOLD");
-    assert.equal(soldCasePayload.case.soldAt, soldAtIso);
-    assert.equal(soldCasePayload.case.caseReceipts.length, 1);
-
-    // 6. Once SOLD, terms editing is permanently locked in both helper and API (HTTP 409)
-    assert.equal(
-      canUserEditDealTerms(soldCasePayload.case, "user-broker-laptop"),
-      false
-    );
+    // 8. Once SOLD, terms editing is permanently locked (HTTP 409)
     const blockedEditRes = await casesPatch(
       new NextRequest("http://localhost:3000/api/cases", {
         method: "PATCH",
@@ -2770,17 +3020,17 @@ test("Cross-Device verified_docs Hydration, Full Balance ₹15,98,500 Escrow, SO
     );
     assert.equal(blockedEditRes.status, 409);
 
-    // 7. Signed-in Seller joining via share code sees SOLD status & synced receipt
+    // 9. Seller's phone sees SOLD status & the synced receipt
     const sellerAfterSoldRes = await casesJoinGet(
       new NextRequest(
         `http://localhost:3000/api/cases/join?code=${encodeURIComponent(shareCode)}&role=seller&userId=user-seller-phone`
       )
     );
-    assert.equal(sellerAfterSoldRes.status, 200);
     const sellerAfterSold = await sellerAfterSoldRes.json();
     assert.equal(sellerAfterSold.case.dealStatus, "SOLD");
     assert.equal(sellerAfterSold.case.caseReceipts.length, 1);
-    assert.equal(sellerAfterSold.case.caseReceipts[0].amountInr, 1_598_500);
+    assert.equal(sellerAfterSold.case.caseReceipts[0].amountInr, net);
+    assert.equal(canUserEditDealTerms(sellerAfterSold.case, "user-broker-laptop"), false);
 
     await casesDelete(
       new NextRequest(
@@ -3076,7 +3326,7 @@ test("Demo Cases 1-5 Persistence & Reset Demo: PATCH /api/cases persists Case 3 
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   try {
-    clearServerDemoCaseState();
+    clearServerDemoCaseState("public");
 
     // 1. Confirm Case 3 clarification (100_seller split -> ₹3,96,500 net payable)
     const clarifyRes = await analyzePost(
@@ -3119,6 +3369,11 @@ test("Demo Cases 1-5 Persistence & Reset Demo: PATCH /api/cases persists Case 3 
     const patchData = await patchRes.json();
     assert.equal(patchData.ok, true);
     assert.equal(patchData.demoState.clarificationState.clarificationResolved, true);
+    // Client-sent demo state is never written by PATCH (the server already holds the signed
+    // clarification from /api/analyze)
+    assert.ok(patchData.ignoredFields.includes("clarificationState"));
+    assert.ok(patchData.ignoredFields.includes("updatedAnalysis"));
+    assert.equal(typeof patchData.demoState.clarificationState.attestation, "string");
 
     // 3. GET /api/cases returns persisted demoStates
     const getRes = await casesGet(new NextRequest("http://localhost:3000/api/cases"));
@@ -3164,7 +3419,7 @@ test("Demo Cases 1-5 Persistence & Reset Demo: PATCH /api/cases persists Case 3 
     );
     assert.equal(deleteDemoRes.status, 403);
   } finally {
-    clearServerDemoCaseState();
+    clearServerDemoCaseState("public");
     saveVerifiedDealState("case-3", getPresetById("case-3")!.expectedResult);
     if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
     else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -3376,3 +3631,148 @@ test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds
 
 
 
+
+test("Red-team regression: forged deals, shared demo state, voice-slot bypass, demo-ID impersonation, funding-gated escrow labels & receipt verification", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  delete process.env.RAZORPAY_KEY_SECRET;
+
+  try {
+    const post = (url: string, body: unknown, headers: Record<string, string> = { "Content-Type": "application/json" }) =>
+      new NextRequest(`http://localhost:3000${url}`, { method: "POST", headers, body: JSON.stringify(body) });
+
+    // 1. A custom deal that only exists in the request body is never analyzed or signed
+    const fakeCase = {
+      id: "custom-4242",
+      caseNumber: 4242,
+      vehicleNumber: "MH12AB1234",
+      carName: "Fake Car",
+      sellerName: "X",
+      buyerName: "Y",
+      agreedPriceInr: 900000,
+      tokenPaidInr: 0,
+      loanCleared: true,
+      verifiedDocs: { rcVerified: true, nocVerified: true, insuranceVerified: true, pucVerified: true },
+    };
+    const fakeAnalyze = await analyzePost(post("/api/analyze", { caseId: "custom-4242", customCase: fakeCase }));
+    assert.equal(fakeAnalyze.status, 404);
+    // ...even with a made-up serverSignature
+    const fakeSigned = await analyzePost(
+      post("/api/analyze", { caseId: "custom-4242", customCase: { ...fakeCase, serverSignature: "a".repeat(64) } })
+    );
+    assert.equal(fakeSigned.status, 404);
+
+    // 2. Uploads in one browser sandbox never unlock Case 4 for another browser
+    const sandboxA = newSandboxHeaders();
+    const fd = new FormData();
+    fd.append("caseId", "case-4");
+    fd.append("demoSample", "form35_noc_pdf");
+    const sampleRes = await uploadPost(
+      new NextRequest("http://localhost:3000/api/upload", {
+        method: "POST",
+        headers: { "x-gc-sandbox": sandboxA["x-gc-sandbox"] },
+        body: fd,
+      })
+    );
+    assert.equal(sampleRes.status, 200);
+    assert.equal((await sampleRes.json()).verifiedDocs.nocVerified, true);
+    const otherBrowser = await (
+      await analyzePost(post("/api/analyze", { caseId: "case-4", preserveUploads: true }, newSandboxHeaders()))
+    ).json();
+    assert.equal(otherBrowser.result.extracted_records.hypothecation.form_35_noc_verified, false);
+
+    // 3. The voice-note slot only accepts audio (no PDF smuggled past document checks)
+    const voiceFd = new FormData();
+    voiceFd.append("caseId", "case-4");
+    voiceFd.append("expectedDocType", "VOICE_NOTE");
+    voiceFd.append(
+      "file",
+      new File(
+        [new Uint8Array(Buffer.from("%PDF-1.4\nFORM 35 NOC LOAN CLOSED MH02EX9012 CHASSIS 01244 ICICI\n%%EOF", "latin1"))],
+        "voice.pdf",
+        { type: "application/pdf" }
+      )
+    );
+    const voiceRes = await uploadPost(
+      new NextRequest("http://localhost:3000/api/upload", {
+        method: "POST",
+        headers: { "x-gc-sandbox": newSandboxHeaders()["x-gc-sandbox"] },
+        body: voiceFd,
+      })
+    );
+    assert.equal(voiceRes.status, 422);
+
+    // 4. Escrow label depends on server-verified funding: no proof -> DIRECT_PAYMENT,
+    //    verified demo funding -> ESCROW_TO_SELLER
+    const sbx = newSandboxHeaders();
+    const order = await (await escrowOrderPost(post("/api/escrow/order", { dealId: "GC-2026-MH12-8841", caseId: "case-1" }, sbx))).json();
+    const funded = await (
+      await escrowVerifyPost(
+        post(
+          "/api/escrow/verify",
+          {
+            dealId: "GC-2026-MH12-8841",
+            caseId: "case-1",
+            razorpay_order_id: order.orderId,
+            razorpay_payment_id: "pay_demo_RT1234",
+            mockMode: true,
+          },
+          sbx
+        )
+      )
+    ).json();
+    assert.equal(funded.verified, true);
+    const released = await (
+      await approvePost(
+        post(
+          "/api/approve",
+          { dealId: "GC-2026-MH12-8841", caseId: "case-1", action: "RELEASE_ESCROW", fundingToken: funded.fundingToken },
+          sbx
+        )
+      )
+    ).json();
+    assert.equal(released.ok, true);
+    assert.equal(released.flowType, "ESCROW_TO_SELLER");
+
+    // A funding token from one sandbox cannot relabel another sandbox's payout
+    const sbx2 = newSandboxHeaders();
+    const otherRelease = await (
+      await approvePost(
+        post(
+          "/api/approve",
+          { dealId: "GC-2026-MH12-8841", caseId: "case-1", action: "RELEASE_ESCROW", fundingToken: funded.fundingToken },
+          sbx2
+        )
+      )
+    ).json();
+    assert.equal(otherRelease.flowType, "DIRECT_PAYMENT");
+
+    // 5. Audit receipts are verifiable; any edit breaks the signature
+    const ok = await (await receiptsVerifyPost(post("/api/receipts/verify", { receipt: released.receipt }))).json();
+    assert.equal(ok.valid, true);
+    const tampered = await (
+      await receiptsVerifyPost(
+        post("/api/receipts/verify", { receipt: { ...released.receipt, net_payable_inr: released.receipt.net_payable_inr + 1 } })
+      )
+    ).json();
+    assert.equal(tampered.valid, false);
+
+    // 6. With Supabase configured, the old shared demo ID and short guessable demo IDs are rejected
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test";
+    const { resolveRequestActor, isDemoActorId } = await import("./db/supabase");
+    assert.equal(isDemoActorId("demo-judge-gaadiclear"), false);
+    assert.equal(isDemoActorId("demo-user-1a2b3c4d"), false);
+    assert.equal(isDemoActorId("demo-judge-0123456789abcdef0123"), true);
+    const legacyActor = await resolveRequestActor(null, "demo-judge-gaadiclear");
+    assert.equal(legacyActor.rejectedUnsignedIdentity, true);
+  } finally {
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
+});

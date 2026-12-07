@@ -153,17 +153,20 @@ export interface ResolvedRequestActor {
   userEmail: string;
   verified: boolean;
   rejectedUnsignedIdentity: boolean;
+  /** True when the caller is an unsigned demo actor (only possible with Supabase configured). */
+  isDemo?: boolean;
 }
 
-const DEMO_ACTOR_ID_PATTERN = /^demo-(?:judge|user)-[a-z0-9_-]{1,80}$/i;
-
 /**
- * Returns true strictly for local/preview demo actor IDs (e.g. demo-judge-gaadiclear or demo-user-...).
+ * Demo actor IDs are unsigned bearer identifiers, so they must be unguessable: the browser
+ * generates `demo-judge-<random hex>` / `demo-user-<random hex>` with >= 64 bits of entropy.
+ * The old shared `demo-judge-gaadiclear` ID is rejected because anyone could reuse it.
  */
+const DEMO_ACTOR_ID_PATTERN = /^demo-(?:judge|user)-[a-f0-9]{16,64}$/;
+
 export function isDemoActorId(userId?: string | null): boolean {
   if (typeof userId !== "string") return false;
-  const trimmed = userId.trim();
-  return trimmed === "demo-judge-gaadiclear" || DEMO_ACTOR_ID_PATTERN.test(trimmed);
+  return DEMO_ACTOR_ID_PATTERN.test(userId.trim());
 }
 
 /**
@@ -249,6 +252,7 @@ export async function resolveRequestActor(
         userEmail: candidateEmail,
         verified: false,
         rejectedUnsignedIdentity: false,
+        isDemo: true,
       };
     }
 
@@ -630,4 +634,35 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
       ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.uploadedArtifacts ??
       undefined,
   });
+}
+
+/**
+ * Writes a server-updated custom deal (verification evidence, clarification, receipts,
+ * SOLD status) to Supabase when configured and always mirrors it to the in-memory store.
+ */
+export async function persistCustomCaseRecord(
+  record: CustomCaseRecord
+): Promise<"supabase" | "local"> {
+  setFallbackCasesStore([
+    ...getFallbackCasesStore().filter((item) => item.id !== record.id),
+    record,
+  ]);
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return "local";
+  try {
+    const tableCols = await getDealCasesTableColumns();
+    const row = buildAdaptiveDealCaseDbRow(record, tableCols);
+    delete row.id;
+    delete row.created_at;
+    delete row.share_code;
+    const { error } = await supabase.from("deal_cases").update(row).eq("id", record.id);
+    if (error) {
+      console.error("Supabase deal_cases server update failed:", error.message);
+      return "local";
+    }
+    return "supabase";
+  } catch (err) {
+    console.error("Unexpected error persisting deal_cases update:", err);
+    return "local";
+  }
 }

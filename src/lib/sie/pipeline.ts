@@ -150,9 +150,17 @@ export async function screenOutgoingReplyWithSie(
  *   RTO_NOC_MANDATORY or CHALLAN_RECONCILED — raw `.txt` (`whatsapp_text`) uploads cannot.
  * - Conflicting chassis digits for the same vehicle fail CHASSIS_CROSS_MATCH and lock payout.
  */
+export interface UploadedEvidenceKinds {
+  /** When provided, only these artifact ids may verify the physical RC. */
+  rcArtifactIds?: ReadonlySet<string>;
+  /** When provided, only these artifact ids may clear the Form 35 NOC rule. */
+  nocArtifactIds?: ReadonlySet<string>;
+}
+
 function applyUploadedEvidenceToDeal(
   result: DealAnalysisResult,
-  extraArtifacts: IncomingArtifact[]
+  extraArtifacts: IncomingArtifact[],
+  evidenceKinds?: UploadedEvidenceKinds
 ): void {
   const expectedReg = result.vehicle_match.registration_number.toUpperCase();
   const expectedChassis5 = result.vehicle_match.chassis_last_5.toUpperCase();
@@ -221,7 +229,7 @@ function applyUploadedEvidenceToDeal(
         artifact.rawContent
       );
 
-    if (looksLikeRcDoc) {
+    if (looksLikeRcDoc && (!evidenceKinds?.rcArtifactIds || evidenceKinds.rcArtifactIds.has(artifact.id))) {
       const regMatches = !signals.registrationNumber || signals.registrationNumber === expectedReg;
       const chassisMatches = !signals.chassisLast5 || signals.chassisLast5 === expectedChassis5;
       if (regMatches && chassisMatches) {
@@ -269,6 +277,7 @@ function applyUploadedEvidenceToDeal(
     // 2. Form 35 Bank Hypothecation NOC clearance (HIGH-1: requires PDF or photo OCR, never raw .txt)
     if (
       isDocumentOcrArtifact &&
+      (!evidenceKinds?.nocArtifactIds || evidenceKinds.nocArtifactIds.has(artifact.id)) &&
       result.extracted_records.hypothecation.active_on_rc &&
       !result.extracted_records.hypothecation.form_35_noc_verified &&
       signals.isForm35NocClosed
@@ -478,7 +487,8 @@ export async function analyzeDealCase(
   preset: DemoCasePreset,
   customMessageOverride?: string,
   extraArtifacts?: IncomingArtifact[],
-  clarificationReply?: ClarificationReply
+  clarificationReply?: ClarificationReply,
+  evidenceKinds?: UploadedEvidenceKinds
 ): Promise<DealAnalysisResult> {
   const result: DealAnalysisResult = structuredClone(preset.expectedResult);
   const allArtifacts = [...preset.artifacts, ...(extraArtifacts || [])];
@@ -496,7 +506,7 @@ export async function analyzeDealCase(
 
   // Apply factual signals from uploaded files before running SIE & invariants
   if (extraArtifacts && extraArtifacts.length > 0) {
-    applyUploadedEvidenceToDeal(result, extraArtifacts);
+    applyUploadedEvidenceToDeal(result, extraArtifacts, evidenceKinds);
   }
 
   const messageToScreen = customMessageOverride?.trim() || preset.customBuyerDraft;
@@ -541,10 +551,20 @@ export async function analyzeDealCase(
         ? `${SIE_MODELS.PHOTO_OCR} (PDF failover) + ${SIE_MODELS.RERANKER}`
         : `${SIE_MODELS.EMBEDDING} + ${SIE_MODELS.RERANKER}`,
       latency_ms: matchOut.latencyMs,
-      status: matchOut.confidence >= 0.75 ? "ok" : "warning",
-      summary: usedPdfFailover
-        ? `Processed ${extraArtifacts.length} uploaded file(s) with GLM-OCR failover while LightOnOCR warmed, and verified top-${matchOut.candidatesEvaluated} vehicle matches.`
-        : `Processed ${extraArtifacts.length} uploaded file(s) and verified top-${matchOut.candidatesEvaluated} vehicle matches in parallel.`,
+      status:
+        matchOut.confidence >= 0.75 &&
+        matchOut.bestCandidate.registration_number === result.vehicle_match.registration_number
+          ? "ok"
+          : "warning",
+      summary: `${
+        usedPdfFailover ? "GLM-OCR PDF failover used. " : ""
+      }Best catalogue match for ${extraArtifacts.length} uploaded file(s): ${
+        matchOut.bestCandidate.registration_number
+      } (score ${matchOut.confidence.toFixed(2)} of top-${matchOut.candidatesEvaluated})${
+        matchOut.bestCandidate.registration_number === result.vehicle_match.registration_number
+          ? ", same as the deal vehicle."
+          : `; deal vehicle ${result.vehicle_match.registration_number} is not in the demo catalogue, so the upload firewall's registration/chassis check is authoritative.`
+      }`,
     });
   }
 
@@ -602,12 +622,32 @@ export async function analyzeDealCase(
   }
 
   if (scoreOut?.ruleResult) {
+    // Report what the zero-shot model actually returned. It is an advisory cross-check:
+    // payout gates stay deterministic, but a disagreement is surfaced for human review.
+    const first = scoreOut.ruleResult.results?.[0];
+    const labels = first?.labels ?? [];
+    const scores = first?.scores ?? [];
+    const topLabel = labels[0];
+    const topScore = typeof scores[0] === "number" ? scores[0] : null;
+    const hyp = result.extracted_records.hypothecation;
+    const deterministicLoanClear = !hyp.active_on_rc || hyp.form_35_noc_verified;
+    const modelFlagsLoan =
+      topLabel === "active bank loan without Form 35 NOC" && (topScore ?? 0) >= 0.85;
+    const disagreement = deterministicLoanClear && modelFlagsLoan;
     result.sie_trace.push({
-      step: "Live RTO Rule Verification",
+      step: "Live RTO Rule Cross-Check (advisory)",
       model: SIE_MODELS.RULE_DECIDER,
       latency_ms: scoreOut.ruleLatencyMs,
-      status: "ok",
-      summary: "Verified Indian RTO Rule 61 & challan compliance via DeBERTa v3 zero-shot classifier.",
+      status: disagreement ? "warning" : "ok",
+      summary: topLabel
+        ? `DeBERTa zero-shot top label: "${topLabel}"${
+            topScore !== null ? ` (${topScore.toFixed(2)})` : ""
+          }.${
+            disagreement
+              ? " Model disagrees with the verified loan state - flag for human review before payout."
+              : " Consistent with the deterministic rule engine."
+          }`
+        : "DeBERTa zero-shot returned no labels; deterministic rule engine decision kept.",
     });
   }
 

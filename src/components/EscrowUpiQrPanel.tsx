@@ -8,7 +8,6 @@ import {
   Download,
   ExternalLink,
   Lock,
-  Pencil,
   QrCode,
   Smartphone,
 } from "lucide-react";
@@ -17,7 +16,6 @@ import {
   computeUpiQrAmount,
   generateUpiQrDataUrl,
   getEscrowUpiConfig,
-  isValidUpiVpa,
   NPCI_STANDARD_UPI_LIMIT_INR,
   UpiQrAmountMode,
 } from "@/lib/escrow/upi-qr";
@@ -47,10 +45,6 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
   const baseConfig = useMemo(() => getEscrowUpiConfig(), []);
 
   const [amountMode, setAmountMode] = useState<UpiQrAmountMode>("full");
-  const [customVpa, setCustomVpa] = useState<string>("");
-  const [editingVpa, setEditingVpa] = useState(false);
-  const [vpaDraft, setVpaDraft] = useState("");
-  const [vpaError, setVpaError] = useState<string | null>(null);
 
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
@@ -61,11 +55,11 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
   useEffect(() => {
     setAmountMode("full");
     setCopiedField(null);
-    setEditingVpa(false);
-    setVpaError(null);
   }, [dealId]);
 
-  const activeVpa = customVpa || baseConfig.payeeVpa;
+  // The payee is always the platform's configured escrow VPA. Letting users retarget the
+  // QR would turn "escrow" into a direct, unprotected payment to any UPI ID.
+  const activeVpa = baseConfig.payeeVpa;
 
   const breakdown = useMemo(
     () => computeUpiQrAmount(escrowAmountInr, amountMode),
@@ -172,34 +166,6 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
         "Copy the UPI ID directly from the payment panel."
       );
     }
-  };
-
-  const handleOpenVpaEditor = () => {
-    setVpaDraft(customVpa || (baseConfig.isDemoVpa ? "" : baseConfig.payeeVpa));
-    setVpaError(null);
-    setEditingVpa(true);
-  };
-
-  const handleSaveCustomVpa = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = vpaDraft.trim().toLowerCase();
-    if (!trimmed) {
-      setCustomVpa("");
-      setEditingVpa(false);
-      setVpaError(null);
-      return;
-    }
-    if (!isValidUpiVpa(trimmed)) {
-      setVpaError("Enter a valid NPCI UPI ID like merchant@okhdfcbank or dealer@icici.");
-      return;
-    }
-    setCustomVpa(trimmed);
-    setEditingVpa(false);
-    setVpaError(null);
-    toast.success(
-      "Payee UPI ID updated",
-      `QR code regenerated for ${trimmed} (${formatInr(breakdown.qrAmountInr)}).`
-    );
   };
 
   const handleDownloadQrPng = async () => {
@@ -475,15 +441,6 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
                 <div className="flex items-center gap-3 shrink-0">
                   <button
                     type="button"
-                    data-testid="escrow-upi-edit-vpa-btn"
-                    onClick={() => (editingVpa ? setEditingVpa(false) : handleOpenVpaEditor())}
-                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] whitespace-nowrap"
-                  >
-                    <Pencil className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>{editingVpa ? "Cancel" : "Change"}</span>
-                  </button>
-                  <button
-                    type="button"
                     data-testid="escrow-upi-copy-vpa-btn"
                     onClick={() => handleCopy(upiResult.payeeVpa, "vpa")}
                     className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--accent)] hover:underline whitespace-nowrap"
@@ -503,38 +460,7 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
                 </div>
               </div>
 
-              {editingVpa && (
-                <form
-                  onSubmit={handleSaveCustomVpa}
-                  data-testid="escrow-upi-vpa-form"
-                  className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-0.5"
-                >
-                  <input
-                    type="text"
-                    aria-label="Verified Escrow or Seller UPI ID"
-                    data-testid="escrow-upi-vpa-input"
-                    value={vpaDraft}
-                    onChange={(e) => {
-                      setVpaDraft(e.target.value);
-                      if (vpaError) setVpaError(null);
-                    }}
-                    placeholder="merchant@okhdfcbank"
-                    className="flex-1 h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12px] font-mono text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
-                  />
-                  <button
-                    type="submit"
-                    data-testid="escrow-upi-vpa-save-btn"
-                    className="h-8 px-3 rounded-lg bg-[#C84B11] hover:bg-[#D95516] text-white text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    Update QR
-                  </button>
-                </form>
-              )}
-              {vpaError && (
-                <p role="alert" className="text-[11px] text-[var(--danger-ink)]">
-                  {vpaError}
-                </p>
-              )}
+
             </div>
           )}
 

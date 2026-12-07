@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CreateCaseLogInput } from "@/lib/logs/case-logs";
-import { canUserAccessDeal, isCustomCaseId } from "@/lib/cases/custom-cases";
-import { findCustomCaseById, resolveRequestActor } from "@/lib/db/supabase";
+import {
+  canUserAccessDeal,
+  isCustomCaseId,
+  resolveServerDealRole,
+} from "@/lib/cases/custom-cases";
+import { findCustomCaseById, isSupabaseConfigured, resolveRequestActor } from "@/lib/db/supabase";
+import { getSandboxId } from "@/lib/security/sandbox";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
 import {
   fetchCaseAuditLogs,
   recordCaseAuditLogServer,
@@ -30,7 +36,14 @@ export async function GET(req: NextRequest) {
       );
     }
     const deal = await findCustomCaseById(caseId);
-    if (deal && deal.userId && !canUserAccessDeal(deal, actor.userId || null)) {
+    if (!deal) {
+      return NextResponse.json({ ok: false, error: "Deal case not found." }, { status: 404 });
+    }
+    if (
+      deal.userId
+        ? !canUserAccessDeal(deal, actor.userId || null)
+        : isSupabaseConfigured()
+    ) {
       return NextResponse.json(
         { ok: false, error: "You do not have permission to view logs for this private deal." },
         { status: 403 }
@@ -38,7 +51,9 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const { logs, supabaseConnected } = await fetchCaseAuditLogs(caseId);
+  const { logs, supabaseConnected } = await fetchCaseAuditLogs(caseId, {
+    sandboxId: getSandboxId(req),
+  });
   return NextResponse.json({
     ok: true,
     immutable: true,
@@ -49,6 +64,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "case-logs", 60, 60_000);
+  if (limited) return limited;
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -82,25 +99,44 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Custom deals: the logged role is derived from the caller's verified membership.
+  // Demo cases: the demo role switcher is honored but entries stay inside this sandbox.
+  let role = sanitizeCaseLogRole(body.role);
   if (isCustomCaseId(caseId)) {
     const deal = await findCustomCaseById(caseId);
-    if (deal && deal.userId && !canUserAccessDeal(deal, actor.userId || null)) {
+    if (!deal) {
+      return NextResponse.json({ ok: false, error: "Deal case not found." }, { status: 404 });
+    }
+    const serverRole = deal.userId
+      ? canUserAccessDeal(deal, actor.userId || null)
+        ? resolveServerDealRole(deal, actor.userId || null)
+        : null
+      : isSupabaseConfigured()
+      ? null
+      : "broker";
+    if (!serverRole) {
       return NextResponse.json(
         { ok: false, error: "You do not have permission to log events on this private deal." },
         { status: 403 }
       );
     }
+    role = serverRole;
   }
 
-  const role = sanitizeCaseLogRole(body.role);
+  const providedEmail = sanitizeCaseLogText(body.actorEmail ?? body.actor_email, 160).toLowerCase();
   const actorEmail =
-    (actor.verified && actor.userEmail
+    actor.verified && actor.userEmail
       ? actor.userEmail.toLowerCase()
-      : sanitizeCaseLogText(body.actorEmail ?? body.actor_email, 160).toLowerCase()) ||
-    "judge@gaadiclear.in";
+      : providedEmail
+      ? `${providedEmail} (unverified)`.slice(0, 160)
+      : "unverified-participant@gaadiclear.in";
+  const providedName = sanitizeCaseLogText(body.actorName ?? body.actor_name, 80);
   const actorName =
-    sanitizeCaseLogText(body.actorName ?? body.actor_name, 100) ||
-    (role === "seller" ? "Seller" : role === "buyer" ? "Buyer" : "Broker");
+    (actor.verified
+      ? providedName || actorEmail.split("@")[0]
+      : providedName
+      ? `${providedName} (unverified)`
+      : "") || (role === "seller" ? "Seller" : role === "buyer" ? "Buyer" : "Broker");
 
   const input: CreateCaseLogInput = {
     caseId,
@@ -118,7 +154,9 @@ export async function POST(req: NextRequest) {
     thirdPartyUpiMismatch: Boolean(body.thirdPartyUpiMismatch),
   };
 
-  const { entry, supabaseConnected } = await recordCaseAuditLogServer(input);
+  const { entry, supabaseConnected } = await recordCaseAuditLogServer(input, {
+    sandboxId: getSandboxId(req),
+  });
 
   return NextResponse.json(
     {

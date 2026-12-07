@@ -10,10 +10,22 @@ import {
   getDealCasesTableColumns,
   getFallbackCasesStore,
   getSupabaseAdminClient,
+  isDemoActorId,
   mapDbRowToCustomCase,
+  ResolvedRequestActor,
   resolveRequestActor,
   setFallbackCasesStore,
 } from "@/lib/db/supabase";
+import { signCaseRecord } from "@/lib/security/case-record-signature";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
+
+/**
+ * Unsigned demo actors may only join deals created by other demo actors, never a deal
+ * owned by a real (Supabase-verified) account.
+ */
+function demoActorBlocked(actor: ResolvedRequestActor, record: CustomCaseRecord): boolean {
+  return Boolean(actor.isDemo && record.userId && !isDemoActorId(record.userId));
+}
 
 async function findCaseByShareCode(
   normalizedCode: string
@@ -34,24 +46,9 @@ async function findCaseByShareCode(
         }
       }
 
-      if (error || !data || data.length === 0) {
-        const { data: allRows, error: scanErr } = await supabase
-          .from("deal_cases")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(250);
-
-        if (!scanErr && Array.isArray(allRows)) {
-          for (const row of allRows) {
-            const mapped = mapDbRowToCustomCase(row);
-            if (mapped && normalizeShareCode(mapped.shareCode) === normalizedCode) {
-              return { record: mapped, source: "supabase" };
-            }
-          }
-        }
-      }
+      return { record: null, source: "supabase" };
     } catch {
-      // Fall through to memory fallback
+      return { record: null, source: "supabase" };
     }
   }
 
@@ -86,6 +83,8 @@ function unauthenticatedResponse() {
  * Unauthenticated / guest requests are strictly rejected with HTTP 401.
  */
 export async function GET(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "cases-join", 30, 60_000);
+  if (limited) return limited;
   try {
     const url = new URL(req.url);
     const actor = await resolveRequestActor(req, url.searchParams.get("userId"));
@@ -109,7 +108,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { record, source } = await findCaseByShareCode(shareCode);
-    if (!record) {
+    if (!record || demoActorBlocked(actor, record)) {
       return NextResponse.json(
         {
           ok: false,
@@ -121,7 +120,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      case: record,
+      case: signCaseRecord(record),
       role,
       joinedAs: role,
       persisted: source,
@@ -140,6 +139,8 @@ export async function GET(req: NextRequest) {
  * Strictly requires a signed-in user (HTTP 401 if unauthenticated/guest).
  */
 export async function POST(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "cases-join", 30, 60_000);
+  if (limited) return limited;
   try {
     const body = (await req.json().catch(() => null)) as {
       shareCode?: string;
@@ -174,7 +175,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { record } = await findCaseByShareCode(shareCode);
-    if (!record) {
+    if (!record || demoActorBlocked(actor, record)) {
       return NextResponse.json(
         {
           ok: false,
@@ -220,16 +221,34 @@ export async function POST(req: NextRequest) {
     if (supabase && !isCreator) {
       try {
         const availableCols = await getDealCasesTableColumns();
-        const adaptiveRow = buildAdaptiveDealCaseDbRow(updated, availableCols);
-        const { data: saved, error: updateErr } = await supabase
-          .from("deal_cases")
-          .update(adaptiveRow)
-          .eq("id", updated.id)
-          .select("*")
-          .single();
+        const slotColumn = role === "buyer" ? "buyer_user_id" : "seller_user_id";
+        const alreadyMine =
+          role === "buyer" ? record.buyerUserId === actorId : record.sellerUserId === actorId;
 
-        if (!updateErr && saved) {
-          const parsed = mapDbRowToCustomCase(saved) ?? updated;
+        if (availableCols?.has(slotColumn) && !alreadyMine) {
+          // Atomic claim: only succeeds while the slot is still empty
+          const { data: claimed, error: claimErr } = await supabase
+            .from("deal_cases")
+            .update({ [slotColumn]: actorId })
+            .eq("id", record.id)
+            .is(slotColumn, null)
+            .select("*");
+          if (claimErr) {
+            return NextResponse.json(
+              { ok: false, error: "Unable to join deal room right now." },
+              { status: 502 }
+            );
+          }
+          if (!Array.isArray(claimed) || claimed.length === 0) {
+            return NextResponse.json(
+              {
+                ok: false,
+                error: `This deal's ${role === "buyer" ? "Buyer" : "Seller"} slot is already claimed by another verified user.`,
+              },
+              { status: 409 }
+            );
+          }
+          const parsed = mapDbRowToCustomCase(claimed[0]) ?? updated;
           return NextResponse.json({
             ok: true,
             case: parsed,
@@ -238,23 +257,55 @@ export async function POST(req: NextRequest) {
             persisted: "supabase",
           });
         }
+
+        if (!alreadyMine) {
+          // Schema without participant columns: fall back to a full-row update
+          const adaptiveRow = buildAdaptiveDealCaseDbRow(updated, availableCols);
+          delete adaptiveRow.id;
+          delete adaptiveRow.created_at;
+          const { data: saved, error: updateErr } = await supabase
+            .from("deal_cases")
+            .update(adaptiveRow)
+            .eq("id", updated.id)
+            .select("*")
+            .single();
+          if (updateErr || !saved) {
+            return NextResponse.json(
+              { ok: false, error: "Unable to join deal room right now." },
+              { status: 502 }
+            );
+          }
+          return NextResponse.json({
+            ok: true,
+            case: mapDbRowToCustomCase(saved) ?? updated,
+            role,
+            joinedAs: role,
+            persisted: "supabase",
+          });
+        }
       } catch {
-        // Return matched record cleanly even if participant column update isn't present in custom schema
+        return NextResponse.json(
+          { ok: false, error: "Unable to join deal room right now." },
+          { status: 502 }
+        );
       }
     }
 
-    // Also update in-memory fallback store
+    // In-memory fallback store (offline mode)
     const store = getFallbackCasesStore();
     const idx = store.findIndex((item) => item.id === updated.id);
+    const signed = signCaseRecord(updated);
     if (idx >= 0) {
       const next = [...store];
-      next[idx] = updated;
+      next[idx] = signed;
       setFallbackCasesStore(next);
+    } else if (!supabase) {
+      setFallbackCasesStore([...store, signed]);
     }
 
     return NextResponse.json({
       ok: true,
-      case: updated,
+      case: signed,
       role,
       joinedAs: role,
       persisted: supabase ? "supabase" : "memory",

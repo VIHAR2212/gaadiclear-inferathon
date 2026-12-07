@@ -8,12 +8,8 @@ import {
   generateShareCode,
   getNextCustomCaseNumber,
   isCustomCaseId,
-  isValidShareCode,
-  mergeArtifactsById,
   normalizeShareCode,
-  parseCaseReceiptsList,
   parseCustomCaseRecord,
-  parseVerifiedDocsSnapshot,
 } from "@/lib/cases/custom-cases";
 import {
   buildAdaptiveDealCaseDbRow,
@@ -31,131 +27,54 @@ import {
   getAllServerDemoCaseStates,
   getServerDemoCaseState,
   isBuiltInDemoCaseId,
-  mergePersistedCaseStates,
-  parseClarificationState,
-  parsePersistedCaseState,
-  PersistedCaseState,
-  setServerDemoCaseState,
 } from "@/lib/cases/case-persistence";
-import { clearUploadedArtifactsForCase } from "@/lib/audit/store";
+import { clearEscrowReleaseMarker, clearUploadedArtifactsForCase } from "@/lib/audit/store";
 import { getPresetById } from "@/lib/data/presets";
-import { DEMO_CASE_PARTIES } from "@/lib/cases/custom-cases";
+import { buildEvidenceScope, getSandboxId } from "@/lib/security/sandbox";
+import { signCaseRecord } from "@/lib/security/case-record-signature";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
 
 const BUILTIN_CASE_ID_PATTERN = /^case-[1-5]$/i;
 
-function extractDemoStateFromDbRow(row: Record<string, unknown>): PersistedCaseState | null {
-  const caseId = typeof row.id === "string" ? row.id.trim() : "";
-  if (!isBuiltInDemoCaseId(caseId)) return null;
-  const rawAnalysis =
-    row.analysis_json && typeof row.analysis_json === "object"
-      ? (row.analysis_json as Record<string, unknown>)
-      : null;
-  const sync =
-    rawAnalysis && rawAnalysis._gaadiclear_sync && typeof rawAnalysis._gaadiclear_sync === "object"
-      ? (rawAnalysis._gaadiclear_sync as Record<string, unknown>)
-      : null;
+/**
+ * Fields that only the server may change (via /api/upload, /api/analyze, /api/approve,
+ * /api/escrow/verify, /api/receipts/send). PATCH silently ignores them so older clients
+ * that still echo state keep working without being able to forge verification.
+ */
+const SERVER_OWNED_FIELDS = [
+  "verifiedDocs",
+  "verified_docs",
+  "uploadedArtifacts",
+  "uploaded_artifacts",
+  "analysisJson",
+  "analysis_json",
+  "updatedAnalysis",
+  "updated_analysis",
+  "loanCleared",
+  "loan_cleared",
+  "clarificationState",
+  "clarification_state",
+  "dealStatus",
+  "deal_status",
+  "soldAt",
+  "sold_at",
+  "caseReceipts",
+  "case_receipts",
+];
 
-  return parsePersistedCaseState(
-    {
-      caseId,
-      verifiedDocs: row.verified_docs ?? sync?.verifiedDocs,
-      uploadedArtifacts: row.uploaded_artifacts ?? sync?.uploadedArtifacts,
-      clarificationState: row.clarification_state ?? sync?.clarificationState,
-      updatedAnalysis: rawAnalysis,
-      dealStatus: row.deal_status ?? sync?.dealStatus,
-      soldAt: row.sold_at ?? sync?.soldAt,
-      caseReceipts: row.case_receipts ?? sync?.caseReceipts,
-      updatedAt:
-        typeof sync?.updatedAt === "string"
-          ? sync.updatedAt
-          : typeof row.created_at === "string"
-          ? row.created_at
-          : new Date().toISOString(),
-    },
-    caseId
-  );
-}
-
-async function fetchPersistedDemoStates(): Promise<Record<string, PersistedCaseState>> {
-  const merged: Record<string, PersistedCaseState> = getAllServerDemoCaseStates();
-  const supabase = getSupabaseAdminClient();
-  if (!supabase) return merged;
-
-  try {
-    const { data, error } = await supabase
-      .from("deal_cases")
-      .select("*")
-      .in("id", [...BUILTIN_DEMO_CASE_IDS]);
-    if (!error && Array.isArray(data)) {
-      for (const row of data) {
-        const parsed = extractDemoStateFromDbRow(row as Record<string, unknown>);
-        if (parsed) {
-          merged[parsed.caseId] = merged[parsed.caseId]
-            ? mergePersistedCaseStates(parsed, merged[parsed.caseId])
-            : parsed;
-        }
-      }
-    }
-  } catch {
-    // Keep in-memory fallback demo states cleanly
-  }
-  return merged;
-}
-
-async function persistDemoStateToSupabase(state: PersistedCaseState): Promise<boolean> {
-  const supabase = getSupabaseAdminClient();
-  if (!supabase || !isBuiltInDemoCaseId(state.caseId)) return false;
-
-  try {
-    const preset = getPresetById(state.caseId);
-    const party = DEMO_CASE_PARTIES[state.caseId];
-    const caseNum = Number(state.caseId.replace("case-", "")) || 1;
-    const analysisForMeta = state.updatedAnalysis ?? preset?.expectedResult;
-    const regNo =
-      analysisForMeta?.vehicle_match.registration_number ||
-      party?.vehicleNumber ||
-      "MH12AB4589";
-    const tableCols = await getDealCasesTableColumns();
-
-    const syntheticRecord: CustomCaseRecord = {
-      id: state.caseId,
-      caseNumber: caseNum,
-      title: preset?.title || `Demo Case ${caseNum}`,
-      vehicleNumber: regNo,
-      carName: party?.carName || analysisForMeta?.vehicle_match.model_name || "Demo Vehicle",
-      sellerName: party?.sellerName || "Registered Owner",
-      buyerName: party?.buyerName || "Verified Buyer",
-      agreedPriceInr: analysisForMeta?.extracted_records.agreed_price_inr || 500000,
-      tokenPaidInr: analysisForMeta?.extracted_records.token_paid_upi_inr || 0,
-      sellerNote: "Built-in Judge Demo Case",
-      createdAt: state.updatedAt || new Date().toISOString(),
-      userId: "",
-      userEmail: "demo@gaadiclear.in",
-      creatorRole: "broker",
-      shareCode: `DEMOCASE0${caseNum}`.slice(0, 10),
-      buyerUserId: null,
-      sellerUserId: null,
-      buyerCanEdit: true,
-      sellerCanEdit: false,
-      loanCleared: Boolean(state.verifiedDocs?.nocVerified),
-      dealStatus: state.dealStatus ?? "ACTIVE",
-      soldAt: state.soldAt ?? null,
-      verifiedDocs: state.verifiedDocs,
-      clarificationState: state.clarificationState ?? undefined,
-      caseReceipts: state.caseReceipts,
-      analysisJson: state.updatedAnalysis ?? preset?.expectedResult ?? null,
-      uploadedArtifacts: state.uploadedArtifacts,
-    };
-
-    const dbRow = buildAdaptiveDealCaseDbRow(syntheticRecord, tableCols);
-    dbRow.id = state.caseId;
-    const { error } = await supabase
-      .from("deal_cases")
-      .upsert(dbRow, { onConflict: "id" });
-
-    return !error;
-  } catch {
-    return false;
+function resetDemoSandbox(sandboxId: string, caseIds: readonly string[]): void {
+  for (const demoId of caseIds) {
+    clearServerDemoCaseState(sandboxId, demoId);
+    const preset = getPresetById(demoId);
+    if (!preset) continue;
+    const scope = buildEvidenceScope({
+      caseId: demoId,
+      sandboxId,
+      registrationNumber: preset.expectedResult.vehicle_match.registration_number,
+      isBuiltInDemo: true,
+    });
+    clearUploadedArtifactsForCase(scope);
+    clearEscrowReleaseMarker(scope);
   }
 }
 
@@ -169,14 +88,13 @@ export async function GET(req: NextRequest) {
     );
   }
   const actorId = actor.userId;
+  const demoStates = getAllServerDemoCaseStates(getSandboxId(req));
 
-  const demoStates = await fetchPersistedDemoStates();
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
-    // Isolate cases strictly per userId (cases with empty userId remain accessible only in unauthenticated fallback)
-    const visible = getFallbackCasesStore().filter((item) =>
-      canUserAccessDeal(item, actorId || null)
-    );
+    const visible = getFallbackCasesStore()
+      .filter((item) => canUserAccessDeal(item, actorId || null))
+      .map((item) => signCaseRecord(item));
     return NextResponse.json({
       ok: true,
       supabaseConnected: false,
@@ -185,7 +103,6 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // Strict privacy: never return any private user cases without a valid userId (demo states 1-5 are public demo presets)
   if (!actorId) {
     return NextResponse.json({
       ok: true,
@@ -196,25 +113,20 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    // actorId is either a Supabase-verified UUID or a strict demo-<hex> id, so it is safe
+    // to embed in the PostgREST filter expression.
     const { data, error } = await supabase
       .from("deal_cases")
       .select("*")
-      .or(
-        `user_id.eq.${actorId},buyer_user_id.eq.${actorId},seller_user_id.eq.${actorId}`
-      )
+      .or(`user_id.eq.${actorId},buyer_user_id.eq.${actorId},seller_user_id.eq.${actorId}`)
       .order("created_at", { ascending: true });
 
     if (error) {
       console.error("Supabase GET /api/cases failed:", error.message);
-      const visible = getFallbackCasesStore().filter((item) =>
-        canUserAccessDeal(item, actorId)
+      return NextResponse.json(
+        { ok: false, supabaseConnected: false, error: "Could not load your deals right now." },
+        { status: 502 }
       );
-      return NextResponse.json({
-        ok: true,
-        supabaseConnected: false,
-        cases: visible,
-        demoStates,
-      });
     }
 
     const cases: CustomCaseRecord[] = [];
@@ -227,27 +139,20 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      ok: true,
-      supabaseConnected: true,
-      cases,
-      demoStates,
-    });
+    return NextResponse.json({ ok: true, supabaseConnected: true, cases, demoStates });
   } catch (err) {
     console.error("Unexpected error in GET /api/cases:", err);
-    const visible = getFallbackCasesStore().filter((item) =>
-      canUserAccessDeal(item, actorId)
+    return NextResponse.json(
+      { ok: false, supabaseConnected: false, error: "Could not load your deals right now." },
+      { status: 502 }
     );
-    return NextResponse.json({
-      ok: true,
-      supabaseConnected: false,
-      cases: visible,
-      demoStates,
-    });
   }
 }
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "cases-create", 15, 60_000);
+  if (limited) return limited;
+
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -258,7 +163,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Never allow creating or overwriting built-in Cases 1 to 5
   const rawId = typeof body?.id === "string" ? body.id.trim() : "";
   if (rawId && BUILTIN_CASE_ID_PATTERN.test(rawId)) {
     return NextResponse.json(
@@ -286,8 +190,8 @@ export async function POST(req: NextRequest) {
       { status: 401 }
     );
   }
-  let existingCases: CustomCaseRecord[] = getFallbackCasesStore();
 
+  let existingCases: CustomCaseRecord[] = getFallbackCasesStore();
   if (supabase) {
     try {
       const { data } = await supabase
@@ -302,14 +206,7 @@ export async function POST(req: NextRequest) {
             shareCode: String(row.share_code || ""),
           }))
           .filter((item) => isCustomCaseId(item.id) && Number.isInteger(item.caseNumber))
-          .map(
-            (item) =>
-              ({
-                id: item.id,
-                caseNumber: item.caseNumber,
-                shareCode: item.shareCode,
-              }) as CustomCaseRecord
-          );
+          .map((item) => item as CustomCaseRecord);
       }
     } catch {
       // Keep fallback list for case numbering
@@ -321,49 +218,34 @@ export async function POST(req: NextRequest) {
       ? "buyer"
       : "broker";
 
-  let candidate: CustomCaseRecord | null = null;
-  if (rawId) {
-    candidate = parseCustomCaseRecord({
-      ...body,
+  // Only user-entered terms are accepted. Participants, ids, share codes, verification
+  // state and status are always assigned by the server.
+  const candidate = createCustomCaseRecord(
+    {
+      vehicleNumber: String(body?.vehicleNumber ?? ""),
+      carName: String(body?.carName ?? ""),
+      sellerName: String(body?.sellerName ?? ""),
+      buyerName: String(body?.buyerName ?? ""),
+      sellerEmail: typeof (body?.sellerEmail ?? body?.seller_email) === "string"
+        ? String(body?.sellerEmail ?? body?.seller_email)
+        : "",
+      buyerEmail: typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
+        ? String(body?.buyerEmail ?? body?.buyer_email)
+        : "",
+      brokerEmail: typeof (body?.brokerEmail ?? body?.broker_email) === "string"
+        ? String(body?.brokerEmail ?? body?.broker_email)
+        : actor.userEmail,
+      agreedPriceInr: Number(body?.agreedPriceInr),
+      tokenPaidInr: Number(body?.tokenPaidInr ?? 0),
+      sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : "",
+      creatorRole,
       userId: actor.userId,
       userEmail: actor.userEmail,
-      creatorRole,
-    });
-  }
-
-  if (!candidate) {
-    candidate = createCustomCaseRecord(
-      {
-        vehicleNumber: String(body?.vehicleNumber ?? ""),
-        carName: String(body?.carName ?? ""),
-        sellerName: String(body?.sellerName ?? ""),
-        buyerName: String(body?.buyerName ?? ""),
-        sellerEmail:
-          typeof (body?.sellerEmail ?? body?.seller_email) === "string"
-            ? String(body?.sellerEmail ?? body?.seller_email)
-            : "",
-        buyerEmail:
-          typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
-            ? String(body?.buyerEmail ?? body?.buyer_email)
-            : "",
-        brokerEmail:
-          typeof (body?.brokerEmail ?? body?.broker_email) === "string"
-            ? String(body?.brokerEmail ?? body?.broker_email)
-            : actor.userEmail,
-        agreedPriceInr: Number(body?.agreedPriceInr),
-        tokenPaidInr: Number(body?.tokenPaidInr ?? 0),
-        sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : "",
-        creatorRole,
-        userId: actor.userId,
-        userEmail: actor.userEmail,
-        buyerCanEdit:
-          typeof body?.buyerCanEdit === "boolean" ? body.buyerCanEdit : true,
-        sellerCanEdit:
-          typeof body?.sellerCanEdit === "boolean" ? body.sellerCanEdit : false,
-      },
-      existingCases
-    );
-  }
+      buyerCanEdit: typeof body?.buyerCanEdit === "boolean" ? body.buyerCanEdit : true,
+      sellerCanEdit: typeof body?.sellerCanEdit === "boolean" ? body.sellerCanEdit : false,
+    },
+    existingCases
+  );
 
   if (!candidate) {
     return NextResponse.json(
@@ -376,105 +258,79 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Prevent ID collisions if multiple devices create a case simultaneously
-  const existingIds = new Set(existingCases.map((c) => c.id));
-  if (existingIds.has(candidate.id)) {
-    const nextNum = getNextCustomCaseNumber(existingCases);
-    candidate = {
-      ...candidate,
-      id: `custom-${nextNum}`,
-      caseNumber: nextNum,
-    };
-  }
-
-  // Always normalize share_code to strict uppercase 10-char alphanumeric before persisting
-  const normalizedCode = normalizeShareCode(
-    typeof body?.shareCode === "string" && body.shareCode.trim()
-      ? body.shareCode
-      : typeof body?.share_code === "string" && body.share_code.trim()
-      ? body.share_code
-      : candidate.shareCode
-  );
   const existingShareCodes = new Set(
     existingCases.map((c) => normalizeShareCode(c.shareCode || ""))
   );
-  let finalShareCode = isValidShareCode(normalizedCode)
-    ? normalizedCode
-    : generateShareCode();
-  while (existingShareCodes.has(finalShareCode)) {
-    finalShareCode = generateShareCode();
+  let record: CustomCaseRecord = candidate;
+  while (existingShareCodes.has(record.shareCode)) {
+    record = { ...record, shareCode: generateShareCode() };
   }
-  candidate = {
-    ...candidate,
-    shareCode: finalShareCode.trim().toUpperCase(),
-  };
 
   if (!supabase) {
-    const nextFallback = [
-      ...getFallbackCasesStore().filter((c) => c.id !== candidate!.id),
-      candidate,
-    ];
-    setFallbackCasesStore(nextFallback);
+    const nextNum = getNextCustomCaseNumber(getFallbackCasesStore());
+    if (getFallbackCasesStore().some((c) => c.id === record.id)) {
+      record = { ...record, id: `custom-${nextNum}`, caseNumber: nextNum };
+    }
+    const signed = signCaseRecord(record);
+    setFallbackCasesStore([...getFallbackCasesStore(), signed]);
     return NextResponse.json(
-      {
-        ok: true,
-        persisted: "local",
-        supabaseConnected: false,
-        case: candidate,
-      },
+      { ok: true, persisted: "local", supabaseConnected: false, case: signed },
       { status: 201 }
     );
   }
 
   try {
     const tableCols = await getDealCasesTableColumns();
-    const dbRow = buildAdaptiveDealCaseDbRow(candidate, tableCols);
-    dbRow.share_code = String(dbRow.share_code || candidate.shareCode)
-      .trim()
-      .toUpperCase();
-    const { data, error } = await supabase
-      .from("deal_cases")
-      .insert(dbRow)
-      .select("*")
-      .single();
-
-    if (error) {
-      console.error("Supabase POST /api/cases failed:", error.message, error.details || "");
-      return NextResponse.json(
-        {
-          ok: false,
-          persisted: "error",
-          supabaseConnected: false,
-          error: `Cloud database save failed (${error.message}). Check Supabase public.deal_cases columns & RLS so other devices can join via share code.`,
-        },
-        { status: 500 }
-      );
+    let lastError: string | null = null;
+    // Retry on primary-key / share-code collisions from concurrent creators
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const dbRow = buildAdaptiveDealCaseDbRow(record, tableCols);
+      const { data, error } = await supabase.from("deal_cases").insert(dbRow).select("*").single();
+      if (!error) {
+        const saved = mapDbRowToCustomCase(data) ?? record;
+        setFallbackCasesStore([
+          ...getFallbackCasesStore().filter((c) => c.id !== saved.id),
+          saved,
+        ]);
+        return NextResponse.json(
+          {
+            ok: true,
+            persisted: "supabase",
+            supabaseConnected: isSupabaseConfigured(),
+            case: saved,
+          },
+          { status: 201 }
+        );
+      }
+      lastError = error.message;
+      if ((error as { code?: string }).code !== "23505") break;
+      const nextNum = record.caseNumber + 1 + attempt;
+      record = {
+        ...record,
+        id: `custom-${nextNum}`,
+        caseNumber: nextNum,
+        shareCode: generateShareCode(),
+      };
     }
 
-    const saved = mapDbRowToCustomCase(data) ?? candidate;
-    // Also mirror in fallback store for same-instance continuity
-    setFallbackCasesStore([
-      ...getFallbackCasesStore().filter((c) => c.id !== saved.id),
-      saved,
-    ]);
+    console.error("Supabase POST /api/cases failed:", lastError);
     return NextResponse.json(
       {
-        ok: true,
-        persisted: "supabase",
-        supabaseConnected: isSupabaseConfigured(),
-        case: saved,
+        ok: false,
+        persisted: "error",
+        supabaseConnected: false,
+        error: "Cloud database save failed. Please try again.",
       },
-      { status: 201 }
+      { status: 500 }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown database error";
     console.error("Unexpected error in POST /api/cases:", err);
     return NextResponse.json(
       {
         ok: false,
         persisted: "error",
         supabaseConnected: false,
-        error: `Cloud database save failed (${message}). Other devices will not be able to join until cloud persistence succeeds.`,
+        error: "Cloud database save failed. Please try again.",
       },
       { status: 500 }
     );
@@ -482,6 +338,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "cases-update", 60, 60_000);
+  if (limited) return limited;
+
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -492,30 +351,16 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  // Reset all 5 built-in demo cases back to clean initial state
+  const sandboxId = getSandboxId(req);
+
+  // Reset built-in demo cases back to the clean fixtures (this browser's sandbox only)
   if (body?.resetAllDemo === true || body?.id === "reset-demo") {
-    clearServerDemoCaseState();
-    for (const demoId of BUILTIN_DEMO_CASE_IDS) {
-      clearUploadedArtifactsForCase(demoId);
-    }
-    const supabase = getSupabaseAdminClient();
-    let clearedCloud = false;
-    if (supabase) {
-      try {
-        const { error } = await supabase
-          .from("deal_cases")
-          .delete()
-          .in("id", [...BUILTIN_DEMO_CASE_IDS]);
-        clearedCloud = !error;
-      } catch {
-        clearedCloud = false;
-      }
-    }
+    resetDemoSandbox(sandboxId, BUILTIN_DEMO_CASE_IDS);
     return NextResponse.json({
       ok: true,
       resetDemo: true,
-      persisted: clearedCloud ? "supabase" : "local",
-      supabaseConnected: clearedCloud,
+      persisted: "local",
+      supabaseConnected: false,
     });
   }
 
@@ -527,56 +372,18 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  // Persist interactive judge state on built-in demo cases (case-1..case-5) across reloads
   if (isBuiltInDemoCaseId(caseId)) {
     if (body?.resetDemo === true) {
-      clearServerDemoCaseState(caseId);
-      clearUploadedArtifactsForCase(caseId);
-      const supabase = getSupabaseAdminClient();
-      if (supabase) {
-        try {
-          await supabase.from("deal_cases").delete().eq("id", caseId);
-        } catch {
-          // Local reset succeeded
-        }
-      }
+      resetDemoSandbox(sandboxId, [caseId]);
       return NextResponse.json({ ok: true, resetDemo: true, caseId });
     }
-
-    const existingDemo = getServerDemoCaseState(caseId);
-    const incomingState = parsePersistedCaseState(
-      {
-        caseId,
-        verifiedDocs: body?.verifiedDocs ?? body?.verified_docs,
-        uploadedArtifacts: body?.uploadedArtifacts ?? body?.uploaded_artifacts,
-        clarificationState: body?.clarificationState ?? body?.clarification_state,
-        updatedAnalysis:
-          body?.updatedAnalysis ??
-          body?.updated_analysis ??
-          body?.analysisJson ??
-          body?.analysis_json,
-        dealStatus: body?.dealStatus ?? body?.deal_status,
-        soldAt: body?.soldAt ?? body?.sold_at,
-        caseReceipts: body?.caseReceipts ?? body?.case_receipts,
-      },
-      caseId
-    );
-    if (!incomingState) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid demo case state payload." },
-        { status: 400 }
-      );
-    }
-
-    const mergedDemo = mergePersistedCaseStates(existingDemo, incomingState);
-    setServerDemoCaseState(mergedDemo);
-    const syncedCloud = await persistDemoStateToSupabase(mergedDemo);
-
+    // Demo verification state is written only by /api/upload, /api/analyze & /api/approve.
     return NextResponse.json({
       ok: true,
-      persisted: syncedCloud ? "supabase" : "local",
-      supabaseConnected: syncedCloud,
-      demoState: mergedDemo,
+      persisted: "local",
+      supabaseConnected: false,
+      demoState: getServerDemoCaseState(caseId, sandboxId),
+      ignoredFields: SERVER_OWNED_FIELDS.filter((key) => body[key] !== undefined),
     });
   }
 
@@ -608,28 +415,22 @@ export async function PATCH(req: NextRequest) {
         existing = mapDbRowToCustomCase(data);
       }
     } catch {
-      // Fallback lookup below
+      // Not found below
     }
-  }
-  if (!existing) {
+  } else {
     existing = getFallbackCasesStore().find((c) => c.id === caseId) ?? null;
   }
 
   if (!existing) {
-    return NextResponse.json(
-      { ok: false, error: "Deal case not found." },
-      { status: 404 }
-    );
+    return NextResponse.json({ ok: false, error: "Deal case not found." }, { status: 404 });
   }
 
-  const providedShareCode = normalizeShareCode(
-    String(body?.shareCode ?? body?.share_code ?? "")
-  );
-  const hasValidShareCode = Boolean(
-    providedShareCode &&
-      existing.shareCode &&
-      providedShareCode === normalizeShareCode(existing.shareCode)
-  );
+  if (existing.userId ? !canUserAccessDeal(existing, actor.userId || null) : Boolean(supabase)) {
+    return NextResponse.json(
+      { ok: false, error: "You do not have permission to update this deal." },
+      { status: 403 }
+    );
+  }
 
   const isCreator = existing.userId
     ? Boolean(actor.userId) && existing.userId === actor.userId
@@ -686,136 +487,27 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  const wantsAnalysisUpdate =
-    body?.analysisJson !== undefined ||
-    body?.analysis_json !== undefined ||
-    body?.uploadedArtifacts !== undefined ||
-    body?.uploaded_artifacts !== undefined ||
-    body?.verifiedDocs !== undefined ||
-    body?.verified_docs !== undefined ||
-    body?.loanCleared !== undefined ||
-    body?.loan_cleared !== undefined;
-
-  if (
-    wantsAnalysisUpdate &&
-    !canUserAccessDeal(existing, actor.userId || null) &&
-    !hasValidShareCode
-  ) {
-    return NextResponse.json(
-      { ok: false, error: "You do not have permission to update verification state on this deal." },
-      { status: 403 }
-    );
-  }
-
-  const wantsSettlementUpdate =
-    body?.dealStatus !== undefined ||
-    body?.deal_status !== undefined ||
-    body?.soldAt !== undefined ||
-    body?.sold_at !== undefined ||
-    body?.caseReceipts !== undefined ||
-    body?.case_receipts !== undefined;
-
-  if (wantsSettlementUpdate) {
-    const isSellerOnly =
-      Boolean(actor.userId) &&
-      existing.sellerUserId === actor.userId &&
-      existing.userId !== actor.userId &&
-      existing.buyerUserId !== actor.userId;
-    const canSettle =
-      !isSellerOnly &&
-      (canUserAccessDeal(existing, actor.userId || null) || hasValidShareCode);
-    if (!canSettle) {
-      return NextResponse.json(
-        { ok: false, error: "Only the Broker or Buyer can update settlement and payment receipts." },
-        { status: 403 }
-      );
-    }
-  }
-
-  const nextBuyerCanEdit =
-    typeof body?.buyerCanEdit === "boolean"
-      ? body.buyerCanEdit
-      : typeof body?.buyer_can_edit === "boolean"
-      ? body.buyer_can_edit
-      : existing.buyerCanEdit;
-
-  const nextSellerCanEdit =
-    typeof body?.sellerCanEdit === "boolean"
-      ? body.sellerCanEdit
-      : typeof body?.seller_can_edit === "boolean"
-      ? body.seller_can_edit
-      : existing.sellerCanEdit;
-
-  const incomingVerifiedDocs = parseVerifiedDocsSnapshot(
-    body?.verifiedDocs ?? body?.verified_docs
-  );
-  const mergedVerifiedDocs = incomingVerifiedDocs
-    ? {
-        rcVerified: Boolean(existing.verifiedDocs?.rcVerified || incomingVerifiedDocs.rcVerified),
-        nocVerified: Boolean(existing.verifiedDocs?.nocVerified || incomingVerifiedDocs.nocVerified),
-        insuranceVerified: Boolean(
-          existing.verifiedDocs?.insuranceVerified || incomingVerifiedDocs.insuranceVerified
-        ),
-        pucVerified: Boolean(existing.verifiedDocs?.pucVerified || incomingVerifiedDocs.pucVerified),
-        uploadedItems: mergeArtifactsById(
-          existing.verifiedDocs?.uploadedItems,
-          incomingVerifiedDocs.uploadedItems
-        ).slice(-16),
-        updatedAt: new Date().toISOString(),
-      }
-    : existing.verifiedDocs;
-
-  const incomingUploadedArtifacts = Array.isArray(
-    body?.uploadedArtifacts ?? body?.uploaded_artifacts
-  )
-    ? mergeArtifactsById(
-        existing.uploadedArtifacts,
-        (body?.uploadedArtifacts ?? body?.uploaded_artifacts) as CustomCaseRecord["uploadedArtifacts"]
-      ).slice(-16)
-    : existing.uploadedArtifacts;
-
-  const incomingReceipts = parseCaseReceiptsList(body?.caseReceipts ?? body?.case_receipts);
-  const mergedCaseReceipts = incomingReceipts
-    ? parseCaseReceiptsList([...(existing.caseReceipts ?? []), ...incomingReceipts])
-    : existing.caseReceipts;
-
-  const requestedStatus = String(body?.dealStatus ?? body?.deal_status ?? "")
-    .trim()
-    .toUpperCase();
-  const nextDealStatus =
-    existing.dealStatus === "SOLD" || requestedStatus === "SOLD" ? "SOLD" : "ACTIVE";
-  const nextSoldAt =
-    nextDealStatus === "SOLD"
-      ? existing.soldAt ||
-        (typeof (body?.soldAt ?? body?.sold_at) === "string" &&
-        String(body?.soldAt ?? body?.sold_at).trim()
-          ? String(body?.soldAt ?? body?.sold_at).trim()
-          : new Date().toISOString())
-      : null;
-
-  const incomingClarificationState = parseClarificationState(
-    body?.clarificationState ?? body?.clarification_state
-  );
+  const pick = <T,>(camel: unknown, snake: unknown, fallback: T): T =>
+    (camel !== undefined ? camel : snake !== undefined ? snake : fallback) as T;
 
   const updated = parseCustomCaseRecord({
     ...existing,
-    buyerCanEdit: nextBuyerCanEdit,
-    sellerCanEdit: nextSellerCanEdit,
+    buyerCanEdit:
+      typeof (body?.buyerCanEdit ?? body?.buyer_can_edit) === "boolean"
+        ? pick(body?.buyerCanEdit, body?.buyer_can_edit, existing.buyerCanEdit)
+        : existing.buyerCanEdit,
+    sellerCanEdit:
+      typeof (body?.sellerCanEdit ?? body?.seller_can_edit) === "boolean"
+        ? pick(body?.sellerCanEdit, body?.seller_can_edit, existing.sellerCanEdit)
+        : existing.sellerCanEdit,
     agreedPriceInr:
-      body?.agreedPriceInr !== undefined
-        ? Number(body.agreedPriceInr)
-        : existing.agreedPriceInr,
+      body?.agreedPriceInr !== undefined ? Number(body.agreedPriceInr) : existing.agreedPriceInr,
     tokenPaidInr:
-      body?.tokenPaidInr !== undefined
-        ? Number(body.tokenPaidInr)
-        : existing.tokenPaidInr,
-    sellerNote:
-      typeof body?.sellerNote === "string" ? body.sellerNote : existing.sellerNote,
+      body?.tokenPaidInr !== undefined ? Number(body.tokenPaidInr) : existing.tokenPaidInr,
+    sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : existing.sellerNote,
     carName: typeof body?.carName === "string" ? body.carName : existing.carName,
-    sellerName:
-      typeof body?.sellerName === "string" ? body.sellerName : existing.sellerName,
-    buyerName:
-      typeof body?.buyerName === "string" ? body.buyerName : existing.buyerName,
+    sellerName: typeof body?.sellerName === "string" ? body.sellerName : existing.sellerName,
+    buyerName: typeof body?.buyerName === "string" ? body.buyerName : existing.buyerName,
     sellerEmail:
       body?.sellerEmail !== undefined || body?.seller_email !== undefined
         ? String(body?.sellerEmail ?? body?.seller_email ?? "")
@@ -828,22 +520,6 @@ export async function PATCH(req: NextRequest) {
       body?.brokerEmail !== undefined || body?.broker_email !== undefined
         ? String(body?.brokerEmail ?? body?.broker_email ?? "")
         : existing.brokerEmail || "",
-    loanCleared:
-      typeof body?.loanCleared === "boolean"
-        ? body.loanCleared
-        : typeof body?.loan_cleared === "boolean"
-        ? body.loan_cleared
-        : Boolean(existing.loanCleared || mergedVerifiedDocs?.nocVerified),
-    dealStatus: nextDealStatus,
-    soldAt: nextSoldAt,
-    verifiedDocs: mergedVerifiedDocs,
-    clarificationState: incomingClarificationState ?? existing.clarificationState,
-    caseReceipts: mergedCaseReceipts,
-    analysisJson:
-      body?.analysisJson !== undefined || body?.analysis_json !== undefined
-        ? body?.analysisJson ?? body?.analysis_json
-        : existing.analysisJson,
-    uploadedArtifacts: incomingUploadedArtifacts,
   });
 
   if (!updated) {
@@ -856,60 +532,62 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  // Update fallback store
-  setFallbackCasesStore([
-    ...getFallbackCasesStore().filter((c) => c.id !== updated.id),
-    updated,
-  ]);
+  const ignoredFields = SERVER_OWNED_FIELDS.filter((key) => body[key] !== undefined);
+  const signed = signCaseRecord(updated);
 
   if (!supabase) {
+    setFallbackCasesStore([
+      ...getFallbackCasesStore().filter((c) => c.id !== signed.id),
+      signed,
+    ]);
     return NextResponse.json({
       ok: true,
       persisted: "local",
       supabaseConnected: false,
-      case: updated,
+      case: signed,
+      ignoredFields,
     });
   }
 
   try {
     const tableCols = await getDealCasesTableColumns();
-    const fullAdaptive = buildAdaptiveDealCaseDbRow(updated, tableCols);
-    // Avoid updating primary key or created_at
+    const fullAdaptive = buildAdaptiveDealCaseDbRow(signed, tableCols);
     delete fullAdaptive.id;
     delete fullAdaptive.created_at;
     delete fullAdaptive.share_code;
     const { data, error } = await supabase
       .from("deal_cases")
       .update(fullAdaptive)
-      .eq("id", updated.id)
+      .eq("id", signed.id)
       .select("*")
       .single();
 
     if (error) {
       console.error("Supabase PATCH /api/cases failed:", error.message);
-      return NextResponse.json({
-        ok: true,
-        persisted: "local",
-        supabaseConnected: false,
-        case: updated,
-      });
+      return NextResponse.json(
+        { ok: false, supabaseConnected: false, error: "Could not save the deal update." },
+        { status: 502 }
+      );
     }
 
-    const saved = mapDbRowToCustomCase(data) ?? updated;
+    const saved = mapDbRowToCustomCase(data) ?? signed;
+    setFallbackCasesStore([
+      ...getFallbackCasesStore().filter((c) => c.id !== saved.id),
+      saved,
+    ]);
     return NextResponse.json({
       ok: true,
       persisted: "supabase",
       supabaseConnected: true,
       case: saved,
+      ignoredFields,
     });
   } catch (err) {
     console.error("Unexpected error in PATCH /api/cases:", err);
-    return NextResponse.json({
-      ok: true,
-      persisted: "local",
-      supabaseConnected: false,
-      case: updated,
-    });
+    return NextResponse.json(
+      { ok: false, supabaseConnected: false, error: "Could not save the deal update." },
+      { status: 502 }
+    );
   }
 }
 
@@ -956,13 +634,10 @@ export async function DELETE(req: NextRequest) {
         .maybeSingle();
 
       if (!existingRow) {
-        return NextResponse.json(
-          { ok: false, error: "Deal case not found." },
-          { status: 404 }
-        );
+        return NextResponse.json({ ok: false, error: "Deal case not found." }, { status: 404 });
       }
 
-      if (!actor.userId || (existingRow.user_id && existingRow.user_id !== actor.userId)) {
+      if (!actor.userId || existingRow.user_id !== actor.userId) {
         return NextResponse.json(
           { ok: false, error: "Only the deal creator can delete this case." },
           { status: 403 }
@@ -979,11 +654,7 @@ export async function DELETE(req: NextRequest) {
       }
 
       setFallbackCasesStore(getFallbackCasesStore().filter((item) => item.id !== id));
-      return NextResponse.json({
-        ok: true,
-        deletedId: id,
-        supabaseConnected: true,
-      });
+      return NextResponse.json({ ok: true, deletedId: id, supabaseConnected: true });
     } catch (err) {
       console.error("Unexpected error in DELETE /api/cases:", err);
       return NextResponse.json(
@@ -1002,9 +673,5 @@ export async function DELETE(req: NextRequest) {
   }
 
   setFallbackCasesStore(getFallbackCasesStore().filter((item) => item.id !== id));
-  return NextResponse.json({
-    ok: true,
-    deletedId: id,
-    supabaseConnected: false,
-  });
+  return NextResponse.json({ ok: true, deletedId: id, supabaseConnected: false });
 }

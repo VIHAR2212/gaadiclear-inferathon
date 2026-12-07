@@ -1,81 +1,31 @@
-import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { getRazorpayServerConfig, verifyRazorpaySignature } from "@/lib/escrow/razorpay";
 import {
-  getRazorpayServerConfig,
-  validateEscrowAmountInr,
-  verifyRazorpaySignature,
-} from "@/lib/escrow/razorpay";
-import {
-  AuditReceipt,
-  computeAuditHmac,
-  getCanonicalDealRecord,
+  appendLocalAuditReceipt,
+  auditReceiptExists,
+  insertAuditReceiptToSupabase,
   isEscrowFundingRecorded,
-  loadAuditRecords,
   markEscrowFundingRecorded,
-  persistAuditReceiptToSupabase,
-  saveAuditRecords,
+  sealAuditReceipt,
+  toPublicAuditReceipt,
+  verifyDealStateToken,
 } from "@/lib/audit/store";
-
-async function recordEscrowFundedReceipt(params: {
-  dealId: string;
-  caseId?: string;
-  amountInr?: number;
-  orderId: string;
-  paymentId: string;
-  verifiedAt: string;
-  mockMode: boolean;
-}): Promise<{ receipt: AuditReceipt; persisted: "supabase" | "local" }> {
-  const canonical = getCanonicalDealRecord(params.dealId, params.caseId);
-  const resolvedCaseId = params.caseId || canonical?.caseId || "escrow";
-  const resolvedAmount =
-    typeof params.amountInr === "number" &&
-    Number.isFinite(params.amountInr) &&
-    params.amountInr > 0
-      ? Math.round(params.amountInr)
-      : canonical?.deal.escrow_calculation.net_payable_on_clearance_inr ?? 0;
-
-  const receiptId = `ESC-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
-  const modeTag = params.mockMode ? "Demo Test Escrow" : "Razorpay Test Escrow";
-  const summaryText = `${modeTag} Locked · Order ${params.orderId} · Payment ${params.paymentId}`;
-
-  const canonicalSnapshot = {
-    receipt_id: receiptId,
-    deal_id: params.dealId,
-    case_id: resolvedCaseId,
-    action: "ESCROW_FUNDED" as const,
-    approved_at: params.verifiedAt,
-    status: "FUNDED_IN_ESCROW" as const,
-    net_payable_inr: resolvedAmount,
-    order_id: params.orderId,
-    payment_id: params.paymentId,
-    mock_mode: params.mockMode,
-    outgoing_message_text: summaryText,
-  };
-
-  const receipt: AuditReceipt = {
-    receipt_id: receiptId,
-    deal_id: params.dealId,
-    case_id: resolvedCaseId,
-    action: "ESCROW_FUNDED",
-    approved_at: params.verifiedAt,
-    status: "FUNDED_IN_ESCROW",
-    net_payable_inr: resolvedAmount,
-    outgoing_message_text: summaryText,
-    hash_algorithm: "HMAC-SHA256",
-    snapshot_hash: computeAuditHmac(canonicalSnapshot),
-  };
-
-  const existingRecords = loadAuditRecords();
-  saveAuditRecords([...existingRecords.slice(-99), receipt]);
-  const savedToSupabase = await persistAuditReceiptToSupabase(receipt);
-
-  return {
-    receipt,
-    persisted: savedToSupabase ? "supabase" : "local",
-  };
-}
+import { resolveRequestActor } from "@/lib/db/supabase";
+import { resolveDealContext } from "@/lib/security/trusted-deal";
+import { isPaymentRoleAuthorized } from "@/lib/security/document-firewall";
+import {
+  fundingReceiptId,
+  issueFundingToken,
+  parseDemoOrderId,
+  verifyRazorpayPaymentWithApi,
+} from "@/lib/escrow/funding";
+import { buildOfficialReceiptCore, issueReceiptToken } from "@/lib/receipts/server-receipts";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "escrow-verify", 20, 60_000);
+  if (limited) return limited;
+
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -87,14 +37,7 @@ export async function POST(req: NextRequest) {
   }
 
   const dealId = typeof body?.dealId === "string" ? body.dealId.trim() : "";
-  const caseId =
-    typeof body?.caseId === "string" && body.caseId.trim().length > 0
-      ? body.caseId.trim()
-      : undefined;
-  const amountInr =
-    typeof body?.amountInr === "number" && Number.isFinite(body.amountInr)
-      ? Math.round(body.amountInr)
-      : undefined;
+  const caseId = typeof body?.caseId === "string" ? body.caseId.trim() : "";
   const orderId =
     typeof body?.razorpay_order_id === "string" ? body.razorpay_order_id.trim() : "";
   const paymentId =
@@ -102,141 +45,194 @@ export async function POST(req: NextRequest) {
   const signature =
     typeof body?.razorpay_signature === "string" ? body.razorpay_signature.trim() : "";
   const requestedMockMode = body?.mockMode === true;
+  const dealStateToken =
+    typeof body?.dealStateToken === "string" ? body.dealStateToken.trim() : "";
+  const rawActorRole = typeof body?.actorRole === "string" ? body.actorRole.trim() : "";
 
   if (
     !dealId ||
+    !caseId ||
     !orderId ||
     !paymentId ||
     dealId.length > 80 ||
     orderId.length > 120 ||
-    paymentId.length > 120
+    paymentId.length > 120 ||
+    !/^[A-Za-z0-9_]+$/.test(orderId) ||
+    !/^[A-Za-z0-9_]+$/.test(paymentId)
   ) {
     return NextResponse.json(
       {
         ok: false,
         verified: false,
-        error: "Valid dealId, razorpay_order_id, and razorpay_payment_id are required.",
+        error: "Valid dealId, caseId, razorpay_order_id, and razorpay_payment_id are required.",
       },
       { status: 400 }
     );
   }
 
-  if (amountInr !== undefined && !validateEscrowAmountInr(amountInr).valid) {
+  const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
+  if (actor.rejectedUnsignedIdentity) {
     return NextResponse.json(
-      {
-        ok: false,
-        verified: false,
-        error: "Escrow amount must be between ₹100 and ₹5,00,00,000.",
-      },
-      { status: 400 }
+      { ok: false, verified: false, error: "Valid authentication token required." },
+      { status: 401 }
+    );
+  }
+  const resolved = await resolveDealContext(req, {
+    caseId,
+    actor,
+    clientCustomCase: body?.customCase,
+  });
+  if (!resolved.ok) {
+    return NextResponse.json(
+      { ok: false, verified: false, error: resolved.error },
+      { status: resolved.status }
+    );
+  }
+  const ctx = resolved.ctx;
+  const effectiveRole = ctx.isCustom ? ctx.serverRole : rawActorRole || "broker";
+  if (!effectiveRole || !isPaymentRoleAuthorized(effectiveRole)) {
+    return NextResponse.json(
+      { ok: false, verified: false, error: "Only the Buyer or Broker can fund escrow." },
+      { status: 403 }
     );
   }
 
-  const { keySecret, liveEnabled } = getRazorpayServerConfig();
+  const binding = { scope: ctx.scope, dealId, caseId };
+  const { keyId, keySecret, liveEnabled } = getRazorpayServerConfig();
+  let amountPaise: number;
+  let fullDealBalanceInr: number;
+  let mockMode: boolean;
 
-  // Security guard: never allow client-supplied mockMode to bypass live signature checks
-  // when Razorpay keys are configured on the server.
-  if (requestedMockMode && !liveEnabled) {
-    if (!orderId.startsWith("order_demo_")) {
+  if (liveEnabled && keyId && keySecret) {
+    if (!verifyRazorpaySignature(orderId, paymentId, signature, keySecret)) {
+      return NextResponse.json(
+        { ok: false, verified: false, error: "Razorpay payment signature verification failed." },
+        { status: 400 }
+      );
+    }
+    const check = await verifyRazorpayPaymentWithApi({ orderId, paymentId, keyId, keySecret, binding });
+    if (!check.ok || !check.amountPaise) {
+      return NextResponse.json(
+        { ok: false, verified: false, error: check.error || "Payment could not be verified." },
+        { status: 400 }
+      );
+    }
+    amountPaise = check.amountPaise;
+    fullDealBalanceInr = Math.round(check.fullDealBalanceInr ?? check.amountPaise / 100);
+    mockMode = false;
+  } else {
+    // Demo mode: the order id itself is an HMAC-bound proof of (deal, amount)
+    if (!requestedMockMode) {
+      return NextResponse.json(
+        { ok: false, verified: false, error: "Razorpay is not configured on this server." },
+        { status: 400 }
+      );
+    }
+    const demoOrder = parseDemoOrderId(orderId, binding);
+    if (!demoOrder || !/^pay_demo_[A-Z0-9]{4,24}$/i.test(paymentId)) {
       return NextResponse.json(
         { ok: false, verified: false, error: "Invalid demo escrow order ID." },
         { status: 400 }
       );
     }
-
-    if (isEscrowFundingRecorded(orderId, paymentId)) {
-      return NextResponse.json(
-        {
-          ok: false,
-          verified: false,
-          error: "This escrow payment has already been verified and recorded.",
-        },
-        { status: 409 }
-      );
+    amountPaise = demoOrder.amountPaise;
+    fullDealBalanceInr = Math.round(amountPaise / 100);
+    if (dealStateToken) {
+      const tokenCheck = verifyDealStateToken(dealStateToken, dealId, caseId);
+      if (tokenCheck.valid && tokenCheck.payload.scope === ctx.scope) {
+        fullDealBalanceInr = tokenCheck.deal.escrow_calculation.net_payable_on_clearance_inr;
+      }
     }
-
-    const verifiedAt = new Date().toISOString();
-    markEscrowFundingRecorded(orderId, paymentId);
-    const { receipt, persisted } = await recordEscrowFundedReceipt({
-      dealId,
-      caseId,
-      amountInr,
-      orderId,
-      paymentId,
-      verifiedAt,
-      mockMode: true,
-    });
-
-    return NextResponse.json({
-      ok: true,
-      verified: true,
-      mockMode: true,
-      escrowStatus: "FUNDED_IN_ESCROW",
-      dealId,
-      paymentId,
-      orderId,
-      verifiedAt,
-      receipt,
-      persisted,
-    });
+    mockMode = true;
   }
 
-  if (!keySecret) {
+  const receiptId = fundingReceiptId(orderId, paymentId);
+  if (isEscrowFundingRecorded(receiptId) || (await auditReceiptExists(receiptId))) {
     return NextResponse.json(
       {
         ok: false,
         verified: false,
-        error: "Razorpay secret is not configured on the server for live signature verification.",
-      },
-      { status: 400 }
-    );
-  }
-
-  const isSignatureValid = verifyRazorpaySignature(orderId, paymentId, signature, keySecret);
-  if (!isSignatureValid) {
-    return NextResponse.json(
-      {
-        ok: false,
-        verified: false,
-        error: "Razorpay payment signature verification failed.",
-      },
-      { status: 400 }
-    );
-  }
-
-  if (isEscrowFundingRecorded(orderId, paymentId)) {
-    return NextResponse.json(
-      {
-        ok: false,
-        verified: false,
-        error: "This Razorpay payment has already been verified and recorded.",
+        error: "This escrow payment has already been verified and recorded.",
       },
       { status: 409 }
     );
   }
 
+  const amountInr = Math.round(amountPaise / 100);
   const verifiedAt = new Date().toISOString();
-  markEscrowFundingRecorded(orderId, paymentId);
-  const { receipt, persisted } = await recordEscrowFundedReceipt({
+  const modeTag = mockMode ? "Demo Test Escrow" : "Razorpay Test Escrow";
+  const receipt = sealAuditReceipt({
+    receipt_id: receiptId,
+    deal_id: dealId,
+    case_id: caseId,
+    action: "ESCROW_FUNDED",
+    approved_at: verifiedAt,
+    status: "FUNDED_IN_ESCROW",
+    net_payable_inr: amountInr,
+    outgoing_message_text: `${modeTag} Locked · Order ${orderId} · Payment ${paymentId}`,
+    ...(ctx.isCustom ? {} : { scope: ctx.scope }),
+  });
+
+  const inserted = await insertAuditReceiptToSupabase(receipt);
+  if (inserted === "duplicate") {
+    return NextResponse.json(
+      {
+        ok: false,
+        verified: false,
+        error: "This escrow payment has already been verified and recorded.",
+      },
+      { status: 409 }
+    );
+  }
+  markEscrowFundingRecorded(receiptId);
+  appendLocalAuditReceipt(receipt);
+
+  const fundingToken = issueFundingToken({
+    scope: ctx.scope,
     dealId,
     caseId,
-    amountInr,
     orderId,
     paymentId,
+    amountInr,
+    fullDealBalanceInr,
+    mockMode,
     verifiedAt,
-    mockMode: false,
+    receiptId,
+  });
+
+  const deal = ctx.preset.expectedResult;
+  const receiptCore = buildOfficialReceiptCore({
+    ctx,
+    deal: dealStateToken
+      ? (() => {
+          const check = verifyDealStateToken(dealStateToken, dealId, caseId);
+          return check.valid ? check.deal : deal;
+        })()
+      : deal,
+    receiptId: `RCPT-${receiptId.slice(4)}`,
+    flowType: "BUYER_TO_ESCROW",
+    amountInr,
+    fullDealBalanceInr,
+    transactionRef: paymentId,
+    orderId,
+    dealSold: false,
+    timestamp: verifiedAt,
   });
 
   return NextResponse.json({
     ok: true,
     verified: true,
-    mockMode: false,
+    mockMode,
     escrowStatus: "FUNDED_IN_ESCROW",
     dealId,
     paymentId,
     orderId,
     verifiedAt,
-    receipt,
-    persisted,
+    amountInr,
+    fullDealBalanceInr,
+    receipt: toPublicAuditReceipt(receipt),
+    persisted: inserted === "inserted" ? "supabase" : "local",
+    fundingToken,
+    receiptToken: issueReceiptToken(receiptCore),
   });
 }
