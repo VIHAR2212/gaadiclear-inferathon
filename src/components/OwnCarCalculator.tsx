@@ -162,8 +162,12 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <AstryxSurface as="section" aria-labelledby="calc-heading" className="lg:col-span-6 p-6">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+      <AstryxSurface
+        as="section"
+        aria-labelledby="calc-heading"
+        className="lg:col-span-5 p-6 md:p-7 lg:sticky lg:top-[68px]"
+      >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--ax-border)]">
           <h2 id="calc-heading" className="text-lg font-semibold text-[var(--ax-text-primary)]">
             {c.heading}
@@ -243,8 +247,8 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-2 gap-4 items-end">
+            <div className="lg:col-span-2">
               <label
                 htmlFor="own-price"
                 className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
@@ -267,7 +271,7 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
             <div>
               <label
                 htmlFor="own-token"
-                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5 whitespace-nowrap"
               >
                 {c.tokenLabel}
               </label>
@@ -287,7 +291,7 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
             <div>
               <label
                 htmlFor="own-challan"
-                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5"
+                className="block text-xs font-semibold text-[var(--ax-text-secondary)] mb-1.5 whitespace-nowrap"
               >
                 {c.challanLabel}
               </label>
@@ -366,7 +370,11 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
         </div>
       </AstryxSurface>
 
-      <AstryxSurface as="section" aria-label={c.resultHeading} className="lg:col-span-6 p-6 space-y-5">
+      <AstryxSurface
+        as="section"
+        aria-label={c.resultHeading}
+        className="lg:col-span-7 p-6 md:p-7 space-y-5 md:space-y-6"
+      >
         <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--ax-border)]">
           <div>
             <h2 className="text-lg font-semibold text-[var(--ax-text-primary)]">
@@ -418,20 +426,20 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
               </span>
             </div>
 
-            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-xs">
-              <div>
+            <dl className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-[1.1fr_1fr_1.2fr] gap-x-5 gap-y-2.5 text-xs">
+              <div className="min-w-0">
                 <dt className="text-[var(--ax-text-muted)]">Registered Owner</dt>
                 <dd className="font-semibold text-[var(--ax-text-primary)] mt-0.5">
                   {kundli.ownerName}
                 </dd>
               </div>
-              <div>
+              <div className="min-w-0">
                 <dt className="text-[var(--ax-text-muted)]">Insurance</dt>
                 <dd className="font-semibold text-[var(--ax-text-primary)] mt-0.5">
                   {kundli.insuranceValidTill}
                 </dd>
               </div>
-              <div>
+              <div className="min-w-0">
                 <dt className="text-[var(--ax-text-muted)]">PUC &amp; Blacklist</dt>
                 <dd className="font-semibold text-[var(--ax-text-primary)] mt-0.5">
                   {kundli.pucValidTill} ·{" "}
@@ -467,10 +475,10 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-1">
-          <div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-1 md:gap-0 md:py-0 md:rounded-xl md:border md:border-[var(--ax-border)] md:divide-x md:divide-[var(--ax-border)]">
+          <div className="min-w-0 md:p-4">
             <div className="text-xs text-[var(--ax-text-muted)]">{dict.carPriceLabel}</div>
-            <div className="text-xl font-bold font-mono tabular-nums text-[var(--ax-text-primary)] mt-1">
+            <div className="text-xl md:text-lg lg:text-xl font-bold font-mono tabular-nums text-[var(--ax-text-primary)] mt-1 whitespace-nowrap">
               {formatInr(form.agreedPriceInr)}
             </div>
             <div className="text-xs text-[var(--ax-text-secondary)] mt-0.5 tabular-nums">
@@ -478,19 +486,19 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0 md:p-4">
             <div className="text-xs text-[var(--ax-text-muted)]">{dict.trafficFinesLabel}</div>
-            <div className="text-xl font-bold font-mono tabular-nums text-[var(--ax-warning)] mt-1">
+            <div className="text-xl md:text-lg lg:text-xl font-bold font-mono tabular-nums text-[var(--ax-warning)] mt-1 whitespace-nowrap">
               {evaluation.challanDeductionInr > 0
                 ? `- ${formatInr(evaluation.challanDeductionInr)}`
                 : formatInr(0)}
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0 md:p-4 md:bg-[var(--ax-surface-subtle)] md:rounded-r-xl">
             <div className="text-xs text-[var(--ax-text-muted)]">{dict.finalPayableLabel}</div>
             <div
-              className={`text-xl font-bold font-mono tabular-nums mt-1 ${
+              className={`text-xl md:text-lg lg:text-xl font-bold font-mono tabular-nums mt-1 whitespace-nowrap ${
                 evaluation.payoutUnlocked
                   ? "text-[var(--ax-positive)]"
                   : "text-[var(--ax-text-primary)]"
