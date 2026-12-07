@@ -155,7 +155,7 @@ export function RtoFinderDockControls({
         <div
           role="tablist"
           aria-label="Active vehicle cases"
-          className="flex flex-wrap items-center gap-2 pt-0.5"
+          className="hidden md:flex flex-wrap items-center gap-2 pt-0.5"
         >
           {presets.map((preset, idx) => {
             const isSelected = preset.id === selectedPresetId;

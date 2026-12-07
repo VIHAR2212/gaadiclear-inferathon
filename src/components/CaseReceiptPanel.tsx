@@ -110,12 +110,10 @@ export function CaseReceiptPanel({
           </div>
           <div className="space-y-1 max-w-md mx-auto">
             <h3 className="text-[15px] font-semibold text-[var(--ink-primary)]">
-              Official Payment Receipt Pending
+              No receipt yet
             </h3>
             <p className="text-[12.5px] text-[var(--ink-secondary)] leading-relaxed">
-              Once Buyer funds Escrow or completes final settlement via Razorpay, a
-              tamper-evident GaadiClear Official Receipt with PDF &amp; PNG download will
-              appear here for Buyer, Seller, and Broker.
+              Your receipt will show here after the payment is made.
             </p>
           </div>
           <div className="inline-flex flex-wrap items-center justify-center gap-2 pt-1 text-[11.5px] text-[var(--ink-muted)] font-mono">
@@ -123,7 +121,7 @@ export function CaseReceiptPanel({
               {formatIndianPlate(analysis.vehicle_match.registration_number)}
             </span>
             <span className="px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border)]">
-              Net Payable: {formatReceiptInr(netBalance)}
+              To pay: {formatReceiptInr(netBalance)}
             </span>
           </div>
         </div>

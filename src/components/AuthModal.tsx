@@ -245,13 +245,9 @@ export function AuthModal({ open, reason, onClose, onAuthenticated }: AuthModalP
       <div className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] border border-[var(--border-strong)] shadow-2xl p-5 sm:p-6">
         <div className="flex items-start justify-between gap-4 pb-3.5 mb-4 border-b border-[var(--border)]">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">
-              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Private Deal Workspace</span>
-            </div>
             <h2
               id="auth-modal-title"
-              className="text-[18px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] mt-0.5"
+              className="text-[18px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]"
             >
               {mode === "signin" ? "Sign in to GaadiClear" : "Create your account"}
             </h2>
@@ -280,13 +276,13 @@ export function AuthModal({ open, reason, onClose, onAuthenticated }: AuthModalP
           className="w-full h-11 px-4 rounded-xl bg-[#C84B11] hover:bg-[#D95516] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 active:scale-[0.985] transition-all mb-4"
         >
           <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Continue as Demo Judge (Instant Access)</span>
+          <span>Try it without an account</span>
         </button>
 
         <div className="relative flex items-center justify-center my-3.5">
           <div className="absolute inset-x-0 border-t border-[var(--border)]" />
           <span className="relative px-2.5 bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-            or with email
+            or sign in with email
           </span>
         </div>
 
@@ -349,7 +345,7 @@ export function AuthModal({ open, reason, onClose, onAuthenticated }: AuthModalP
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="broker@gaadiclear.in"
+              placeholder="you@example.com"
               className={inputClass}
             />
           </div>
@@ -503,11 +499,6 @@ export function AuthModal({ open, reason, onClose, onAuthenticated }: AuthModalP
             )}
           </div>
 
-          <p className="text-[11px] text-[var(--ink-muted)] text-center pt-1">
-            {supabaseReady
-              ? "Secured with Supabase Auth · Your private cases stay isolated to your account."
-              : "Local Demo Auth active · Cases stay isolated per account in this browser."}
-          </p>
         </form>
       </div>
     </div>

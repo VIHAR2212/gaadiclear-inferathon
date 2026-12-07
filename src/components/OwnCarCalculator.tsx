@@ -63,7 +63,7 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
     const normalized = normalizeIndianPlate(rawReg);
     if (!normalized) {
       if (explicit) {
-        setKundliError("Enter a valid Indian car number like MH03B2651 or MH12AB4589.");
+        setKundliError("Enter a car number like MH03B2651.");
       }
       return;
     }
@@ -85,7 +85,7 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
       if (!res.ok || !data.ok || !data.kundli) {
         setKundli(null);
         if (explicit) {
-          setKundliError(data.error || "Could not fetch Vahan Kundli for that car number.");
+          setKundliError(data.error || "Could not find details for that car number.");
         }
         return;
       }
@@ -109,7 +109,7 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
         return;
       }
       if (explicit) {
-        setKundliError("Network error while fetching Official Vahan Kundli.");
+        setKundliError("No internet connection. Please try again.");
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -212,12 +212,12 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
                   {fetchingKundli ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                      <span>Fetching...</span>
+                      <span>Getting...</span>
                     </>
                   ) : (
                     <>
                       <Search className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Fetch Kundli</span>
+                      <span>Get Details</span>
                     </>
                   )}
                 </AstryxButton>
@@ -412,7 +412,7 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--ax-border)]">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="text-xs font-semibold text-[var(--ax-text-primary)]">
-                  Official Vahan Kundli
+                  Car details (sample data)
                 </span>
                 <span className="text-xs text-[var(--ax-text-muted)]" aria-hidden="true">
                   ·
@@ -428,7 +428,7 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
 
             <dl className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-[1.1fr_1fr_1.2fr] gap-x-5 gap-y-2.5 text-xs">
               <div className="min-w-0">
-                <dt className="text-[var(--ax-text-muted)]">Registered Owner</dt>
+                <dt className="text-[var(--ax-text-muted)]">Owner</dt>
                 <dd className="font-semibold text-[var(--ax-text-primary)] mt-0.5">
                   {kundli.ownerName}
                 </dd>
@@ -440,10 +440,9 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-[var(--ax-text-muted)]">PUC &amp; Blacklist</dt>
+                <dt className="text-[var(--ax-text-muted)]">PUC</dt>
                 <dd className="font-semibold text-[var(--ax-text-primary)] mt-0.5">
-                  {kundli.pucValidTill} ·{" "}
-                  <span className="text-[var(--ax-positive)]">{kundli.blacklistStatus}</span>
+                  {kundli.pucValidTill}
                 </dd>
               </div>
             </dl>
@@ -466,10 +465,18 @@ export function OwnCarCalculator({ language }: { language: UiLanguage }) {
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               )}
               <div className="min-w-0">
-                <div className="font-semibold">{own2FA.headline}</div>
-                <div className="text-[var(--ax-text-secondary)] mt-0.5 leading-relaxed">
-                  {own2FA.detail}
+                <div className="font-semibold">
+                  {own2FA.status === "VERIFIED"
+                    ? "Details match your deal"
+                    : own2FA.status === "LOCKED_CHALLAN"
+                    ? "This car has pending traffic fines"
+                    : "This car still has a bank loan"}
                 </div>
+                {own2FA.status !== "VERIFIED" && (
+                  <div className="text-[var(--ax-text-secondary)] mt-0.5 leading-relaxed">
+                    {own2FA.detail}
+                  </div>
+                )}
               </div>
             </div>
           </div>

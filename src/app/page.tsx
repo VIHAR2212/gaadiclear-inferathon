@@ -138,6 +138,8 @@ import {
 
 type ActiveTab = "deals" | "calculator" | "checklist" | "receipts";
 type DealWorkflowStep = "rto" | "papers" | "whatsapp" | "payment" | "receipt";
+
+const RECEIPT_STEP_LABEL: Record<string, string> = { en: "Receipt", hi: "रसीद", mr: "पावती" };
 const FULL_WORKFLOW_ORDER: readonly DealWorkflowStep[] = [
   "rto",
   "papers",
@@ -1126,7 +1128,7 @@ export default function GaadiClearDashboard() {
   const handleOpenNewRequest = useCallback(() => {
     if (!authUser) {
       setPendingAuthAction("new");
-      setAuthReason("Sign in or continue as Demo Judge to create a private deal room.");
+      setAuthReason("Sign in to start a new deal.");
       setAuthModalOpen(true);
       return;
     }
@@ -1137,7 +1139,7 @@ export default function GaadiClearDashboard() {
   const handleOpenJoinModal = useCallback(() => {
     if (!authUser) {
       setPendingAuthAction("join");
-      setAuthReason("Sign in to join a shared deal room using a 10-character code.");
+      setAuthReason("Sign in to join a deal with its code.");
       setAuthModalOpen(true);
       return;
     }
@@ -1318,7 +1320,7 @@ export default function GaadiClearDashboard() {
 
       if (!authUser?.id) {
         setPendingAuthAction("join");
-        setAuthReason("Sign in to join a shared deal room using a 10-character code.");
+        setAuthReason("Sign in to join a deal with its code.");
         setJoinModalOpen(false);
         setAuthModalOpen(true);
         return {
@@ -2337,7 +2339,7 @@ export default function GaadiClearDashboard() {
     ];
     const receiptStep: StepperItem = {
       id: "receipt",
-      label: "Receipt",
+      label: RECEIPT_STEP_LABEL[language] ?? "Receipt",
       state: hasReceipt ? "complete" : "upcoming",
       hideIndex: true,
       showGreenDot: hasReceipt,
@@ -2364,6 +2366,7 @@ export default function GaadiClearDashboard() {
     dict.workflow.stepLabels,
     isActiveCaseSold,
     isSellerRole,
+    language,
     payoutReceipt,
     whatsappReceipt,
   ]);
@@ -2381,7 +2384,7 @@ export default function GaadiClearDashboard() {
     papers: dict.workflow.stepLabels[1],
     whatsapp: dict.workflow.stepLabels[2],
     payment: dict.workflow.stepLabels[3],
-    receipt: "Receipt",
+    receipt: RECEIPT_STEP_LABEL[language] ?? "Receipt",
   };
   const nextStepLabel = nextStep ? stepLabelById[nextStep] : null;
 
@@ -2641,7 +2644,7 @@ export default function GaadiClearDashboard() {
                       }`}
                     >
                       <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>{activeCaseShortLabel} Logs</span>
+                      <span>Activity</span>
                       <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular-nums">
                         {caseLogs.length}
                       </span>
@@ -2657,7 +2660,7 @@ export default function GaadiClearDashboard() {
                     >
                       <ShieldCheck className="w-4 h-4 text-sky-500 shrink-0" aria-hidden="true" />
                       <span>
-                        Seller Portal · View RTO Checks, Upload Papers, Chat &amp; Official Receipt · Payment &amp; Escrow controls stay with Buyer &amp; Broker.
+                        You are the seller. You can see the checks, add papers and send messages. Only the buyer can pay.
                       </span>
                     </div>
                   )}
@@ -2772,15 +2775,13 @@ export default function GaadiClearDashboard() {
                         onUploadCategoryFile={handleUploadFile}
                       />
 
-                      {hasPendingLoanNoc && (
+                      {hasPendingLoanNoc && canUseSampleNoc && (
                         <div
                           data-testid="pending-noc-alert-banner"
-                          className="px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] border-l-[3px] border-l-[var(--danger-ink)] flex flex-wrap items-center justify-between gap-2.5"
+                          className="px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2.5"
                         >
-                          <span className="text-[12.5px] font-medium text-[var(--danger-ink)]">
-                            {isSellerRole
-                              ? "Upload Form 35 NOC to clear bank loan hold."
-                              : "Upload Form 35 NOC to unlock payout."}
+                          <span className="text-[13px] font-medium text-[var(--ink-secondary)]">
+                            Trying the demo? Add a sample bank NOC to unlock payment.
                           </span>
                           <div className="flex items-center gap-1.5">
                             <input
@@ -2812,25 +2813,7 @@ export default function GaadiClearDashboard() {
                                 <span>{dict.trySampleNoc}</span>
                               </AstryxButton>
                             )}
-                            <AstryxButton
-                              variant="primary"
-                              disabled={uploading}
-                              data-testid="banner-upload-noc-btn"
-                              onClick={() => {
-                                if (bannerNocInputRef.current) {
-                                  bannerNocInputRef.current.value = "";
-                                  bannerNocInputRef.current.click();
-                                }
-                              }}
-                              className="min-h-[36px] px-3 py-1 text-xs"
-                            >
-                              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>
-                                {uploading && uploadingCategory === "form35_noc"
-                                  ? "Reading..."
-                                  : "Upload"}
-                              </span>
-                            </AstryxButton>
+
                           </div>
                         </div>
                       )}
@@ -2838,7 +2821,7 @@ export default function GaadiClearDashboard() {
                       {analysis.status === "GUARDRAIL_BLOCKED_REWRITTEN" && (
                         <div className="px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] border-l-[3px] border-l-[var(--warn-ink)] flex flex-wrap items-center justify-between gap-2.5">
                           <span className="text-[12.5px] font-medium text-[var(--warn-ink)]">
-                            Unsafe draft blocked &amp; rewritten safely.
+                            We changed a rude message into a polite one.
                           </span>
                           <AstryxButton
                             variant="secondary"
@@ -3072,7 +3055,7 @@ export default function GaadiClearDashboard() {
         onRequireSignIn={() => {
           setJoinModalOpen(false);
           setPendingAuthAction("join");
-          setAuthReason("Sign in to join a shared deal room using a 10-character code.");
+          setAuthReason("Sign in to join a deal with its code.");
           setAuthModalOpen(true);
         }}
         onClose={() => setJoinModalOpen(false)}

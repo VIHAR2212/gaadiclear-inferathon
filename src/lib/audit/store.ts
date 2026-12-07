@@ -118,7 +118,12 @@ let auditRecordsCacheMtimeMs = 0;
  * Vercel-safe writable audit log path in os.tmpdir(). This is a per-instance cache only;
  * Supabase public.approval_receipts is the durable ledger when configured.
  */
-export const AUDIT_LOG_PATH = path.join(os.tmpdir(), "gaadiclear-audit-log.json");
+// The env override also keeps Next's build tracer (@vercel/nft) from statically resolving
+// this path and scanning the entire OS temp directory at build time.
+export const AUDIT_LOG_PATH = path.join(
+  process.env.GAADICLEAR_AUDIT_DIR || os.tmpdir(),
+  "gaadiclear-audit-log.json"
+);
 
 function ensureSeeded() {
   if (verifiedDealsByCase.size > 0) return;

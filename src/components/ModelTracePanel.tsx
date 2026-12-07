@@ -4,7 +4,7 @@ import React from "react";
 import { Zap } from "lucide-react";
 import { SieTraceStep } from "@/types/deal";
 import { getPlainTraceLabel } from "@/lib/ui/plain-labels";
-import { UiLanguage } from "@/lib/i18n/translations";
+import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { AstryxDisclosure } from "@/design-system/astryx/primitives";
 import { SieHealthPanel } from "@/components/SieHealthPanel";
 import type { SieHealthResponse } from "@/app/api/sie-health/route";
@@ -39,6 +39,7 @@ export const ModelTracePanel = React.memo(function ModelTracePanel({
   trace,
   aiTrace = null,
   sieMode,
+  language,
   sieHealth = null,
   testingSie = false,
   onTestAllSie,
@@ -56,7 +57,7 @@ export const ModelTracePanel = React.memo(function ModelTracePanel({
 
   return (
     <AstryxDisclosure
-      title="AI Trace (SIE)"
+      title={getDictionary(language).aiModelsTitle}
       summaryText={`${enrichedSteps.length} steps · ${totalMs} ms`}
       defaultOpen={false}
       borderless

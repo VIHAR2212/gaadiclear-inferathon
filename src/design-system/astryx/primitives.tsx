@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { AlertTriangle, Check, ChevronDown, Info, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Info, Lock, X } from "lucide-react";
 
 /**
  * Editorial flat-surface UI primitives powered by GaadiClear RC Paper / Matte Cluster tokens.
@@ -213,10 +213,10 @@ export function AstryxStepper({
             aria-hidden="true"
           />
         ) : !isActive && step.state === "blocked" ? (
-          <X
-            className="w-3.5 h-3.5 text-[var(--danger-ink)] shrink-0"
+          <Lock
+            className="w-3 h-3 text-[var(--danger-ink)] shrink-0"
             strokeWidth={2.25}
-            aria-hidden="true"
+            aria-label="Locked"
           />
         ) : (
           <span

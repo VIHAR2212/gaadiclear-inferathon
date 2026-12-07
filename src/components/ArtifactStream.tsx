@@ -49,10 +49,10 @@ interface ArtifactStreamProps {
 }
 
 const UPLOAD_CATEGORIES: readonly { id: UploadDocumentCategory; label: string }[] = [
-  { id: "rc", label: "RC Smart Card" },
-  { id: "form35_noc", label: "Form 35 NOC" },
-  { id: "insurance", label: "Vehicle Insurance" },
-  { id: "puc", label: "PUC Certificate" },
+  { id: "rc", label: "RC Card" },
+  { id: "form35_noc", label: "Bank NOC (Form 35)" },
+  { id: "insurance", label: "Insurance" },
+  { id: "puc", label: "PUC" },
   { id: "voice", label: "Voice Note" },
 ];
 
@@ -202,7 +202,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
               {/* Part 3: Collapsible Raw OCR / Transcript Toggle (collapsed by default) */}
               <details className="group">
                 <summary className="list-none cursor-pointer inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-muted)] gc-hover-ink select-none [&::-webkit-details-marker]:hidden">
-                  <span>View raw OCR</span>
+                  <span>Show full text</span>
                   <ChevronDown
                     className="w-3.5 h-3.5 transition-transform duration-150 group-open:rotate-180"
                     aria-hidden="true"
@@ -241,7 +241,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
         {/* Document Type Selector for RC / Form 35 NOC / Vehicle Insurance / PUC / Voice */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-medium text-[var(--ink-muted)] mr-1">
-            Paper Type:
+            Which paper is this?
           </span>
           {UPLOAD_CATEGORIES.map((cat) => {
             const active = docCategory === cat.id;
@@ -266,7 +266,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
         {(showSampleNocButton || showSampleInsuranceButton || showSamplePucButton) && (
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)]">
             <span className="text-[11px] font-medium text-[var(--ink-muted)]">
-              Quick Demo Proofs:
+              No paper handy? Try a sample:
             </span>
             {showSampleNocButton && onTrySampleNoc && (
               <AstryxButton
@@ -289,7 +289,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
                 className="min-h-[34px] px-3 py-1 text-xs"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
-                <span>Add Sample Insurance</span>
+                <span>Sample Insurance</span>
               </AstryxButton>
             )}
             {showSamplePucButton && onAddSamplePuc && (
@@ -301,7 +301,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
                 className="min-h-[34px] px-3 py-1 text-xs"
               >
                 <Leaf className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
-                <span>Add Sample PUC</span>
+                <span>Sample PUC</span>
               </AstryxButton>
             )}
           </div>
