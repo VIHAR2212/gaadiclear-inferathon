@@ -15,6 +15,7 @@ function coreFields(record: CustomCaseRecord): unknown[] {
     record.carName,
     record.sellerName,
     record.buyerName,
+    record.brokerName || "",
     record.sellerEmail || "",
     record.buyerEmail || "",
     record.brokerEmail || "",

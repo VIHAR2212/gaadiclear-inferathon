@@ -97,6 +97,8 @@ export function DealAccessBar({
     effectiveRole === "creator"
       ? record.creatorRole === "buyer"
         ? "Creator / Buyer"
+        : record.creatorRole === "seller"
+        ? "Creator / Seller"
         : "Creator / Broker"
       : effectiveRole === "buyer"
       ? "Buyer"
@@ -198,6 +200,27 @@ export function DealAccessBar({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Participant Names Strip (automatically updated from logged-in Creator & Share Code Joiner) */}
+      <div
+        data-testid="deal-parties-strip"
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-[var(--ink-muted)] pt-1.5 border-t border-[var(--border)]/60"
+      >
+        <span>
+          Seller:{" "}
+          <strong className="font-medium text-[var(--ink-primary)]">{record.sellerName}</strong>
+        </span>
+        <span>
+          Buyer:{" "}
+          <strong className="font-medium text-[var(--ink-primary)]">{record.buyerName}</strong>
+        </span>
+        {record.brokerName && (
+          <span>
+            Broker:{" "}
+            <strong className="font-medium text-[var(--ink-primary)]">{record.brokerName}</strong>
+          </span>
+        )}
       </div>
 
       {/* Creator Live Permission Switches (locked once SOLD) */}

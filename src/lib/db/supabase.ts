@@ -4,6 +4,7 @@ import {
   isCustomCaseId,
   parseCustomCaseRecord,
 } from "@/lib/cases/custom-cases";
+import { resolveUserDisplayName } from "@/lib/auth/display-name";
 
 export interface DealCaseDbRow {
   id: string;
@@ -13,6 +14,7 @@ export interface DealCaseDbRow {
   car_name: string;
   seller_name: string;
   buyer_name: string;
+  broker_name?: string | null;
   seller_email?: string | null;
   buyer_email?: string | null;
   broker_email?: string | null;
@@ -151,6 +153,7 @@ export function sanitizeUserId(raw: unknown): string {
 export interface ResolvedRequestActor {
   userId: string;
   userEmail: string;
+  displayName: string;
   verified: boolean;
   rejectedUnsignedIdentity: boolean;
   /** True when the caller is an unsigned demo actor (only possible with Supabase configured). */
@@ -175,7 +178,7 @@ export function isDemoActorId(userId?: string | null): boolean {
  */
 export async function verifySupabaseBearerUser(
   req?: Request | null
-): Promise<{ id: string; email: string } | null> {
+): Promise<{ id: string; email: string; displayName: string } | null> {
   if (!req) return null;
   const authHeader = req.headers.get("authorization") || "";
   if (!authHeader.toLowerCase().startsWith("bearer ")) {
@@ -196,9 +199,18 @@ export async function verifySupabaseBearerUser(
     if (error || !data?.user?.id) {
       return null;
     }
+    const email = data.user.email || "";
+    const displayName = resolveUserDisplayName({
+      userMetadata:
+        data.user.user_metadata && typeof data.user.user_metadata === "object"
+          ? (data.user.user_metadata as Record<string, unknown>)
+          : null,
+      email,
+    });
     return {
       id: data.user.id,
-      email: data.user.email || "",
+      email,
+      displayName,
     };
   } catch {
     return null;
@@ -215,13 +227,15 @@ export async function verifySupabaseBearerUser(
 export async function resolveRequestActor(
   req?: Request | null,
   fallbackUserId?: unknown,
-  fallbackEmail?: unknown
+  fallbackEmail?: unknown,
+  fallbackDisplayName?: unknown
 ): Promise<ResolvedRequestActor> {
   const verifiedUser = await verifySupabaseBearerUser(req);
   if (verifiedUser) {
     return {
       userId: verifiedUser.id,
       userEmail: verifiedUser.email,
+      displayName: verifiedUser.displayName,
       verified: true,
       rejectedUnsignedIdentity: false,
     };
@@ -232,6 +246,10 @@ export async function resolveRequestActor(
     typeof fallbackEmail === "string"
       ? fallbackEmail.trim().toLowerCase().slice(0, 160)
       : "";
+  const candidateDisplayName = resolveUserDisplayName({
+    fullName: typeof fallbackDisplayName === "string" ? fallbackDisplayName : undefined,
+    email: candidateEmail,
+  });
 
   const authHeader = req?.headers.get("authorization") || "";
   const providedBearer = authHeader.toLowerCase().startsWith("bearer ");
@@ -241,6 +259,7 @@ export async function resolveRequestActor(
       return {
         userId: "",
         userEmail: "",
+        displayName: "",
         verified: false,
         rejectedUnsignedIdentity: true,
       };
@@ -250,6 +269,7 @@ export async function resolveRequestActor(
       return {
         userId: candidateId,
         userEmail: candidateEmail,
+        displayName: candidateDisplayName,
         verified: false,
         rejectedUnsignedIdentity: false,
         isDemo: true,
@@ -259,6 +279,7 @@ export async function resolveRequestActor(
     return {
       userId: "",
       userEmail: "",
+      displayName: "",
       verified: false,
       rejectedUnsignedIdentity: false,
     };
@@ -267,6 +288,7 @@ export async function resolveRequestActor(
   return {
     userId: candidateId,
     userEmail: candidateEmail,
+    displayName: candidateDisplayName,
     verified: false,
     rejectedUnsignedIdentity: false,
   };
@@ -362,6 +384,7 @@ export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
     car_name: record.carName,
     seller_name: record.sellerName,
     buyer_name: record.buyerName,
+    broker_name: record.brokerName || null,
     seller_email: record.sellerEmail || null,
     buyer_email: record.buyerEmail || null,
     broker_email: record.brokerEmail || null,
@@ -422,6 +445,7 @@ export function buildAdaptiveDealCaseDbRow(
   );
   assignFirstMatch(["seller_name", "seller"], canonical.seller_name);
   assignFirstMatch(["buyer_name", "buyer"], canonical.buyer_name);
+  assignFirstMatch(["broker_name"], canonical.broker_name ?? null);
   assignFirstMatch(["seller_email"], canonical.seller_email ?? null);
   assignFirstMatch(["buyer_email"], canonical.buyer_email ?? null);
   assignFirstMatch(["broker_email"], canonical.broker_email ?? null);
@@ -466,7 +490,8 @@ export function buildAdaptiveDealCaseDbRow(
       record.soldAt ||
       (record.caseReceipts && record.caseReceipts.length > 0) ||
       (record.uploadedArtifacts && record.uploadedArtifacts.length > 0) ||
-      record.loanCleared
+      record.loanCleared ||
+      record.brokerName
   );
   if (record.analysisJson || hasSyncMeta) {
     const analysisEnvelope = {
@@ -481,6 +506,7 @@ export function buildAdaptiveDealCaseDbRow(
               caseReceipts: record.caseReceipts ?? [],
               uploadedArtifacts: record.uploadedArtifacts ?? [],
               loanCleared: Boolean(record.loanCleared),
+              ...(record.brokerName ? { brokerName: record.brokerName } : {}),
             },
           }
         : {}),
@@ -539,6 +565,12 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
     carName: carNameVal,
     sellerName: row.seller_name ?? row.seller ?? row.sellerName ?? nested?.sellerName,
     buyerName: row.buyer_name ?? row.buyer ?? row.buyerName ?? nested?.buyerName,
+    brokerName:
+      row.broker_name ??
+      row.brokerName ??
+      nested?.brokerName ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.brokerName ??
+      "",
     sellerEmail: row.seller_email ?? row.sellerEmail ?? nested?.sellerEmail ?? "",
     buyerEmail: row.buyer_email ?? row.buyerEmail ?? nested?.buyerEmail ?? "",
     brokerEmail: row.broker_email ?? row.brokerEmail ?? nested?.brokerEmail ?? "",

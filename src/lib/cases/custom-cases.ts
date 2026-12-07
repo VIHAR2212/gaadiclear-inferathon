@@ -15,6 +15,7 @@ import {
 import { SIE_MODELS } from "@/lib/sie/client";
 import type { OfficialReceiptRecord } from "@/lib/receipts/email-receipts";
 import {
+  formatIndianPlate,
   hasVerifiedInsuranceArtifact,
   hasVerifiedPucArtifact,
 } from "@/lib/ui/plain-labels";
@@ -62,11 +63,58 @@ export const DEMO_CASE_PARTIES: Record<string, CasePartySummary> = {
   },
 };
 
-export type CreatorRole = "broker" | "buyer";
+export type CreatorRole = "broker" | "buyer" | "seller";
 export type JoinRole = "buyer" | "seller";
 export type ActiveDealRole = "broker" | "buyer" | "seller";
 export type DealParticipantRole = "creator" | "buyer" | "seller" | "viewer";
 export type DealCompletionStatus = "ACTIVE" | "SOLD";
+
+/**
+ * Normalizes any Indian vehicle registration plate by uppercasing and stripping all
+ * spaces/punctuation so "MH 12 DE 1203" and "MH12DE1203" compare as identical.
+ */
+export function normalizeVehiclePlateKey(raw: string): string {
+  return (raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/**
+ * Standard conflict message shown whenever a user tries to create a second Deal Room
+ * for a vehicle registration number that already has an active case.
+ */
+export function buildDuplicateVehicleError(vehicleNumber: string): string {
+  const formatted = formatIndianPlate(normalizeVehiclePlateKey(vehicleNumber) || vehicleNumber);
+  return `Case already exists for car number ${formatted}. Each vehicle can only have one active Deal Room—ask the creator for the 10-character Share Code to join.`;
+}
+
+/**
+ * Checks whether a normalized registration plate already exists in any built-in demo case
+ * or any existing custom deal case across all users. Returns the matched normalized plate
+ * if found, or null when the vehicle number is free.
+ */
+export function findExistingVehiclePlateMatch(
+  vehicleNumber: string,
+  existingCustomCases: readonly Pick<CustomCaseRecord, "vehicleNumber">[],
+  includeBuiltInDemos = true
+): string | null {
+  const normalizedTarget = normalizeVehiclePlateKey(vehicleNumber);
+  if (!normalizedTarget) return null;
+
+  if (includeBuiltInDemos) {
+    for (const demo of Object.values(DEMO_CASE_PARTIES)) {
+      if (normalizeVehiclePlateKey(demo.vehicleNumber) === normalizedTarget) {
+        return normalizedTarget;
+      }
+    }
+  }
+
+  for (const item of existingCustomCases) {
+    if (normalizeVehiclePlateKey(item.vehicleNumber) === normalizedTarget) {
+      return normalizedTarget;
+    }
+  }
+
+  return null;
+}
 
 export interface VerifiedDocsSnapshot {
   rcVerified: boolean;
@@ -90,6 +138,7 @@ export interface CustomCaseRecord {
   carName: string;
   sellerName: string;
   buyerName: string;
+  brokerName?: string;
   sellerEmail?: string;
   buyerEmail?: string;
   brokerEmail?: string;
@@ -126,8 +175,9 @@ export interface CustomCaseRecord {
 export interface NewCustomCaseInput {
   vehicleNumber: string;
   carName: string;
-  sellerName: string;
-  buyerName: string;
+  sellerName?: string;
+  buyerName?: string;
+  brokerName?: string;
   sellerEmail?: string;
   buyerEmail?: string;
   brokerEmail?: string;
@@ -137,6 +187,7 @@ export interface NewCustomCaseInput {
   creatorRole?: CreatorRole;
   userId?: string;
   userEmail?: string;
+  userName?: string;
   buyerCanEdit?: boolean;
   sellerCanEdit?: boolean;
 }
@@ -443,7 +494,11 @@ export function resolveActiveDealRole(
     return "buyer";
   }
   if (record.userId && record.userId === uid) {
-    return record.creatorRole === "buyer" ? "buyer" : "broker";
+    return record.creatorRole === "buyer"
+      ? "buyer"
+      : record.creatorRole === "seller"
+      ? "seller"
+      : "broker";
   }
   if (record.sellerUserId && record.sellerUserId === uid) return "seller";
   if (record.buyerUserId && record.buyerUserId === uid) return "buyer";
@@ -462,7 +517,13 @@ export function resolveServerDealRole(
   const uid = userId?.trim() || "";
   if (!record.userId) return "broker";
   if (!uid) return null;
-  if (record.userId === uid) return record.creatorRole === "buyer" ? "buyer" : "broker";
+  if (record.userId === uid) {
+    return record.creatorRole === "buyer"
+      ? "buyer"
+      : record.creatorRole === "seller"
+      ? "seller"
+      : "broker";
+  }
   if (record.buyerUserId === uid) return "buyer";
   if (record.sellerUserId === uid) return "seller";
   return null;
@@ -550,6 +611,7 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
   const carName = sanitizeShortText(obj.carName, 90);
   const sellerName = sanitizeShortText(obj.sellerName, 80);
   const buyerName = sanitizeShortText(obj.buyerName, 80);
+  const brokerName = sanitizeShortText(obj.brokerName ?? obj.broker_name, 80);
   if (!carName || !sellerName || !buyerName) return null;
 
   const agreedPriceInr = Number(obj.agreedPriceInr);
@@ -576,7 +638,8 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
   const userId = sanitizeShortText(obj.userId ?? obj.user_id, 120);
   const userEmail = sanitizeShortText(obj.userEmail ?? obj.user_email, 160).toLowerCase();
   const rawRole = String(obj.creatorRole ?? obj.creator_role ?? "broker").toLowerCase();
-  const creatorRole: CreatorRole = rawRole === "buyer" ? "buyer" : "broker";
+  const creatorRole: CreatorRole =
+    rawRole === "buyer" ? "buyer" : rawRole === "seller" ? "seller" : "broker";
 
   const rawShareCode =
     typeof obj.shareCode === "string"
@@ -592,15 +655,19 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
   const rawBuyerUserId = sanitizeShortText(obj.buyerUserId ?? obj.buyer_user_id, 120);
   const rawSellerUserId = sanitizeShortText(obj.sellerUserId ?? obj.seller_user_id, 120);
   const buyerUserId = rawBuyerUserId || (creatorRole === "buyer" && userId ? userId : null);
-  const sellerUserId = rawSellerUserId || null;
+  const sellerUserId = rawSellerUserId || (creatorRole === "seller" && userId ? userId : null);
 
   const rawBuyerCanEdit = obj.buyerCanEdit ?? obj.buyer_can_edit;
   const rawSellerCanEdit = obj.sellerCanEdit ?? obj.seller_can_edit;
   const buyerCanEdit = typeof rawBuyerCanEdit === "boolean" ? rawBuyerCanEdit : true;
   const sellerCanEdit = typeof rawSellerCanEdit === "boolean" ? rawSellerCanEdit : false;
 
-  const sellerEmail = sanitizeOptionalEmail(obj.sellerEmail ?? obj.seller_email);
-  const buyerEmail = sanitizeOptionalEmail(obj.buyerEmail ?? obj.buyer_email);
+  const sellerEmail = sanitizeOptionalEmail(
+    obj.sellerEmail ?? obj.seller_email ?? (creatorRole === "seller" ? userEmail : "")
+  );
+  const buyerEmail = sanitizeOptionalEmail(
+    obj.buyerEmail ?? obj.buyer_email ?? (creatorRole === "buyer" ? userEmail : "")
+  );
   const brokerEmail = sanitizeOptionalEmail(
     obj.brokerEmail ?? obj.broker_email ?? (creatorRole === "broker" ? userEmail : "")
   );
@@ -692,6 +759,7 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     carName,
     sellerName,
     buyerName,
+    ...(brokerName ? { brokerName } : {}),
     ...(sellerEmail ? { sellerEmail } : {}),
     ...(buyerEmail ? { buyerEmail } : {}),
     ...(brokerEmail ? { brokerEmail } : {}),
@@ -736,11 +804,39 @@ export function createCustomCaseRecord(
   existing: readonly CustomCaseRecord[]
 ): CustomCaseRecord | null {
   const nextNumber = getNextCustomCaseNumber(existing);
-  const creatorRole: CreatorRole = input.creatorRole === "buyer" ? "buyer" : "broker";
+  const creatorRole: CreatorRole =
+    input.creatorRole === "buyer"
+      ? "buyer"
+      : input.creatorRole === "seller"
+      ? "seller"
+      : "broker";
   const userId = (input.userId || "").trim();
   const userEmail = (input.userEmail || "").trim().toLowerCase();
-  const sellerEmail = sanitizeOptionalEmail(input.sellerEmail);
-  const buyerEmail = sanitizeOptionalEmail(input.buyerEmail);
+  const creatorDisplayName = sanitizeShortText(input.userName, 80);
+
+  const sellerName =
+    creatorRole === "seller" && creatorDisplayName
+      ? creatorDisplayName
+      : sanitizeShortText(input.sellerName, 80) ||
+        (creatorRole === "seller" ? creatorDisplayName : "") ||
+        "Pending Seller (Share Code)";
+  const buyerName =
+    creatorRole === "buyer" && creatorDisplayName
+      ? creatorDisplayName
+      : sanitizeShortText(input.buyerName, 80) ||
+        (creatorRole === "buyer" ? creatorDisplayName : "") ||
+        "Pending Buyer (Share Code)";
+  const brokerName =
+    creatorRole === "broker" && creatorDisplayName
+      ? creatorDisplayName
+      : sanitizeShortText(input.brokerName, 80);
+
+  const sellerEmail = sanitizeOptionalEmail(
+    input.sellerEmail || (creatorRole === "seller" ? userEmail : "")
+  );
+  const buyerEmail = sanitizeOptionalEmail(
+    input.buyerEmail || (creatorRole === "buyer" ? userEmail : "")
+  );
   const brokerEmail = sanitizeOptionalEmail(
     input.brokerEmail || (creatorRole === "broker" ? userEmail : "")
   );
@@ -756,8 +852,9 @@ export function createCustomCaseRecord(
     title: "Custom Escrow Deal",
     vehicleNumber: input.vehicleNumber,
     carName: input.carName,
-    sellerName: input.sellerName,
-    buyerName: input.buyerName,
+    sellerName,
+    buyerName,
+    ...(brokerName ? { brokerName } : {}),
     ...(sellerEmail ? { sellerEmail } : {}),
     ...(buyerEmail ? { buyerEmail } : {}),
     ...(brokerEmail ? { brokerEmail } : {}),
@@ -770,7 +867,7 @@ export function createCustomCaseRecord(
     creatorRole,
     shareCode,
     buyerUserId: creatorRole === "buyer" && userId ? userId : null,
-    sellerUserId: null,
+    sellerUserId: creatorRole === "seller" && userId ? userId : null,
     buyerCanEdit: input.buyerCanEdit ?? true,
     sellerCanEdit: input.sellerCanEdit ?? false,
   };

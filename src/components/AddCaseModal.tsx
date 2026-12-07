@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Check, Loader2, Search, ShieldCheck, X } from "lucide-react";
+import { Check, Loader2, Search, ShieldCheck, UserCheck, X } from "lucide-react";
 import { CreatorRole, NewCustomCaseInput } from "@/lib/cases/custom-cases";
 import { parseFlexibleIndianPlate } from "@/lib/rto/kundli";
 import { formatIndianPlate } from "@/lib/ui/plain-labels";
@@ -9,6 +9,7 @@ import { formatIndianPlate } from "@/lib/ui/plain-labels";
 interface AddCaseModalProps {
   open: boolean;
   nextCaseNumber: number;
+  loggedInDisplayName: string;
   defaultBrokerEmail?: string;
   onClose: () => void;
   onSubmit: (
@@ -25,6 +26,7 @@ const CREATION_PROGRESS_STEPS = [
 export function AddCaseModal({
   open,
   nextCaseNumber,
+  loggedInDisplayName,
   defaultBrokerEmail = "",
   onClose,
   onSubmit,
@@ -32,8 +34,7 @@ export function AddCaseModal({
   const [creatorRole, setCreatorRole] = useState<CreatorRole>("broker");
   const [vehicleNumber, setVehicleNumber] = useState("");
   const [carName, setCarName] = useState("");
-  const [sellerName, setSellerName] = useState("");
-  const [buyerName, setBuyerName] = useState("");
+  const [fetchedRtoOwnerName, setFetchedRtoOwnerName] = useState("");
   const [sellerEmail, setSellerEmail] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
   const [brokerEmail, setBrokerEmail] = useState(defaultBrokerEmail);
@@ -110,7 +111,7 @@ export function AddCaseModal({
         setCarName(data.kundli.carModel);
       }
       if (data.kundli.ownerName) {
-        setSellerName(data.kundli.ownerName);
+        setFetchedRtoOwnerName(data.kundli.ownerName);
       }
       const loanPart = data.kundli.loanActive
         ? `Active loan: ${data.kundli.hypothecationBank}`
@@ -137,14 +138,6 @@ export function AddCaseModal({
       setError("Please enter the Car Model & Year.");
       return;
     }
-    if (!sellerName.trim()) {
-      setError("Please enter the Seller Name.");
-      return;
-    }
-    if (!buyerName.trim()) {
-      setError("Please enter the Buyer Name.");
-      return;
-    }
 
     const price = Number(agreedPriceInr);
     const token = Number(tokenPaidInr || 0);
@@ -157,6 +150,15 @@ export function AddCaseModal({
       return;
     }
 
+    const cleanActorName = loggedInDisplayName.trim();
+    const resolvedSellerName =
+      creatorRole === "seller"
+        ? cleanActorName
+        : fetchedRtoOwnerName.trim() || "Pending Seller (Share Code)";
+    const resolvedBuyerName =
+      creatorRole === "buyer" ? cleanActorName : "Pending Buyer (Share Code)";
+    const resolvedBrokerName = creatorRole === "broker" ? cleanActorName : undefined;
+
     setError(null);
     setCreatingCaseNumber(nextCaseNumber);
     setCreating(true);
@@ -164,11 +166,22 @@ export function AddCaseModal({
       const outcome = await onSubmit({
         vehicleNumber: parsedPlate.canonical,
         carName: carName.trim(),
-        sellerName: sellerName.trim(),
-        buyerName: buyerName.trim(),
-        sellerEmail: sellerEmail.trim().toLowerCase() || undefined,
-        buyerEmail: buyerEmail.trim().toLowerCase() || undefined,
-        brokerEmail: brokerEmail.trim().toLowerCase() || undefined,
+        sellerName: resolvedSellerName,
+        buyerName: resolvedBuyerName,
+        ...(resolvedBrokerName ? { brokerName: resolvedBrokerName } : {}),
+        userName: cleanActorName || undefined,
+        sellerEmail:
+          sellerEmail.trim().toLowerCase() ||
+          (creatorRole === "seller" ? defaultBrokerEmail.trim().toLowerCase() : "") ||
+          undefined,
+        buyerEmail:
+          buyerEmail.trim().toLowerCase() ||
+          (creatorRole === "buyer" ? defaultBrokerEmail.trim().toLowerCase() : "") ||
+          undefined,
+        brokerEmail:
+          brokerEmail.trim().toLowerCase() ||
+          (creatorRole === "broker" ? defaultBrokerEmail.trim().toLowerCase() : "") ||
+          undefined,
         agreedPriceInr: Math.round(price),
         tokenPaidInr: Math.round(token),
         sellerNote: sellerNote.trim(),
@@ -184,8 +197,7 @@ export function AddCaseModal({
       setCreatorRole("broker");
       setVehicleNumber("");
       setCarName("");
-      setSellerName("");
-      setBuyerName("");
+      setFetchedRtoOwnerName("");
       setSellerEmail("");
       setBuyerEmail("");
       setBrokerEmail(defaultBrokerEmail);
@@ -307,35 +319,66 @@ export function AddCaseModal({
         </div>
 
         <form onSubmit={handleFormSubmit} className="space-y-3.5">
+          {/* Read-only Signed-in User Identity Pill */}
+          {loggedInDisplayName && (
+            <div
+              data-testid="create-modal-signed-in-pill"
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] text-[12px]"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] min-w-0">
+                <UserCheck className="w-3.5 h-3.5 text-[#10b981] shrink-0" aria-hidden="true" />
+                <span className="shrink-0">Signed in as:</span>
+                <strong className="font-semibold text-[var(--ink-primary)] truncate">
+                  {loggedInDisplayName}
+                </strong>
+              </span>
+              <span className="text-[10.5px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)] shrink-0">
+                Auto-assigned
+              </span>
+            </div>
+          )}
+
           {/* Creator Role Picker */}
           <div>
             <span className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5">
               Creating Deal As
             </span>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 aria-pressed={creatorRole === "broker"}
                 onClick={() => setCreatorRole("broker")}
-                className={`h-9 px-3 rounded-lg border text-[12.5px] font-medium transition-colors ${
+                className={`h-9 px-2.5 rounded-lg border text-[12.5px] font-medium transition-colors ${
                   creatorRole === "broker"
                     ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
                     : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 }`}
               >
-                Broker / Agent
+                Broker
               </button>
               <button
                 type="button"
                 aria-pressed={creatorRole === "buyer"}
                 onClick={() => setCreatorRole("buyer")}
-                className={`h-9 px-3 rounded-lg border text-[12.5px] font-medium transition-colors ${
+                className={`h-9 px-2.5 rounded-lg border text-[12.5px] font-medium transition-colors ${
                   creatorRole === "buyer"
                     ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
                     : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 }`}
               >
                 Buyer
+              </button>
+              <button
+                type="button"
+                aria-pressed={creatorRole === "seller"}
+                onClick={() => setCreatorRole("seller")}
+                className={`h-9 px-2.5 rounded-lg border text-[12.5px] font-medium transition-colors ${
+                  creatorRole === "seller"
+                    ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
+                    : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                Seller
               </button>
             </div>
           </div>
@@ -401,45 +444,6 @@ export function AddCaseModal({
               required
               className={inputClass}
             />
-          </div>
-
-          {/* Seller Name & Buyer Name */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="new-case-seller-name"
-                className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5"
-              >
-                Seller Name
-              </label>
-              <input
-                id="new-case-seller-name"
-                type="text"
-                value={sellerName}
-                onChange={(e) => setSellerName(e.target.value)}
-                placeholder="Vikram Kulkarni"
-                required
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="new-case-buyer-name"
-                className="block text-[12px] font-medium text-[var(--ink-secondary)] mb-1.5"
-              >
-                Buyer Name
-              </label>
-              <input
-                id="new-case-buyer-name"
-                type="text"
-                value={buyerName}
-                onChange={(e) => setBuyerName(e.target.value)}
-                placeholder="Aarav Mehta"
-                required
-                className={inputClass}
-              />
-            </div>
           </div>
 
           {/* Deal Price & Token Paid */}
@@ -566,6 +570,7 @@ export function AddCaseModal({
           {error && (
             <div
               role="alert"
+              data-testid="create-case-error-banner"
               className="rounded-lg bg-[var(--danger-bg)] border border-[var(--danger-ink)]/30 px-3 py-2 text-[12px] font-medium text-[var(--danger-ink)]"
             >
               {error}

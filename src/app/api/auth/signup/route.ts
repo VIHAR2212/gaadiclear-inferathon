@@ -11,6 +11,10 @@ import {
   STRONG_PASSWORD_HINT,
 } from "@/lib/auth/validation";
 import { sanitizePersonName } from "@/lib/auth/pending-redirect";
+import {
+  buildEmailCallbackUrl,
+  resolveRequestPublicOrigin,
+} from "@/lib/auth/callback-helpers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -134,12 +138,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const anonClient = createClient(url, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       });
-      const origin = req.nextUrl?.origin;
+      const publicOrigin = resolveRequestPublicOrigin(req.headers, req.nextUrl?.origin);
+      const emailRedirectTo = publicOrigin ? buildEmailCallbackUrl(publicOrigin) : undefined;
       const { data, error } = await anonClient.auth.signUp({
         email,
         password,
         options: {
-          ...(origin ? { emailRedirectTo: origin } : {}),
+          ...(emailRedirectTo ? { emailRedirectTo } : {}),
           data: userMetadata,
         },
       });

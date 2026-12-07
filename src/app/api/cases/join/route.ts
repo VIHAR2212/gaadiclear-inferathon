@@ -18,6 +18,7 @@ import {
 } from "@/lib/db/supabase";
 import { signCaseRecord } from "@/lib/security/case-record-signature";
 import { rateLimitOrNull } from "@/lib/security/rate-limit";
+import { isGenericPartyPlaceholder } from "@/lib/auth/display-name";
 
 /**
  * Unsigned demo actors may only join deals created by other demo actors, never a deal
@@ -147,6 +148,8 @@ export async function POST(req: NextRequest) {
       code?: string;
       role?: string;
       userId?: string;
+      userEmail?: string;
+      userName?: string;
     } | null;
 
     if (!body || typeof body !== "object") {
@@ -156,7 +159,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const actor = await resolveRequestActor(req, body.userId);
+    const actor = await resolveRequestActor(req, body.userId, body.userEmail, body.userName);
     if (actor.rejectedUnsignedIdentity || !actor.userId) {
       return unauthenticatedResponse();
     }
@@ -209,12 +212,36 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const joiningDisplayName = actor.displayName.trim();
+    const shouldUpdateBuyerName =
+      !isCreator &&
+      role === "buyer" &&
+      Boolean(joiningDisplayName) &&
+      (record.buyerUserId !== actorId ||
+        isGenericPartyPlaceholder(record.buyerName) ||
+        record.buyerName !== joiningDisplayName);
+    const shouldUpdateSellerName =
+      !isCreator &&
+      role === "seller" &&
+      Boolean(joiningDisplayName) &&
+      (record.sellerUserId !== actorId ||
+        isGenericPartyPlaceholder(record.sellerName) ||
+        record.sellerName !== joiningDisplayName);
+
     const updated: CustomCaseRecord = isCreator
       ? record
       : {
           ...record,
           buyerUserId: role === "buyer" ? actorId : record.buyerUserId,
           sellerUserId: role === "seller" ? actorId : record.sellerUserId,
+          buyerName: shouldUpdateBuyerName ? joiningDisplayName : record.buyerName,
+          sellerName: shouldUpdateSellerName ? joiningDisplayName : record.sellerName,
+          ...(role === "buyer" && actor.userEmail && !record.buyerEmail
+            ? { buyerEmail: actor.userEmail }
+            : {}),
+          ...(role === "seller" && actor.userEmail && !record.sellerEmail
+            ? { sellerEmail: actor.userEmail }
+            : {}),
         };
 
     const supabase = getSupabaseAdminClient();
@@ -222,14 +249,51 @@ export async function POST(req: NextRequest) {
       try {
         const availableCols = await getDealCasesTableColumns();
         const slotColumn = role === "buyer" ? "buyer_user_id" : "seller_user_id";
+        const nameColumn =
+          role === "buyer"
+            ? availableCols?.has("buyer_name")
+              ? "buyer_name"
+              : availableCols?.has("buyer")
+              ? "buyer"
+              : null
+            : availableCols?.has("seller_name")
+            ? "seller_name"
+            : availableCols?.has("seller")
+            ? "seller"
+            : null;
+        const emailColumn =
+          role === "buyer"
+            ? availableCols?.has("buyer_email")
+              ? "buyer_email"
+              : null
+            : availableCols?.has("seller_email")
+            ? "seller_email"
+            : null;
         const alreadyMine =
           role === "buyer" ? record.buyerUserId === actorId : record.sellerUserId === actorId;
+
+        const patchPayload: Record<string, unknown> = { [slotColumn]: actorId };
+        if (nameColumn && joiningDisplayName) {
+          patchPayload[nameColumn] = joiningDisplayName;
+        }
+        if (emailColumn && actor.userEmail) {
+          const existingEmail = role === "buyer" ? record.buyerEmail : record.sellerEmail;
+          if (!existingEmail) {
+            patchPayload[emailColumn] = actor.userEmail;
+          }
+        }
+        for (const jsonCol of ["payload", "deal_data", "case_data", "metadata", "data"]) {
+          if (availableCols?.has(jsonCol)) {
+            patchPayload[jsonCol] = updated;
+            break;
+          }
+        }
 
         if (availableCols?.has(slotColumn) && !alreadyMine) {
           // Atomic claim: only succeeds while the slot is still empty
           const { data: claimed, error: claimErr } = await supabase
             .from("deal_cases")
-            .update({ [slotColumn]: actorId })
+            .update(patchPayload)
             .eq("id", record.id)
             .is(slotColumn, null)
             .select("*");
@@ -256,6 +320,43 @@ export async function POST(req: NextRequest) {
             joinedAs: role,
             persisted: "supabase",
           });
+        }
+
+        if (alreadyMine && (shouldUpdateBuyerName || shouldUpdateSellerName)) {
+          const nameUpdatePayload: Record<string, unknown> = {};
+          if (nameColumn && joiningDisplayName) {
+            nameUpdatePayload[nameColumn] = joiningDisplayName;
+          }
+          if (emailColumn && actor.userEmail) {
+            const existingEmail = role === "buyer" ? record.buyerEmail : record.sellerEmail;
+            if (!existingEmail) {
+              nameUpdatePayload[emailColumn] = actor.userEmail;
+            }
+          }
+          for (const jsonCol of ["payload", "deal_data", "case_data", "metadata", "data"]) {
+            if (availableCols?.has(jsonCol)) {
+              nameUpdatePayload[jsonCol] = updated;
+              break;
+            }
+          }
+          if (Object.keys(nameUpdatePayload).length > 0) {
+            const { data: synced } = await supabase
+              .from("deal_cases")
+              .update(nameUpdatePayload)
+              .eq("id", record.id)
+              .eq(slotColumn, actorId)
+              .select("*")
+              .maybeSingle();
+            if (synced) {
+              return NextResponse.json({
+                ok: true,
+                case: mapDbRowToCustomCase(synced) ?? updated,
+                role,
+                joinedAs: role,
+                persisted: "supabase",
+              });
+            }
+          }
         }
 
         if (!alreadyMine) {

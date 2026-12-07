@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { KeyRound, Lock, ShieldCheck, X } from "lucide-react";
+import { KeyRound, Lock, ShieldCheck, UserCheck, X } from "lucide-react";
 import {
   isValidShareCode,
   JoinRole,
@@ -11,6 +11,7 @@ import {
 interface JoinCaseModalProps {
   open: boolean;
   isAuthenticated?: boolean;
+  loggedInDisplayName?: string;
   onRequireSignIn?: () => void;
   onClose: () => void;
   onJoin: (shareCode: string, role: JoinRole) => Promise<{ ok: boolean; error?: string }>;
@@ -19,6 +20,7 @@ interface JoinCaseModalProps {
 export function JoinCaseModal({
   open,
   isAuthenticated = true,
+  loggedInDisplayName = "",
   onRequireSignIn,
   onClose,
   onJoin,
@@ -159,6 +161,24 @@ export function JoinCaseModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
+            {loggedInDisplayName && (
+              <div
+                data-testid="join-modal-signed-in-pill"
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] text-[12px]"
+              >
+                <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] min-w-0">
+                  <UserCheck className="w-3.5 h-3.5 text-[#10b981] shrink-0" aria-hidden="true" />
+                  <span className="shrink-0">Signed in as:</span>
+                  <strong className="font-semibold text-[var(--ink-primary)] truncate">
+                    {loggedInDisplayName}
+                  </strong>
+                </span>
+                <span className="text-[10.5px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)] shrink-0">
+                  Verified
+                </span>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label
                 htmlFor="join-share-code"

@@ -2823,7 +2823,7 @@ test("Form 35 NOC, Insurance & PUC Upload Sync: binary PDF uploads immediately v
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          vehicleNumber: "MH 02 EX 9012",
+          vehicleNumber: "MH 14 TR 5509",
           carName: "Tata Nexon XZ+ 2022",
           sellerName: "Vivek Nair",
           buyerName: "Rohit Sharma",
@@ -3974,3 +3974,285 @@ test("Real generated PDFs (LuaTeX, compressed CID fonts): RC, Form 35 NOC, Insur
     else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   }
 });
+
+test("Supabase Email Callback Redirect & 7-Slide Pitch Deck: never hardcodes localhost, parses query/hash params safely, and verifies 7-slide PPTX", async () => {
+  const {
+    buildEmailCallbackUrl,
+    classifyCallbackError,
+    parseAuthCallbackParams,
+    resolveRequestPublicOrigin,
+  } = await import("./auth/callback-helpers");
+
+  // 1. Dynamic live origin callback builder (blocks javascript:/invalid schemes)
+  assert.equal(
+    buildEmailCallbackUrl("https://gaadiclear-inferathon.vercel.app"),
+    "https://gaadiclear-inferathon.vercel.app/auth/callback"
+  );
+  assert.equal(buildEmailCallbackUrl("javascript:alert(1)"), "/auth/callback");
+  assert.equal(buildEmailCallbackUrl(""), "/auth/callback");
+
+  // 2. Reverse-proxy origin resolution prefers live forwarded domain over localhost:3000
+  const proxyHeaders = new Headers({
+    "x-forwarded-host": "gaadiclear-inferathon.vercel.app",
+    "x-forwarded-proto": "https",
+    host: "localhost:3000",
+  });
+  assert.equal(
+    resolveRequestPublicOrigin(proxyHeaders, "http://localhost:3000"),
+    "https://gaadiclear-inferathon.vercel.app"
+  );
+
+  // Blocks spoofed external Origin header when Host does not match
+  const spoofedHeaders = new Headers({
+    host: "localhost:3000",
+    origin: "https://evil-phishing.example",
+  });
+  assert.equal(
+    resolveRequestPublicOrigin(spoofedHeaders, "http://localhost:3000", null),
+    "http://localhost:3000"
+  );
+
+  // 3. Parses both query (?code=, ?token_hash=&type=signup) and hash (#access_token=)
+  assert.deepEqual(parseAuthCallbackParams("?code=abc123&type=signup", ""), {
+    code: "abc123",
+    type: "signup",
+  });
+  assert.deepEqual(
+    parseAuthCallbackParams("?token_hash=th_99&type=invalid_type", "#access_token=at1&refresh_token=rt1"),
+    {
+      tokenHash: "th_99",
+      accessToken: "at1",
+      refreshToken: "rt1",
+    }
+  );
+
+  // 4. Error classification distinguishes cross-browser PKCE vs expired link
+  assert.equal(
+    classifyCallbackError({ message: "both auth code and code verifier should be non-empty" }),
+    "cross_browser"
+  );
+  assert.equal(
+    classifyCallbackError({
+      error: "access_denied",
+      errorCode: "otp_expired",
+      errorDescription: "Email link is invalid or has expired",
+    }),
+    "expired"
+  );
+
+  // 5. Verify generated PPTX exists and contains exactly 7 slides (slide1..slide7, no slide8)
+  const pptxPath = path.join(process.cwd(), "public/GaadiClear-Pitch-Deck.pptx");
+  assert.equal(fs.existsSync(pptxPath), true, "GaadiClear-Pitch-Deck.pptx must exist");
+  const pptxBytes = fs.readFileSync(pptxPath);
+  const pptxLatin1 = pptxBytes.toString("latin1");
+  for (let i = 1; i <= 7; i++) {
+    assert.ok(
+      pptxLatin1.includes(`ppt/slides/slide${i}.xml`),
+      `Missing ppt/slides/slide${i}.xml in generated PPTX`
+    );
+  }
+  assert.equal(
+    pptxLatin1.includes("ppt/slides/slide8.xml"),
+    false,
+    "Generated PPTX must contain exactly 7 slides, not 8+"
+  );
+});
+
+test("One Case Per Vehicle (HTTP 409) & Auto-Bound Logged-In Display Names Across Create and Share-Code Join", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  const { resolveUserDisplayName, formatEmailUsernameFallback } = await import("./auth/display-name");
+  const { normalizeVehiclePlateKey, buildDuplicateVehicleError } = await import("./cases/custom-cases");
+  const { POST: joinPost } = await import("../app/api/cases/join/route");
+
+  const createdIds: Array<{ id: string; userId: string }> = [];
+
+  try {
+    // 1. Display name resolution precedence (never hardcoded)
+    assert.equal(
+      resolveUserDisplayName({
+        email: "pranu0022@gmail.com",
+        user_metadata: { full_name: "Pranav Kulkarni", first_name: "Pranav", last_name: "K" },
+      }),
+      "Pranav Kulkarni"
+    );
+    assert.equal(
+      resolveUserDisplayName({
+        email: "sneha.patil@example.in",
+        user_metadata: { first_name: "Sneha", last_name: "Patil" },
+      }),
+      "Sneha Patil"
+    );
+    assert.equal(
+      resolveUserDisplayName({ email: "rohit.sharma_99@gmail.com" }),
+      "Rohit Sharma 99"
+    );
+    assert.equal(formatEmailUsernameFallback("ananya.nair@example.com"), "Ananya Nair");
+
+    // 2. Plate normalization treats spaces, hyphens, and casing identically
+    assert.equal(normalizeVehiclePlateKey("mh 12-de 1203"), "MH12DE1203");
+    assert.equal(normalizeVehiclePlateKey("MH12DE1203"), "MH12DE1203");
+    assert.equal(
+      buildDuplicateVehicleError("MH12AB4589"),
+      "Case already exists for car number MH 12 AB 4589. Each vehicle can only have one active Deal Room—ask the creator for the 10-character Share Code to join."
+    );
+
+    // 3. Built-in demo plate is blocked with HTTP 409 Conflict
+    const demoDupRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "mh12ab4589",
+          carName: "Hyundai i20 Asta 2021",
+          agreedPriceInr: 450000,
+          tokenPaidInr: 25000,
+          creatorRole: "buyer",
+          userId: "user-dup-check-1",
+          userName: "Pranav Kulkarni",
+        }),
+      })
+    );
+    assert.equal(demoDupRes.status, 409);
+    const demoDupBody = await demoDupRes.json();
+    assert.equal(demoDupBody.code, "DUPLICATE_VEHICLE");
+    assert.match(demoDupBody.error, /Case already exists for car number MH 12 AB 4589/i);
+
+    // 4. Create fresh case as Buyer with NO manual buyerName/sellerName -> auto-binds buyerName to logged-in userName
+    const buyerCreateRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "GJ 01 XY 8821",
+          carName: "Honda City VX (2022)",
+          agreedPriceInr: 1150000,
+          tokenPaidInr: 50000,
+          creatorRole: "buyer",
+          userId: "user-auto-buyer-1",
+          userEmail: "pranav@example.in",
+          userName: "Pranav Kulkarni",
+        }),
+      })
+    );
+    assert.equal(buyerCreateRes.status, 201);
+    const buyerCreated = await buyerCreateRes.json();
+    createdIds.push({ id: buyerCreated.case.id, userId: "user-auto-buyer-1" });
+    assert.equal(buyerCreated.case.buyerName, "Pranav Kulkarni");
+    assert.equal(buyerCreated.case.creatorRole, "buyer");
+    assert.equal(buyerCreated.case.buyerUserId, "user-auto-buyer-1");
+
+    // 5. Second user trying to create another case for GJ01XY8821 (no spaces) is blocked with HTTP 409
+    const secondUserDupRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "gj01xy8821",
+          carName: "Honda City VX (2022)",
+          agreedPriceInr: 1120000,
+          tokenPaidInr: 25000,
+          creatorRole: "seller",
+          userId: "user-auto-seller-2",
+          userEmail: "vikram@example.in",
+          userName: "Vikram Deshmukh",
+        }),
+      })
+    );
+    assert.equal(secondUserDupRes.status, 409);
+    const secondUserDupBody = await secondUserDupRes.json();
+    assert.equal(secondUserDupBody.code, "DUPLICATE_VEHICLE");
+    assert.equal(
+      secondUserDupBody.error,
+      "Case already exists for car number GJ 01 XY 8821. Each vehicle can only have one active Deal Room—ask the creator for the 10-character Share Code to join."
+    );
+    // Security check: 409 must never leak the original creator's share code or email
+    assert.equal(secondUserDupBody.shareCode, undefined);
+    assert.equal(JSON.stringify(secondUserDupBody).includes(buyerCreated.case.shareCode), false);
+    assert.equal(JSON.stringify(secondUserDupBody).includes("pranav@example.in"), false);
+
+    // 6. Second user joins via 10-char Share Code as Seller -> auto-saves their logged-in name as sellerName
+    const joinRes = await joinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode: buyerCreated.case.shareCode,
+          role: "seller",
+          userId: "user-auto-seller-2",
+          userEmail: "vikram@example.in",
+          userName: "Vikram Deshmukh",
+        }),
+      })
+    );
+    assert.equal(joinRes.status, 200);
+    const joinedData = await joinRes.json();
+    assert.equal(joinedData.case.sellerName, "Vikram Deshmukh");
+    assert.equal(joinedData.case.sellerUserId, "user-auto-seller-2");
+    assert.equal(joinedData.case.buyerName, "Pranav Kulkarni");
+
+    // 7. Create case as Seller and as Broker -> auto-binds sellerName / brokerName respectively
+    const sellerCreateRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "KA 03 PQ 7742",
+          carName: "Tata Safari XZ (2023)",
+          agreedPriceInr: 1850000,
+          tokenPaidInr: 100000,
+          creatorRole: "seller",
+          userId: "user-auto-seller-3",
+          userEmail: "meera@example.in",
+          userName: "Meera Iyer",
+        }),
+      })
+    );
+    assert.equal(sellerCreateRes.status, 201);
+    const sellerCreated = await sellerCreateRes.json();
+    createdIds.push({ id: sellerCreated.case.id, userId: "user-auto-seller-3" });
+    assert.equal(sellerCreated.case.creatorRole, "seller");
+    assert.equal(sellerCreated.case.sellerName, "Meera Iyer");
+    assert.equal(sellerCreated.case.sellerUserId, "user-auto-seller-3");
+
+    const brokerCreateRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "TN 09 KL 6618",
+          carName: "Hyundai Creta SX (2022)",
+          agreedPriceInr: 1320000,
+          tokenPaidInr: 50000,
+          creatorRole: "broker",
+          userId: "user-auto-broker-4",
+          userEmail: "arjun.broker@example.in",
+          userName: "Arjun Joshi",
+        }),
+      })
+    );
+    assert.equal(brokerCreateRes.status, 201);
+    const brokerCreated = await brokerCreateRes.json();
+    createdIds.push({ id: brokerCreated.case.id, userId: "user-auto-broker-4" });
+    assert.equal(brokerCreated.case.creatorRole, "broker");
+    assert.equal(brokerCreated.case.brokerName, "Arjun Joshi");
+  } finally {
+    for (const item of createdIds) {
+      await casesDelete(
+        new NextRequest(
+          `http://localhost:3000/api/cases?id=${encodeURIComponent(item.id)}&userId=${encodeURIComponent(item.userId)}`,
+          { method: "DELETE" }
+        )
+      );
+    }
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
+});
+
+

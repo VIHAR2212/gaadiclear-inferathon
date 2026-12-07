@@ -26,10 +26,10 @@ import {
   STRONG_PASSWORD_HINT,
 } from "@/lib/auth/validation";
 import {
-  buildSafeOAuthRedirectUrl,
   PendingDealRedirect,
   sanitizePersonName,
 } from "@/lib/auth/pending-redirect";
+import { buildEmailCallbackUrl } from "@/lib/auth/callback-helpers";
 import { AuthShowcaseReel } from "@/components/AuthShowcaseReel";
 
 interface AuthGateScreenProps {
@@ -162,15 +162,12 @@ export function AuthGateScreen({
         return;
       }
 
-      const redirectTo = buildSafeOAuthRedirectUrl(
-        window.location.origin,
-        pendingRedirect
-      );
+      const emailRedirectTo = buildEmailCallbackUrl(window.location.origin);
       const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
         email: trimmedEmail,
         password,
         options: {
-          emailRedirectTo: redirectTo,
+          emailRedirectTo,
           data: {
             full_name: cleanFull || trimmedEmail.split("@")[0],
             first_name: cleanFirst,
@@ -207,7 +204,7 @@ export function AuthGateScreen({
       }
 
       setInfoMessage(
-        "Check your email to confirm your account, or use 1-Click Demo Access below"
+        `Confirmation link sent to ${trimmedEmail}. Click the link in your inbox, then tap 'Go Back to GaadiClear' to enter.`
       );
       setMode("signin");
     } catch {

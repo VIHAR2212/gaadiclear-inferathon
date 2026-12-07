@@ -172,7 +172,7 @@ export function AuthModal({ open, reason, onClose, onAuthenticated }: AuthModalP
 
       if (signupData.needsEmailConfirmation) {
         setInfoMessage(
-          "Account created! Check your inbox and click the confirmation link, then sign in here."
+          `Confirmation link sent to ${trimmedEmail}. Click the link in your inbox, then tap 'Go Back to GaadiClear' to enter.`
         );
         setMode("signin");
         return;

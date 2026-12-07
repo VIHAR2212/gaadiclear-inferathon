@@ -90,13 +90,16 @@ import {
   PendingDealRedirect,
   savePendingDealRedirect,
 } from "@/lib/auth/pending-redirect";
+import { resolveUserDisplayName } from "@/lib/auth/display-name";
 import {
   ActiveDealRole,
   buildCustomCasePreset,
+  buildDuplicateVehicleError,
   buildVerifiedDocsSnapshot,
   canUserAccessDeal,
   createCustomCaseRecord,
   CustomCaseRecord,
+  findExistingVehiclePlateMatch,
   getCasePartySummary,
   getNextCustomCaseNumber,
   isCustomCaseId,
@@ -107,6 +110,7 @@ import {
   mergeEvidenceLists,
   NewCustomCaseInput,
   normalizeShareCode,
+  normalizeVehiclePlateKey,
   parseCustomCaseRecord,
   resolveActiveDealRole,
   saveCustomCasesToStorage,
@@ -312,10 +316,26 @@ export default function GaadiClearDashboard() {
     return () => controller.abort();
   }, []);
 
-  // Capture and preserve pending ?code= / ?case= / ?role= deep links across login & OAuth redirects
+  // Capture and preserve pending ?code= / ?case= / ?role= deep links across login & OAuth redirects,
+  // and forward any Supabase email confirmation hash/query landed on `/` to `/auth/callback`.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const fromUrl = parsePendingDealRedirect(window.location.search);
+    const rawHash = window.location.hash || "";
+    const rawSearch = window.location.search || "";
+    const hashParams = new URLSearchParams(rawHash.startsWith("#") ? rawHash.slice(1) : rawHash);
+    const searchParams = new URLSearchParams(rawSearch.startsWith("?") ? rawSearch.slice(1) : rawSearch);
+    const isEmailAuthLanding =
+      hashParams.has("error_code") ||
+      hashParams.has("access_token") ||
+      searchParams.get("type") === "signup" ||
+      searchParams.has("token_hash") ||
+      (searchParams.has("error_code") && searchParams.has("error"));
+    if (isEmailAuthLanding) {
+      window.location.replace(`/auth/callback${rawSearch}${rawHash}`);
+      return;
+    }
+
+    const fromUrl = parsePendingDealRedirect(rawSearch);
     if (fromUrl) {
       savePendingDealRedirect(fromUrl);
       setPendingRedirect(fromUrl);
@@ -619,6 +639,11 @@ export default function GaadiClearDashboard() {
     payoutOfficialReceipt,
     selectedPreset,
   ]);
+
+  const loggedInDisplayName = useMemo(
+    () => resolveUserDisplayName(authUser),
+    [authUser]
+  );
 
   const activeDealRole = useMemo<ActiveDealRole>(() => {
     const joinedOverride = selectedPreset ? joinedRoleByCase[selectedPreset.id] ?? null : null;
@@ -1251,10 +1276,23 @@ export default function GaadiClearDashboard() {
   const handleCreateCustomCase = useCallback(
     async (input: NewCustomCaseInput): Promise<{ ok: boolean; error?: string }> => {
       const startedAt = Date.now();
+      const normalizedPlate = normalizeVehiclePlateKey(input.vehicleNumber);
+      const localDuplicate = findExistingVehiclePlateMatch(
+        normalizedPlate,
+        [...loadCustomCasesFromStorage(), ...customCases],
+        true
+      );
+      if (localDuplicate) {
+        const dupMsg = buildDuplicateVehicleError(localDuplicate);
+        toast.error("Duplicate Vehicle Number", dupMsg);
+        return { ok: false, error: dupMsg };
+      }
+
       const enrichedInput: NewCustomCaseInput = {
         ...input,
         userId: authUser?.id,
         userEmail: authUser?.email,
+        userName: loggedInDisplayName || input.userName,
       };
       let savedRecord: CustomCaseRecord | null = null;
       let persistedToCloud = false;
@@ -1277,6 +1315,20 @@ export default function GaadiClearDashboard() {
         if (res.ok && data?.ok && data.case) {
           savedRecord = parseCustomCaseRecord(data.case);
           persistedToCloud = data.persisted === "supabase";
+        } else if (res.status === 409) {
+          const conflictError =
+            typeof data?.error === "string" && data.error.trim()
+              ? data.error.trim()
+              : buildDuplicateVehicleError(normalizedPlate || input.vehicleNumber);
+          toast.error("Duplicate Vehicle Number", conflictError);
+          return { ok: false, error: conflictError };
+        } else if (res.status === 400 || res.status === 401 || res.status === 403) {
+          const rejectedError =
+            typeof data?.error === "string" && data.error.trim()
+              ? data.error.trim()
+              : "Could not create deal case. Please check your details.";
+          toast.error("Could not create case", rejectedError);
+          return { ok: false, error: rejectedError };
         } else if (!res.ok) {
           cloudErrorMessage =
             typeof data?.error === "string" && data.error.trim()
@@ -1312,7 +1364,11 @@ export default function GaadiClearDashboard() {
       );
       const roleScopeId = authUser?.id || "guest";
       const creatorEffectiveRole: ActiveDealRole =
-        created.creatorRole === "buyer" ? "buyer" : "broker";
+        created.creatorRole === "buyer"
+          ? "buyer"
+          : created.creatorRole === "seller"
+          ? "seller"
+          : "broker";
       saveJoinedRoleToStorage(created.id, roleScopeId, creatorEffectiveRole);
       setJoinedRoleByCase((prev) => ({ ...prev, [created.id]: creatorEffectiveRole }));
 
@@ -1329,7 +1385,7 @@ export default function GaadiClearDashboard() {
       setAddModalOpen(false);
       void appendCaseLog({
         caseId: created.id,
-        role: created.creatorRole === "buyer" ? "buyer" : "broker",
+        role: creatorEffectiveRole,
         action: `Created Deal Case ${created.caseNumber} (${created.vehicleNumber})`,
         details: `${created.carName} · Seller: ${created.sellerName} · Buyer: ${created.buyerName} · Price: ${formatInr(created.agreedPriceInr)} · Token: ${formatInr(created.tokenPaidInr)} · Share Code: ${created.shareCode}`,
       });
@@ -1350,7 +1406,7 @@ export default function GaadiClearDashboard() {
       }
       return { ok: true };
     },
-    [appendCaseLog, authUser, customCases, handleSelectCase, toast]
+    [appendCaseLog, authUser, customCases, handleSelectCase, loggedInDisplayName, toast]
   );
 
   const handleJoinCase = useCallback(
@@ -1375,6 +1431,7 @@ export default function GaadiClearDashboard() {
       let joined: CustomCaseRecord | null = null;
       let resolvedRole: ActiveDealRole = cleanRole;
       let serverError: string | null = null;
+      let hardRejected = false;
 
       try {
         const headers: HeadersInit = { "Content-Type": "application/json" };
@@ -1388,6 +1445,8 @@ export default function GaadiClearDashboard() {
             shareCode: cleanCode,
             role: cleanRole,
             userId: authUser.id,
+            userEmail: authUser.email,
+            userName: loggedInDisplayName,
           }),
         });
 
@@ -1400,13 +1459,16 @@ export default function GaadiClearDashboard() {
               : "buyer";
         } else {
           serverError = data?.error || "Deal Share Code not found.";
+          if (res.status === 409 || res.status === 401 || res.status === 403) {
+            hardRejected = true;
+          }
         }
       } catch {
         serverError = "Network error while checking Deal Share Code.";
       }
 
       // Same-browser localStorage fallback if tested locally without cloud persistence
-      if (!joined) {
+      if (!joined && !hardRejected) {
         const localMatch =
           loadCustomCasesFromStorage().find(
             (item) => normalizeShareCode(item.shareCode) === cleanCode
@@ -1414,7 +1476,17 @@ export default function GaadiClearDashboard() {
           customCases.find((item) => normalizeShareCode(item.shareCode) === cleanCode) ??
           null;
         if (localMatch) {
-          joined = localMatch;
+          const isCreatorLocal = Boolean(localMatch.userId && localMatch.userId === authUser.id);
+          joined =
+            !isCreatorLocal && loggedInDisplayName
+              ? {
+                  ...localMatch,
+                  buyerUserId: cleanRole === "buyer" ? authUser.id : localMatch.buyerUserId,
+                  sellerUserId: cleanRole === "seller" ? authUser.id : localMatch.sellerUserId,
+                  buyerName: cleanRole === "buyer" ? loggedInDisplayName : localMatch.buyerName,
+                  sellerName: cleanRole === "seller" ? loggedInDisplayName : localMatch.sellerName,
+                }
+              : localMatch;
           resolvedRole = cleanRole;
         }
       }
@@ -1446,7 +1518,7 @@ export default function GaadiClearDashboard() {
         caseId: joined.id,
         role: resolvedRole,
         action: `Joined Deal via 10-Digit Share Code as ${resolvedRole === "seller" ? "Seller" : "Buyer"}`,
-        details: `Share Code ${joined.shareCode} verified for ${joined.vehicleNumber} (${joined.carName}).`,
+        details: `${loggedInDisplayName || authUser.email} joined via Share Code ${joined.shareCode} for ${joined.vehicleNumber} (${joined.carName}).`,
       });
       toast.success(
         `Joined Deal ${joined.shareCode}`,
@@ -1454,7 +1526,7 @@ export default function GaadiClearDashboard() {
       );
       return { ok: true };
     },
-    [appendCaseLog, authUser, customCases, handleSelectCase, toast]
+    [appendCaseLog, authUser, customCases, handleSelectCase, loggedInDisplayName, toast]
   );
 
   // Automatically open pending shared link (?code=... or ?case=...) right after authentication
@@ -3027,9 +3099,13 @@ export default function GaadiClearDashboard() {
                         sellerName={activePartySummary?.sellerName || "Registered Seller"}
                         buyerName={activePartySummary?.buyerName || "Verified Buyer"}
                         brokerName={
+                          activeCustomCase?.brokerName ||
+                          (activeCustomCase?.creatorRole === "broker"
+                            ? loggedInDisplayName
+                            : "") ||
                           activePartyEmails.brokerEmail ||
                           activeCustomCase?.userEmail ||
-                          authUser?.email ||
+                          loggedInDisplayName ||
                           "GaadiClear Escrow Desk"
                         }
                         shareCode={activeCustomCase?.shareCode ?? null}
@@ -3079,9 +3155,13 @@ export default function GaadiClearDashboard() {
                       sellerName={activePartySummary?.sellerName || "Registered Seller"}
                       buyerName={activePartySummary?.buyerName || "Verified Buyer"}
                       brokerLabel={
+                        activeCustomCase?.brokerName ||
+                        (activeCustomCase?.creatorRole === "broker"
+                          ? loggedInDisplayName
+                          : "") ||
                         activePartyEmails.brokerEmail ||
                         activeCustomCase?.userEmail ||
-                        authUser?.email ||
+                        loggedInDisplayName ||
                         "GaadiClear Escrow Desk"
                       }
                       shareCode={activeCustomCase?.shareCode ?? null}
@@ -3182,6 +3262,7 @@ export default function GaadiClearDashboard() {
       <AddCaseModal
         open={addModalOpen}
         nextCaseNumber={nextCustomCaseNumber}
+        loggedInDisplayName={loggedInDisplayName}
         defaultBrokerEmail={authUser?.email || ""}
         onClose={() => setAddModalOpen(false)}
         onSubmit={handleCreateCustomCase}
@@ -3190,6 +3271,7 @@ export default function GaadiClearDashboard() {
       <JoinCaseModal
         open={joinModalOpen}
         isAuthenticated={Boolean(authUser)}
+        loggedInDisplayName={loggedInDisplayName}
         onRequireSignIn={() => {
           setJoinModalOpen(false);
           setPendingAuthAction("join");

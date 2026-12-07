@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  buildDuplicateVehicleError,
   canUserAccessDeal,
   canUserEditDealTerms,
   createCustomCaseRecord,
   CreatorRole,
   CustomCaseRecord,
+  findExistingVehiclePlateMatch,
   generateShareCode,
   getNextCustomCaseNumber,
   isCustomCaseId,
   normalizeShareCode,
+  normalizeVehiclePlateKey,
   parseCustomCaseRecord,
 } from "@/lib/cases/custom-cases";
 import {
@@ -174,7 +177,8 @@ export async function POST(req: NextRequest) {
   const actor = await resolveRequestActor(
     req,
     body?.userId ?? body?.user_id,
-    body?.userEmail ?? body?.user_email
+    body?.userEmail ?? body?.user_email,
+    body?.userName ?? body?.user_name
   );
   if (actor.rejectedUnsignedIdentity) {
     return NextResponse.json(
@@ -191,56 +195,136 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let existingCases: CustomCaseRecord[] = getFallbackCasesStore();
+  const fallbackCases = getFallbackCasesStore();
+  let existingCases: CustomCaseRecord[] = [...fallbackCases];
   if (supabase) {
     try {
       const { data } = await supabase
         .from("deal_cases")
-        .select("id, case_number, share_code")
+        .select("*")
         .order("created_at", { ascending: true });
       if (Array.isArray(data)) {
-        existingCases = data
-          .map((row) => ({
-            id: String(row.id || ""),
-            caseNumber: Number(row.case_number || 0),
-            shareCode: String(row.share_code || ""),
-          }))
-          .filter((item) => isCustomCaseId(item.id) && Number.isInteger(item.caseNumber))
-          .map((item) => item as CustomCaseRecord);
+        const dbCases = data
+          .map((row) => {
+            const mapped = mapDbRowToCustomCase(row);
+            if (mapped) return mapped;
+            const rawRow = row as Record<string, unknown>;
+            const nested =
+              (rawRow.payload ?? rawRow.deal_data ?? rawRow.case_data ?? rawRow.data) as
+                | Record<string, unknown>
+                | undefined;
+            const plate = String(
+              rawRow.vehicle_number ??
+                rawRow.registration_number ??
+                rawRow.reg_number ??
+                rawRow.plate_number ??
+                nested?.vehicleNumber ??
+                ""
+            );
+            return {
+              id: String(rawRow.id || ""),
+              caseNumber: Number(rawRow.case_number ?? rawRow.case_no ?? 0),
+              shareCode: String(rawRow.share_code || ""),
+              vehicleNumber: plate,
+            } as CustomCaseRecord;
+          })
+          .filter((item) => isCustomCaseId(item.id) || Boolean(item.vehicleNumber));
+        const byId = new Map<string, CustomCaseRecord>();
+        for (const item of fallbackCases) byId.set(item.id, item);
+        for (const item of dbCases) byId.set(item.id, item);
+        existingCases = Array.from(byId.values());
       }
     } catch {
-      // Keep fallback list for case numbering
+      // Keep fallback list for case numbering & duplicate checks
     }
   }
 
+  // Duplicate car plate check across ALL users (Supabase deal_cases + in-memory + built-in demo cases)
+  const rawVehicleNumber = String(body?.vehicleNumber ?? "");
+  const normalizedPlate = normalizeVehiclePlateKey(rawVehicleNumber);
+  if (normalizedPlate) {
+    const duplicateMatch = findExistingVehiclePlateMatch(normalizedPlate, existingCases, true);
+    if (duplicateMatch) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "DUPLICATE_VEHICLE",
+          vehicleNumber: duplicateMatch,
+          error: buildDuplicateVehicleError(duplicateMatch),
+        },
+        { status: 409 }
+      );
+    }
+  }
+
+  const rawCreatorRole = String(body?.creatorRole ?? body?.creator_role ?? "broker").toLowerCase();
   const creatorRole: CreatorRole =
-    String(body?.creatorRole ?? body?.creator_role ?? "broker").toLowerCase() === "buyer"
+    rawCreatorRole === "buyer"
       ? "buyer"
+      : rawCreatorRole === "seller"
+      ? "seller"
       : "broker";
+
+  const hasExplicitActorName = Boolean(
+    (actor.verified && actor.displayName) ||
+      (typeof (body?.userName ?? body?.user_name) === "string" &&
+        String(body?.userName ?? body?.user_name).trim().length > 0)
+  );
+  const resolvedCreatorName = hasExplicitActorName ? actor.displayName : "";
+
+  const explicitSellerName =
+    typeof body?.sellerName === "string" ? body.sellerName.trim() : "";
+  const explicitBuyerName =
+    typeof body?.buyerName === "string" ? body.buyerName.trim() : "";
+  const explicitBrokerName =
+    typeof (body?.brokerName ?? body?.broker_name) === "string"
+      ? String(body?.brokerName ?? body?.broker_name).trim()
+      : "";
+
+  const boundSellerName =
+    creatorRole === "seller" && resolvedCreatorName
+      ? resolvedCreatorName
+      : explicitSellerName || (creatorRole === "seller" ? actor.displayName : "");
+  const boundBuyerName =
+    creatorRole === "buyer" && resolvedCreatorName
+      ? resolvedCreatorName
+      : explicitBuyerName || (creatorRole === "buyer" ? actor.displayName : "");
+  const boundBrokerName =
+    creatorRole === "broker" && resolvedCreatorName
+      ? resolvedCreatorName
+      : explicitBrokerName || (creatorRole === "broker" ? actor.displayName : "");
 
   // Only user-entered terms are accepted. Participants, ids, share codes, verification
   // state and status are always assigned by the server.
   const candidate = createCustomCaseRecord(
     {
-      vehicleNumber: String(body?.vehicleNumber ?? ""),
+      vehicleNumber: rawVehicleNumber,
       carName: String(body?.carName ?? ""),
-      sellerName: String(body?.sellerName ?? ""),
-      buyerName: String(body?.buyerName ?? ""),
+      sellerName: boundSellerName,
+      buyerName: boundBuyerName,
+      brokerName: boundBrokerName,
       sellerEmail: typeof (body?.sellerEmail ?? body?.seller_email) === "string"
         ? String(body?.sellerEmail ?? body?.seller_email)
+        : creatorRole === "seller"
+        ? actor.userEmail
         : "",
       buyerEmail: typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
         ? String(body?.buyerEmail ?? body?.buyer_email)
+        : creatorRole === "buyer"
+        ? actor.userEmail
         : "",
       brokerEmail: typeof (body?.brokerEmail ?? body?.broker_email) === "string"
         ? String(body?.brokerEmail ?? body?.broker_email)
-        : actor.userEmail,
+        : creatorRole === "broker"
+        ? actor.userEmail
+        : "",
       agreedPriceInr: Number(body?.agreedPriceInr),
       tokenPaidInr: Number(body?.tokenPaidInr ?? 0),
       sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : "",
       creatorRole,
       userId: actor.userId,
       userEmail: actor.userEmail,
+      userName: resolvedCreatorName || undefined,
       buyerCanEdit: typeof body?.buyerCanEdit === "boolean" ? body.buyerCanEdit : true,
       sellerCanEdit: typeof body?.sellerCanEdit === "boolean" ? body.sellerCanEdit : false,
     },
@@ -252,7 +336,7 @@ export async function POST(req: NextRequest) {
       {
         ok: false,
         error:
-          "Invalid deal case fields. Provide a valid Indian vehicle number, car model, seller, buyer, and positive INR price.",
+          "Invalid deal case fields. Provide a valid Indian vehicle number, car model, and positive INR price.",
       },
       { status: 400 }
     );
