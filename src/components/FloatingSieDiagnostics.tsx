@@ -59,7 +59,7 @@ export function FloatingSieDiagnostics({
   };
 
   return (
-    <div ref={containerRef} className="fixed bottom-20 md:bottom-6 right-6 z-40">
+    <div ref={containerRef} className="hidden md:block fixed bottom-6 right-6 z-40">
       {/* Compact Dark Diagnostics Popover (anchored above bottom-right icon on desktop, centered on mobile) */}
       {open && (
         <div

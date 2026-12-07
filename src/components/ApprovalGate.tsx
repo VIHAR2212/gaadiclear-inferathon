@@ -26,6 +26,15 @@ import { evaluateDealClearance } from "@/lib/security/document-firewall";
 import type { ActiveDealRole, VerifiedDocsSnapshot } from "@/lib/cases/custom-cases";
 import { EscrowUpiQrPanel } from "@/components/EscrowUpiQrPanel";
 
+/** Plain names for the checks that still block payment. */
+const PLAIN_CHECK_NAMES: Record<string, string> = {
+  "Chassis & RC": "RC card",
+  "Loan NOC": "Bank loan NOC",
+  "Fines & UPI": "Traffic fines",
+  "Vehicle Insurance": "Insurance",
+  "PUC Certificate": "PUC",
+};
+
 export interface ClientAuditReceipt {
   receipt_id: string;
   action: "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW";
@@ -500,20 +509,249 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           </span>
         </div>
 
+        {isSold ? (
+          <div className="p-4 space-y-3" data-testid="payment-settled-sold-box">
+            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-400">
+                  <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Deal done · {formattedNet} paid</span>
+                </p>
+                <p className="text-[12px] text-[var(--ink-secondary)]">
+                  Your receipt is ready to download or share.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="payment-settled-view-receipt-btn"
+                onClick={() => {
+                  if (onJumpToReceipt) {
+                    onJumpToReceipt();
+                  } else if (payoutOfficialReceipt) {
+                    onViewReceipt(payoutOfficialReceipt);
+                  } else if (escrowOfficialReceipt) {
+                    onViewReceipt(escrowOfficialReceipt);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+                <span>View Receipt</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Zero-Trust 5-Check Payment Lock Checklist Banner */}
+            {!canPay && clearance.missingCheckNames.length > 0 && (
+              <div
+                role="status"
+                data-testid="payment-locked-checklist-banner"
+                className="px-4 py-3 border-b border-amber-500/30 bg-amber-500/10 space-y-2"
+              >
+                <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-amber-800 [html[data-ax-mode='dark']_&]:text-amber-300">
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Payment is locked. Finish these checks first:</span>
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {clearance.missingCheckNames.map((item) => (
+                    <span
+                      key={item}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-[11px] font-medium text-rose-700 [html[data-ax-mode='dark']_&]:text-rose-300"
+                    >
+                      <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                      <span>{PLAIN_CHECK_NAMES[item] ?? item}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* STAGE 1 — Lock Full Deal Balance in Escrow */}
+            <div className="px-4 py-3 border-b border-[var(--border)]">
+              {escrowFunding ? (
+                <div
+                  role="status"
+                  data-testid="escrow-funded-banner"
+                  className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-emerald-500">
+                      <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        Money received and held safely
+                      </span>
+                    </p>
+                    <p className="text-[11.5px] font-mono text-[var(--ink-secondary)]">
+                      Ref #{escrowFunding.paymentId} · Locked{" "}
+                      {formatInr(escrowFunding.fullDealBalanceInr ?? escrowAmountInr)}
+                    </p>
+                  </div>
+
+                  {escrowOfficialReceipt && (
+                    <button
+                      type="button"
+                      onClick={() => onViewReceipt(escrowOfficialReceipt)}
+                      data-testid="view-escrow-receipt-btn"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-[12px] font-medium transition-colors shrink-0"
+                    >
+                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>View Receipt</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-[12.5px] font-semibold text-[var(--ink-primary)] leading-snug">
+                        Pay safely through GaadiClear
+                      </p>
+                      <p
+                        data-testid="escrow-full-balance-caption"
+                        className="text-[11.5px] text-[var(--ink-muted)] leading-snug"
+                      >
+                        We hold the money until the car is handed over to you.
+                      </p>
+                    </div>
+                    <AstryxButton
+                      variant="primary"
+                      disabled={isRoleBlocked || !canPay || fundingLoading || submittingAction !== null}
+                      onClick={handleLockEscrowFunds}
+                      data-testid="lock-escrow-funds-btn"
+                      className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
+                    >
+                      <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="tabular-nums">
+                        {fundingLoading
+                          ? dict.escrowFunding.loadingLabel
+                          : `Pay ${formatInr(escrowAmountInr)} safely`}
+                      </span>
+                    </AstryxButton>
+                  </div>
+
+                  {canPay && !isRoleBlocked && (
+                  <EscrowUpiQrPanel
+                    escrowAmountInr={escrowAmountInr}
+                    dealId={analysis.deal_id}
+                    registrationNumber={analysis.vehicle_match.registration_number}
+                    vehicleModel={analysis.vehicle_match.model_name}
+                    canPay={canPay}
+                    isRoleBlocked={isRoleBlocked}
+                    lockReason={lockReason}
+                  />
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* STAGE 2 — Release Escrow to Seller (Visible once Escrow is funded AND all checks are Safe) */}
+            {escrowFunding && canPay && !payoutReceipt && !sellerReadOnly && (
+              <div className="px-4 py-3 border-b border-[var(--border)] bg-emerald-500/5">
+                <button
+                  type="button"
+                  disabled={submittingAction !== null}
+                  onClick={onReleaseEscrowToSeller}
+                  data-testid="release-escrow-to-seller-btn"
+                  className="w-full h-12 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors shadow-sm"
+                >
+                  <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    {submittingAction === "RELEASE_ESCROW"
+                      ? dict.processingPayout
+                      : `Release ${formattedNet} to Seller`}
+                  </span>
+                </button>
+                <p className="mt-1.5 text-[11px] text-center text-[var(--ink-muted)]">
+                  The car will be marked sold and everyone gets a receipt.
+                </p>
+              </div>
+            )}
+
+            {sellerReadOnly && (
+              <div
+                role="status"
+                data-testid="seller-escrow-lock"
+                className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--warn-bg)] text-[12px] font-medium text-[var(--warn-ink)]"
+              >
+                Only the buyer can pay or release the money.
+              </div>
+            )}
+
+            {/* STAGE 3 — Approve WhatsApp + Direct Payment ("Pay ₹...") */}
+            <div className="p-4 flex flex-col sm:flex-row gap-2.5">
+              <AstryxButton
+                variant="secondary"
+                disabled={Boolean(whatsappReceipt) || submittingAction !== null}
+                onClick={onApproveWhatsApp}
+                className="flex-1 h-12"
+              >
+                {whatsappReceipt ? (
+                  <>
+                    <Check className="w-4 h-4 text-[var(--ok-ink)] shrink-0" aria-hidden="true" />
+                    <span>{dict.whatsappSent}</span>
+                  </>
+                ) : (
+                  <>
+                    <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {submittingAction === "SEND_WHATSAPP_REPLY"
+                        ? dict.sendingWhatsapp
+                        : dict.approveWhatsapp}
+                    </span>
+                  </>
+                )}
+              </AstryxButton>
+
+              {!escrowFunding && (
+              <AstryxButton
+                variant="secondary"
+                disabled={sellerReadOnly || !canPay || Boolean(payoutReceipt) || submittingAction !== null}
+                onClick={onApprovePayout}
+                data-testid="direct-pay-payout-btn"
+                className="flex-1 h-12"
+              >
+                {payoutReceipt ? (
+                  <>
+                    <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="font-mono tabular-nums">
+                      {dict.paidPrefix} {formattedNet}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {canPay ? (
+                      <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="tabular-nums">
+                      {submittingAction === "RELEASE_ESCROW"
+                        ? dict.processingPayout
+                        : "Paid seller directly"}
+                    </span>
+                  </>
+                )}
+              </AstryxButton>
+              )}
+            </div>
+          </>
+        )}
+
         {/* Compact Receipt Emails (Seller / Buyer / Broker) strip */}
         <div
           data-testid="receipt-emails-strip"
-          className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--bg-subtle)]/55 space-y-2"
+          className="px-4 py-2.5 border-t border-[var(--border)] bg-[var(--bg-subtle)]/55 space-y-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
               <Mail className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
               <span className="font-semibold text-[var(--ink-primary)]">
-                Receipt Emails:
+                Email receipt to:
               </span>
               {configuredEmailsCount === 0 ? (
                 <span className="text-[var(--ink-muted)]">
-                  Add Seller / Buyer / Broker emails for auto-receipts
+                  No emails added (optional)
                 </span>
               ) : (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -612,231 +850,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           )}
         </div>
 
-        {isSold ? (
-          <div className="p-4 space-y-3" data-testid="payment-settled-sold-box">
-            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <p className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-400">
-                  <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Vehicle Marked SOLD · Payment Settled ({formattedNet})</span>
-                </p>
-                <p className="text-[12px] text-[var(--ink-secondary)]">
-                  Final settlement is complete and locked. Open the official Receipt tab to download or print your proof.
-                </p>
-              </div>
-              <button
-                type="button"
-                data-testid="payment-settled-view-receipt-btn"
-                onClick={() => {
-                  if (onJumpToReceipt) {
-                    onJumpToReceipt();
-                  } else if (payoutOfficialReceipt) {
-                    onViewReceipt(payoutOfficialReceipt);
-                  } else if (escrowOfficialReceipt) {
-                    onViewReceipt(escrowOfficialReceipt);
-                  }
-                }}
-                className="inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors"
-              >
-                <Check className="w-4 h-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
-                <span>Payment Settled · View Receipt</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Zero-Trust 5-Check Payment Lock Checklist Banner */}
-            {!canPay && clearance.missingCheckNames.length > 0 && (
-              <div
-                role="status"
-                data-testid="payment-locked-checklist-banner"
-                className="px-4 py-3 border-b border-amber-500/30 bg-amber-500/10 space-y-2"
-              >
-                <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-amber-800 [html[data-ax-mode='dark']_&]:text-amber-300">
-                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{clearance.lockBannerText}</span>
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {clearance.missingCheckNames.map((item) => (
-                    <span
-                      key={item}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-[11px] font-medium text-rose-700 [html[data-ax-mode='dark']_&]:text-rose-300"
-                    >
-                      <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                      <span>{item}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* STAGE 1 — Lock Full Deal Balance in Escrow */}
-            <div className="px-4 py-3 border-b border-[var(--border)]">
-              {escrowFunding ? (
-                <div
-                  role="status"
-                  data-testid="escrow-funded-banner"
-                  className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-emerald-500">
-                      <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>
-                        Escrow Funded · Receipt emailed to Seller &amp; Broker
-                      </span>
-                    </p>
-                    <p className="text-[11.5px] font-mono text-[var(--ink-secondary)]">
-                      Ref #{escrowFunding.paymentId} · Locked{" "}
-                      {formatInr(escrowFunding.fullDealBalanceInr ?? escrowAmountInr)}
-                    </p>
-                  </div>
-
-                  {escrowOfficialReceipt && (
-                    <button
-                      type="button"
-                      onClick={() => onViewReceipt(escrowOfficialReceipt)}
-                      data-testid="view-escrow-receipt-btn"
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-[12px] font-medium transition-colors shrink-0"
-                    >
-                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>View Receipt</span>
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="space-y-0.5 min-w-0">
-                      <p className="text-[12.5px] font-semibold text-[var(--ink-primary)] leading-snug">
-                        Lock Deal Balance in Escrow
-                      </p>
-                      <p
-                        data-testid="escrow-full-balance-caption"
-                        className="text-[11.5px] text-[var(--ink-muted)] leading-snug"
-                      >
-                        Pay via Razorpay Checkout or scan the instant UPI QR below
-                      </p>
-                    </div>
-                    <AstryxButton
-                      variant="secondary"
-                      disabled={isRoleBlocked || !canPay || fundingLoading || submittingAction !== null}
-                      onClick={handleLockEscrowFunds}
-                      data-testid="lock-escrow-funds-btn"
-                      className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
-                    >
-                      <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span className="tabular-nums">
-                        {fundingLoading
-                          ? dict.escrowFunding.loadingLabel
-                          : `Lock ${formatInr(escrowAmountInr)} in Escrow`}
-                      </span>
-                    </AstryxButton>
-                  </div>
-
-                  <EscrowUpiQrPanel
-                    escrowAmountInr={escrowAmountInr}
-                    dealId={analysis.deal_id}
-                    registrationNumber={analysis.vehicle_match.registration_number}
-                    vehicleModel={analysis.vehicle_match.model_name}
-                    canPay={canPay}
-                    isRoleBlocked={isRoleBlocked}
-                    lockReason={lockReason}
-                  />
-                </>
-              )}
-            </div>
-
-            {/* STAGE 2 — Release Escrow to Seller (Visible once Escrow is funded AND all checks are Safe) */}
-            {escrowFunding && canPay && !payoutReceipt && !sellerReadOnly && (
-              <div className="px-4 py-3 border-b border-[var(--border)] bg-emerald-500/5">
-                <button
-                  type="button"
-                  disabled={submittingAction !== null}
-                  onClick={onReleaseEscrowToSeller}
-                  data-testid="release-escrow-to-seller-btn"
-                  className="w-full h-12 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors shadow-sm"
-                >
-                  <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span className="tabular-nums">
-                    {submittingAction === "RELEASE_ESCROW"
-                      ? dict.processingPayout
-                      : `All Clear — Release ${formattedNet} from Escrow to Seller`}
-                  </span>
-                </button>
-                <p className="mt-1.5 text-[11px] text-center text-[var(--ink-muted)]">
-                  Marks vehicle SOLD, saves official receipt to Receipt tab, and emails Seller (CC Buyer &amp; Broker).
-                </p>
-              </div>
-            )}
-
-            {sellerReadOnly && (
-              <div
-                role="status"
-                data-testid="seller-escrow-lock"
-                className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--warn-bg)] text-[12px] font-medium text-[var(--warn-ink)]"
-              >
-                Seller View &amp; Upload Mode · Only the Buyer or Deal Creator can lock or release escrow payout.
-              </div>
-            )}
-
-            {/* STAGE 3 — Approve WhatsApp + Direct Payment ("Pay ₹...") */}
-            <div className="p-4 flex flex-col sm:flex-row gap-2.5">
-              <AstryxButton
-                variant="secondary"
-                disabled={Boolean(whatsappReceipt) || submittingAction !== null}
-                onClick={onApproveWhatsApp}
-                className="flex-1 h-12"
-              >
-                {whatsappReceipt ? (
-                  <>
-                    <Check className="w-4 h-4 text-[var(--ok-ink)] shrink-0" aria-hidden="true" />
-                    <span>{dict.whatsappSent}</span>
-                  </>
-                ) : (
-                  <>
-                    <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {submittingAction === "SEND_WHATSAPP_REPLY"
-                        ? dict.sendingWhatsapp
-                        : dict.approveWhatsapp}
-                    </span>
-                  </>
-                )}
-              </AstryxButton>
-
-              <AstryxButton
-                variant="primary"
-                disabled={sellerReadOnly || !canPay || Boolean(payoutReceipt) || submittingAction !== null}
-                onClick={escrowFunding ? onReleaseEscrowToSeller : onApprovePayout}
-                data-testid="direct-pay-payout-btn"
-                className="flex-1 h-12"
-              >
-                {payoutReceipt ? (
-                  <>
-                    <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span className="font-mono tabular-nums">
-                      {dict.paidPrefix} {formattedNet}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    {canPay ? (
-                      <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    )}
-                    <span className="tabular-nums">
-                      {submittingAction === "RELEASE_ESCROW"
-                        ? dict.processingPayout
-                        : `${dict.approvePayPrefix} ${formattedNet}`}
-                    </span>
-                  </>
-                )}
-              </AstryxButton>
-            </div>
-          </>
-        )}
-
         {(whatsappReceipt || payoutReceipt) && (
           <div className="px-4 py-3 border-t border-[var(--border)] space-y-2 text-[12px]">
             {whatsappReceipt && (
@@ -879,7 +892,9 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         )}
       </section>
 
-      {lockReason && <AstryxBanner tone="danger" description={lockReason} role="status" />}
+      {lockReason && !(!canPay && clearance.missingCheckNames.length > 0) && !isSold && (
+        <AstryxBanner tone="danger" description={lockReason} role="status" />
+      )}
     </div>
   );
 });

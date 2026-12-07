@@ -251,12 +251,12 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
   };
 
   return (
-    <section aria-label="Active Deal Cases" className="space-y-3">
+    <section aria-label="Your Deals" className="space-y-3">
       {/* Header Bar: Title + Count on left, Join via Code + New Request on right */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] truncate">
-            Active Deal Cases
+            Your Deals
           </h2>
           <span className="font-mono text-[12px] font-semibold tabular-nums text-[var(--ink-muted)] shrink-0">
             {trimmedQuery ? `${filteredEntries.length} / ${presets.length}` : presets.length}
@@ -270,7 +270,7 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
             className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] border border-[var(--border-strong)] text-[var(--ink-primary)] hover:border-orange-500/40 text-[12.5px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <KeyRound className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
-            <span>Join via 10-Char Code</span>
+            <span>Join with Code</span>
           </button>
 
           <button
@@ -279,7 +279,7 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
             className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#C84B11] hover:bg-[#D95516] text-white text-[13px] font-medium whitespace-nowrap shrink-0 active:scale-[0.985] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-canvas)]"
           >
             <Plus className="w-4 h-4 stroke-[2.25] shrink-0" aria-hidden="true" />
-            <span>New Request</span>
+            <span>New Deal</span>
           </button>
         </div>
       </div>
@@ -295,7 +295,7 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
             ref={inputRef}
             type="text"
             role="combobox"
-            aria-label="Search Case"
+            aria-label="Search deals"
             aria-expanded={showDropdown}
             aria-controls="case-autosuggest-listbox"
             aria-autocomplete="list"
@@ -312,7 +312,7 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
               }
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Search case by name, car, seller, buyer, or vehicle number..."
+            placeholder="Search name or car number"
             className="w-full h-11 pl-10 pr-10 rounded-xl bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] border border-[var(--border-strong)] [html[data-ax-mode='dark']_&]:border-white/15 text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)] transition-colors"
           />
           {searchQuery.length > 0 && (
