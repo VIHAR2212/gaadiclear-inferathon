@@ -3858,3 +3858,119 @@ test("Red-team regression: forged deals, shared demo state, voice-slot bypass, d
     else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   }
 });
+
+test("Real generated PDFs (LuaTeX, compressed CID fonts): RC, Form 35 NOC, Insurance & PUC for MH12DE1203 pass the firewall and unlock payout", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const fixtures = path.join(process.cwd(), "test-fixtures");
+  const userId = "demo-user-0a1b2c3d4e5f6a7b";
+  try {
+    // Text layer is read from the compressed streams, not the raw bytes
+    const { extractPdfText } = await import("./security/pdf-text");
+    const nocText = await extractPdfText(fs.readFileSync(path.join(fixtures, "form35-noc-MH12DE1203.pdf")));
+    assert.match(nocText, /FORM 35/);
+    assert.match(nocText, /MH12DE1203/);
+
+    // A testing-centre code like "MH12-PUC-0419" is not a second vehicle
+    const { extractIndianRegNumbers } = await import("./security/document-firewall");
+    assert.deepEqual(extractIndianRegNumbers("MH12DE1203 tested at MH12-PUC-0419"), ["MH12DE1203"]);
+
+    const created = await (
+      await casesPost(
+        new NextRequest("http://localhost:3000/api/cases", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            vehicleNumber: "MH 12 DE 1203",
+            carName: "Kia Seltos HTX (2021)",
+            sellerName: "Rajesh Sharma",
+            buyerName: "Amit Kulkarni",
+            agreedPriceInr: 500000,
+            tokenPaidInr: 50000,
+            userId,
+          }),
+        })
+      )
+    ).json();
+    const caseId: string = created.case.id;
+
+    const upload = async (category: string, docType: string, file: string) => {
+      const fd = new FormData();
+      fd.append("caseId", caseId);
+      fd.append("userId", userId);
+      fd.append("docCategory", category);
+      fd.append("expectedDocType", docType);
+      fd.append(
+        "file",
+        new File([new Uint8Array(fs.readFileSync(path.join(fixtures, file)))], file, {
+          type: "application/pdf",
+        })
+      );
+      const res = await uploadPost(
+        new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: fd })
+      );
+      return { status: res.status, data: await res.json() };
+    };
+
+    const rc = await upload("rc", "RC", "rc-MH12DE1203.pdf");
+    assert.equal(rc.status, 200, JSON.stringify(rc.data.error));
+    const noc = await upload("form35_noc", "FORM_35_NOC", "form35-noc-MH12DE1203.pdf");
+    assert.equal(noc.status, 200, JSON.stringify(noc.data.error));
+    assert.equal(noc.data.result.extracted_records.hypothecation.form_35_noc_verified, true);
+    const ins = await upload("insurance", "INSURANCE", "insurance-MH12DE1203.pdf");
+    assert.equal(ins.status, 200, JSON.stringify(ins.data.error));
+    const puc = await upload("puc", "PUC", "puc-MH12DE1203.pdf");
+    assert.equal(puc.status, 200, JSON.stringify(puc.data.error));
+    assert.deepEqual(
+      {
+        rc: puc.data.verifiedDocs.rcVerified,
+        noc: puc.data.verifiedDocs.nocVerified,
+        insurance: puc.data.verifiedDocs.insuranceVerified,
+        puc: puc.data.verifiedDocs.pucVerified,
+      },
+      { rc: true, noc: true, insurance: true, puc: true }
+    );
+
+    // A document for the same car type but a different plate is still rejected
+    const wrongCar = await (async () => {
+      const fd = new FormData();
+      fd.append("caseId", caseId);
+      fd.append("userId", userId);
+      fd.append("expectedDocType", "RC");
+      fd.append(
+        "file",
+        new File(
+          [new Uint8Array(Buffer.from("%PDF-1.4\nFORM 23A CERTIFICATE OF REGISTRATION REG NO: MH12AB9999 CHASSIS 55555\n%%EOF", "latin1"))],
+          "other.pdf",
+          { type: "application/pdf" }
+        )
+      );
+      return uploadPost(new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: fd }));
+    })();
+    assert.equal(wrongCar.status, 422);
+
+    const release = await approvePost(
+      new NextRequest("http://localhost:3000/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dealId: puc.data.result.deal_id,
+          caseId,
+          action: "RELEASE_ESCROW",
+          userId,
+          dealStateToken: puc.data.dealStateToken,
+        }),
+      })
+    );
+    const released = await release.json();
+    assert.equal(release.status, 200, JSON.stringify(released.error ?? released.missingChecks));
+    assert.equal(released.receipt.net_payable_inr, 450000);
+  } finally {
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
+});

@@ -567,12 +567,25 @@ export async function extractRawTextFromUpload(params: {
   mimeType: string;
   sanitizedFilename: string;
   format: InputFormat;
-  extractLocalPdfText?: (buf: Buffer) => string;
+  extractLocalPdfText?: (buf: Buffer) => string | Promise<string>;
 }): Promise<RawUploadExtraction> {
   const { buffer, mimeType, sanitizedFilename, format } = params;
   let modelUsed: string = getSieModelForFormat(format);
   let rawText = "";
   let liveSieUsed = false;
+
+  // Digital PDFs carry an exact text layer: read it first. OCR is only needed for scans,
+  // and is slower, costs SIE credits, and can misread numbers.
+  if (format === "pdf_doc" && params.extractLocalPdfText) {
+    const embedded = (await params.extractLocalPdfText(buffer)).trim();
+    if (embedded) {
+      return {
+        rawText: embedded.slice(0, 3500),
+        modelUsed: "embedded-pdf-text",
+        liveSieUsed: false,
+      };
+    }
+  }
 
   if (format === "whatsapp_text") {
     rawText = buffer.toString("utf-8").replace(/\0/g, "").trim().slice(0, 3500);
@@ -616,11 +629,6 @@ export async function extractRawTextFromUpload(params: {
         liveSieUsed = sttOut.live;
       }
     }
-  }
-
-  // Extract readable embedded PDF text when offline or if live OCR returned empty
-  if (format === "pdf_doc" && !rawText && params.extractLocalPdfText) {
-    rawText = params.extractLocalPdfText(buffer).slice(0, 3500);
   }
 
   return { rawText, modelUsed, liveSieUsed };

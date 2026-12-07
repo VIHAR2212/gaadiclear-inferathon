@@ -8,6 +8,7 @@ import {
 import type { UploadDocumentCategory } from "@/lib/sie/extractors";
 import { buildFiveMandatoryChecks } from "@/lib/ui/plain-labels";
 import type { DealCompletionStatus } from "@/lib/cases/custom-cases";
+import { INDIAN_STATE_CODES } from "@/lib/rto/kundli";
 
 export type ExpectedDocType =
   | "RC"
@@ -529,10 +530,16 @@ export function extractIndianRegNumbers(text: string): string[] {
     "RS",
   ]);
 
+  // Document codes that look like plates (e.g. testing centre "MH12-PUC-0419",
+  // "MH12-RTO-1234") are not vehicle registrations.
+  const DOCUMENT_CODE_SERIES = new Set(["PUC", "RTO", "NOC", "INS", "POL", "REF", "VAH", "TAX", "LIC"]);
+
   let m: RegExpExecArray | null;
   while ((m = standardRegex.exec(upper)) !== null) {
     const state = m[1];
     if (INVALID_STATE_PREFIXES.has(state)) continue;
+    if (!INDIAN_STATE_CODES[state]) continue;
+    if (DOCUMENT_CODE_SERIES.has(m[3])) continue;
     const rto = m[2].length === 1 ? `0${m[2]}` : m[2];
     const series = m[3];
     const digits = m[4];

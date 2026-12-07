@@ -28,9 +28,9 @@ import {
 } from "@/lib/security/trusted-deal";
 import { addAttestedArtifact, EvidenceKind } from "@/lib/security/evidence";
 import { rateLimitOrNull } from "@/lib/security/rate-limit";
+import { extractPdfText } from "@/lib/security/pdf-text";
 import type { IncomingArtifact } from "@/types/deal";
 import {
-  extractReadablePdfText,
   mapCategoryToExpectedDocType,
   mapExpectedDocTypeToCategory,
   normalizeRegNumber,
@@ -445,13 +445,13 @@ export async function POST(req: NextRequest) {
       mimeType,
       sanitizedFilename,
       format: detectedFormat,
-      extractLocalPdfText: extractReadablePdfText,
+      extractLocalPdfText: extractPdfText,
     });
 
     // 4. Prompt-Injection & Adversarial Content Firewall (Qwen/Qwen3Guard-Gen-4B + deterministic patterns)
     const textForFirewall =
       rawExtracted.rawText ||
-      (detectedFormat === "pdf_doc" ? extractReadablePdfText(buffer) : "");
+      (detectedFormat === "pdf_doc" ? await extractPdfText(buffer) : "");
     const guardCheck = await screenDocumentWithQwenGuard(textForFirewall);
     if (!guardCheck.safe) {
       return rejectWithFraudLog({
