@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Building2,
   Check,
   Copy,
   Download,
@@ -13,11 +14,12 @@ import {
 } from "lucide-react";
 import {
   buildUpiPaymentUri,
-  computeUpiQrAmount,
   generateUpiQrDataUrl,
+  getBankTransferDetails,
   getEscrowUpiConfig,
-  NPCI_STANDARD_UPI_LIMIT_INR,
-  UpiQrAmountMode,
+  PaymentRail,
+  planBalancePayment,
+  sanitizeUpiRef,
 } from "@/lib/escrow/upi-qr";
 import { formatIndianPlate, formatInr } from "@/lib/ui/plain-labels";
 import { useToast } from "@/components/ToastProvider";
@@ -44,16 +46,12 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
   const toast = useToast();
   const baseConfig = useMemo(() => getEscrowUpiConfig(), []);
 
-  const [amountMode, setAmountMode] = useState<UpiQrAmountMode>("full");
-
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
-  const [copiedField, setCopiedField] = useState<"vpa" | "link" | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
 
-  // Reset mode when switching to a different deal
   useEffect(() => {
-    setAmountMode("full");
     setCopiedField(null);
   }, [dealId]);
 
@@ -61,37 +59,31 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
   // QR would turn "escrow" into a direct, unprotected payment to any UPI ID.
   const activeVpa = baseConfig.payeeVpa;
 
-  const breakdown = useMemo(
-    () => computeUpiQrAmount(escrowAmountInr, amountMode),
-    [escrowAmountInr, amountMode]
-  );
+  const plan = useMemo(() => planBalancePayment(escrowAmountInr), [escrowAmountInr]);
+  const bank = useMemo(() => getBankTransferDetails(), []);
+  const breakdown = { qrAmountInr: plan.amountInr };
 
   const formattedPlate = useMemo(
     () => formatIndianPlate(registrationNumber),
     [registrationNumber]
   );
 
+  const paymentRef = useMemo(() => {
+    const deal = sanitizeUpiRef(dealId, 18) || "DEAL";
+    const prefixed = deal.startsWith("GC-") ? deal : `GC-${deal}`;
+    const reg = sanitizeUpiRef(registrationNumber, 14);
+    return sanitizeUpiRef(reg ? `${prefixed}-${reg}` : prefixed, 35);
+  }, [dealId, registrationNumber]);
+
   const upiResult = useMemo(() => {
-    if (!canPay || isRoleBlocked) return null;
+    if (!canPay || isRoleBlocked || !plan.upiAllowed) return null;
     return buildUpiPaymentUri({
-      amountInr: breakdown.qrAmountInr,
+      amountInr: plan.amountInr,
       dealId,
       registrationNumber: formattedPlate,
       payeeVpa: activeVpa,
-      trancheLabel: breakdown.isTrancheMode
-        ? `Tranche 1/${breakdown.trancheCount}`
-        : undefined,
     });
-  }, [
-    canPay,
-    isRoleBlocked,
-    breakdown.qrAmountInr,
-    breakdown.isTrancheMode,
-    breakdown.trancheCount,
-    dealId,
-    formattedPlate,
-    activeVpa,
-  ]);
+  }, [canPay, isRoleBlocked, plan.upiAllowed, plan.amountInr, dealId, formattedPlate, activeVpa]);
 
   useEffect(() => {
     if (!upiResult || !upiResult.valid) {
@@ -147,23 +139,18 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
     }
   };
 
-  const handleCopy = async (value: string, field: "vpa" | "link") => {
+  const handleCopy = async (value: string, field: string, label = "Copied") => {
     const ok = await copyTextReliable(value);
     if (ok) {
       setCopiedField(field);
-      toast.success(
-        field === "vpa" ? "Escrow UPI ID copied" : "UPI payment link copied",
-        field === "vpa"
-          ? `${value} · Ready to paste in GPay, PhonePe, or Paytm.`
-          : `Encoded for ${formatInr(breakdown.qrAmountInr)} (${formattedPlate}).`
-      );
+      toast.success(label, value);
       window.setTimeout(() => {
         setCopiedField((prev) => (prev === field ? null : prev));
       }, 1800);
     } else {
       toast.error(
         "Clipboard unavailable",
-        "Copy the UPI ID directly from the payment panel."
+        "Please copy the details by hand."
       );
     }
   };
@@ -195,7 +182,7 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
       ctx.fillStyle = "#FAFAF8";
       ctx.font = "700 28px system-ui, -apple-system, sans-serif";
       ctx.fillText(
-        upiResult.isDemoVpa ? "GaadiClear Escrow UPI (Demo)" : "GaadiClear Escrow UPI",
+        upiResult.isDemoVpa ? "GaadiClear UPI (Demo)" : "GaadiClear UPI",
         36,
         58
       );
@@ -207,15 +194,7 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
       // Amount strip
       ctx.fillStyle = "#181816";
       ctx.font = "600 15px system-ui, -apple-system, sans-serif";
-      ctx.fillText(
-        breakdown.isTrancheMode
-          ? `UPI TRANCHE 1 OF ${breakdown.trancheCount} (FULL BALANCE ${formatInr(
-              breakdown.fullEscrowInr
-            )})`
-          : "EXACT ESCROW AMOUNT TO PAY",
-        36,
-        162
-      );
+      ctx.fillText("AMOUNT TO PAY", 36, 162);
 
       ctx.fillStyle = "#C84B11";
       ctx.font = "700 42px ui-monospace, SFMono-Regular, monospace";
@@ -276,7 +255,7 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
 
       toast.success(
         "UPI QR downloaded",
-        `Saved scannable escrow QR for ${formatInr(breakdown.qrAmountInr)}.`
+        `Saved UPI QR for ${formatInr(breakdown.qrAmountInr)}.`
       );
     } catch {
       toast.error("Download failed", "Could not export the UPI QR image.");
@@ -297,17 +276,104 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
           </span>
           <div className="min-w-0">
             <p className="font-medium text-[var(--ink-secondary)] leading-snug">
-              Instant UPI Escrow QR Locked
+              Payment details are locked
             </p>
             <p className="text-[11px] text-[var(--ink-muted)] truncate">
               {isRoleBlocked
-                ? "Seller view is upload-only — Buyer or Broker generates the payment QR."
-                : lockReason ||
-                  "Complete all 5 mandatory RTO & document checks to generate a scannable UPI QR."}
+                ? "Only the buyer can see the payment details."
+                : "They unlock after all checks pass."}
             </p>
           </div>
         </div>
         <QrCode className="w-4 h-4 text-[var(--ink-muted)] opacity-50 shrink-0" aria-hidden="true" />
+      </div>
+    );
+  }
+
+  if (!plan.upiAllowed) {
+    const railNotes: Record<PaymentRail, string> = {
+      RTGS: "RTGS: for ₹2 lakh or more, no upper limit",
+      NEFT: "NEFT: any amount",
+      IMPS: "IMPS: instant, up to ₹5 lakh at many banks",
+      UPI: "UPI",
+    };
+    const rows: Array<{ key: string; label: string; value: string; mono?: boolean }> = [
+      { key: "name", label: "Account name", value: bank.accountName },
+      { key: "number", label: "Account number", value: bank.accountNumber, mono: true },
+      { key: "ifsc", label: "IFSC", value: bank.ifsc, mono: true },
+      { key: "bank", label: "Bank", value: bank.bankName },
+      { key: "amount", label: "Amount", value: formatInr(plan.amountInr), mono: true },
+      { key: "ref", label: "Write in remarks", value: paymentRef, mono: true },
+    ];
+    return (
+      <div
+        data-testid="escrow-bank-transfer-panel"
+        aria-label="Pay by bank transfer"
+        className="mt-3.5 pt-3.5 border-t border-[var(--border)] space-y-2.5"
+      >
+        <div className="space-y-0.5">
+          <h3 className="text-[13px] font-semibold text-[var(--ink-primary)] inline-flex items-center gap-1.5">
+            <Building2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+            <span>Or pay by bank transfer</span>
+          </h3>
+          <p className="text-[12px] text-[var(--ink-secondary)] leading-relaxed">
+            UPI allows only ₹1 lakh a day, so send{" "}
+            <strong className="font-mono tabular-nums text-[var(--ink-primary)]">
+              {formatInr(plan.amountInr)}
+            </strong>{" "}
+            from your bank app.
+          </p>
+          <ul className="text-[11.5px] text-[var(--ink-muted)] leading-relaxed list-disc pl-4">
+            {plan.rails.map((rail) => (
+              <li key={rail}>{railNotes[rail]}</li>
+            ))}
+          </ul>
+        </div>
+
+        {bank.isDemo && (
+          <div
+            role="note"
+            data-testid="escrow-bank-demo-notice"
+            className="flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--warn-bg)] text-[var(--warn-ink)] text-[11px] leading-snug"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>Demo bank details. Do not send real money.</span>
+          </div>
+        )}
+
+        <dl className="rounded-lg border border-[var(--border)] divide-y divide-[var(--border)] text-[12px]">
+          {rows.map((row) => (
+            <div key={row.key} className="flex items-center justify-between gap-3 px-3 py-2">
+              <dt className="text-[var(--ink-muted)] shrink-0">{row.label}</dt>
+              <dd className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`text-right text-[var(--ink-primary)] ${
+                    row.mono ? "font-mono tabular-nums break-all" : "font-medium truncate"
+                  }`}
+                >
+                  {row.value}
+                </span>
+                {row.key !== "bank" && row.key !== "amount" && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(row.value, row.key, `${row.label} copied`)}
+                    aria-label={`Copy ${row.label}`}
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--accent)] hover:bg-[var(--bg-subtle)] shrink-0"
+                  >
+                    {copiedField === row.key ? (
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-[11px] text-[var(--ink-muted)]">
+          A small token or booking amount (up to ₹1 lakh) can still be paid by UPI.
+        </p>
       </div>
     );
   }
@@ -325,7 +391,7 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
             {qrDataUrl ? (
               <img
                 src={qrDataUrl}
-                alt={`UPI QR code to pay ${formatInr(breakdown.qrAmountInr)} into GaadiClear Escrow for ${formattedPlate}`}
+                alt={`UPI QR code to pay ${formatInr(breakdown.qrAmountInr)} to GaadiClear for ${formattedPlate}`}
                 data-testid="escrow-upi-qr-img"
                 width={144}
                 height={144}
@@ -352,7 +418,7 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-[13px] font-semibold text-[var(--ink-primary)] inline-flex items-center gap-1.5">
                 <Smartphone className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
-                <span>Pay Instantly via UPI QR</span>
+                <span>Or pay by UPI</span>
               </h3>
               <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
                 {formattedPlate}
@@ -362,8 +428,8 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
               Scan with any UPI app to pay{" "}
               <strong className="font-mono tabular-nums text-[var(--ink-primary)]">
                 {formatInr(breakdown.qrAmountInr)}
-              </strong>{" "}
-              with the deal reference pre-filled.
+              </strong>
+              .
             </p>
           </div>
 
@@ -376,52 +442,9 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
             >
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                Demo UPI handle active — do not send real money to{" "}
-                <strong className="font-mono">{upiResult.payeeVpa}</strong>. Set a verified merchant or escrow UPI ID before live payment.
+                Demo UPI ID. Do not send real money to{" "}
+                <strong className="font-mono">{upiResult.payeeVpa}</strong>.
               </span>
-            </div>
-          )}
-
-          {/* Segmented control when deal balance exceeds standard ₹1,00,000 retail UPI per-tx cap */}
-          {breakdown.needsTrancheSplit && (
-            <div className="space-y-1">
-              <div
-                role="group"
-                aria-label="UPI QR amount mode"
-                className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]"
-              >
-                <button
-                  type="button"
-                  data-testid="escrow-upi-mode-full"
-                  onClick={() => setAmountMode("full")}
-                  aria-pressed={amountMode === "full"}
-                  className={`px-2.5 py-1 text-[11.5px] font-medium rounded-md transition-colors whitespace-nowrap tabular-nums ${
-                    amountMode === "full"
-                      ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-sm"
-                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  Exact {formatInr(breakdown.fullEscrowInr)}
-                </button>
-                <button
-                  type="button"
-                  data-testid="escrow-upi-mode-tranche"
-                  onClick={() => setAmountMode("upi_tranche")}
-                  aria-pressed={amountMode === "upi_tranche"}
-                  className={`px-2.5 py-1 text-[11.5px] font-medium rounded-md transition-colors whitespace-nowrap tabular-nums ${
-                    amountMode === "upi_tranche"
-                      ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-sm"
-                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  {formatInr(NPCI_STANDARD_UPI_LIMIT_INR)} UPI Tranche (1/{breakdown.trancheCount})
-                </button>
-              </div>
-              <p className="text-[11px] text-[var(--ink-muted)] leading-snug">
-                {breakdown.isTrancheMode
-                  ? `Split across ${breakdown.trancheCount} UPI transfers for banks enforcing the ₹1,00,000 single-transfer limit.`
-                  : "Standard retail UPI apps cap single transfers at ₹1,00,000 — switch to UPI Tranche if your bank prompts a limit."}
-              </p>
             </div>
           )}
 
@@ -442,7 +465,7 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
                   <button
                     type="button"
                     data-testid="escrow-upi-copy-vpa-btn"
-                    onClick={() => handleCopy(upiResult.payeeVpa, "vpa")}
+                    onClick={() => handleCopy(upiResult.payeeVpa, "vpa", "UPI ID copied")}
                     className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--accent)] hover:underline whitespace-nowrap"
                   >
                     {copiedField === "vpa" ? (
@@ -490,7 +513,7 @@ export const EscrowUpiQrPanel = React.memo(function EscrowUpiQrPanel({
               <button
                 type="button"
                 data-testid="escrow-upi-copy-link-btn"
-                onClick={() => handleCopy(upiResult.uri, "link")}
+                onClick={() => handleCopy(upiResult.uri, "link", "UPI link copied")}
                 className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
               >
                 {copiedField === "link" ? (

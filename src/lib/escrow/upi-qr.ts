@@ -6,12 +6,85 @@ import QRCode from "qrcode";
  * Avoids impersonating an unregistered live bank handle (e.g. @icici / @hdfcbank).
  */
 export const DEFAULT_DEMO_UPI_VPA = "gaadiclear.demo@upi";
-export const DEFAULT_ESCROW_UPI_PAYEE_NAME = "GaadiClear Escrow";
+// A UPI ID is only a payee address; it cannot hold funds. Holding money until handover
+// needs an RBI-authorised escrow / payment aggregator partner.
+export const DEFAULT_ESCROW_UPI_PAYEE_NAME = "GaadiClear";
 export const MIN_UPI_QR_AMOUNT_INR = 1;
-export const MAX_UPI_QR_AMOUNT_INR = 50_000_000;
-export const NPCI_STANDARD_UPI_LIMIT_INR = 100_000;
 
-export type UpiQrAmountMode = "full" | "upi_tranche";
+/**
+ * NPCI standard UPI limit: ₹1,00,000 per day for P2P and most P2M payments (banks may set
+ * lower). The ₹5 lakh per-transaction P2M limit only applies to verified merchants in
+ * specified categories (insurance, education, healthcare, government, etc.), which a
+ * used-car payment is not. So UPI is only offered for amounts up to ₹1 lakh.
+ */
+export const UPI_STANDARD_DAILY_LIMIT_INR = 100_000;
+/** @deprecated use UPI_STANDARD_DAILY_LIMIT_INR */
+export const NPCI_STANDARD_UPI_LIMIT_INR = UPI_STANDARD_DAILY_LIMIT_INR;
+export const MAX_UPI_QR_AMOUNT_INR = UPI_STANDARD_DAILY_LIMIT_INR;
+/** RTGS minimum is ₹2,00,000 with no upper cap. */
+export const RTGS_MIN_AMOUNT_INR = 200_000;
+/** IMPS is commonly allowed up to ₹5,00,000 per transaction (bank-dependent). */
+export const IMPS_TYPICAL_MAX_INR = 500_000;
+
+export type PaymentRail = "UPI" | "IMPS" | "NEFT" | "RTGS";
+
+export interface BalancePaymentPlan {
+  amountInr: number;
+  /** UPI QR is offered only when the whole amount fits in the standard ₹1 lakh/day limit. */
+  upiAllowed: boolean;
+  /** Rails that can carry this amount in one go, best option first. */
+  rails: PaymentRail[];
+}
+
+/**
+ * Picks payment methods that can actually carry `amountInr` in a single transfer.
+ * Splitting a large balance into ₹1 lakh UPI "tranches" does not work: the limit is per
+ * day, so later tranches fail on the same account the same day.
+ */
+export function planBalancePayment(amountInr: number): BalancePaymentPlan {
+  const amount =
+    typeof amountInr === "number" && Number.isFinite(amountInr) && amountInr > 0
+      ? Math.round(amountInr)
+      : 0;
+  const rails: PaymentRail[] = [];
+  if (amount > 0 && amount <= UPI_STANDARD_DAILY_LIMIT_INR) rails.push("UPI");
+  if (amount >= RTGS_MIN_AMOUNT_INR) rails.push("RTGS");
+  if (amount > 0) rails.push("NEFT");
+  if (amount > 0 && amount <= IMPS_TYPICAL_MAX_INR) rails.push("IMPS");
+  return { amountInr: amount, upiAllowed: rails.includes("UPI"), rails };
+}
+
+export interface BankTransferDetails {
+  accountName: string;
+  accountNumber: string;
+  ifsc: string;
+  bankName: string;
+  isDemo: boolean;
+}
+
+const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const ACCOUNT_NUMBER_REGEX = /^\d{9,18}$/;
+
+/**
+ * Beneficiary for RTGS / NEFT / IMPS. Configure the licensed escrow partner's collection
+ * account via NEXT_PUBLIC_GAADICLEAR_BANK_* env vars; otherwise clearly-marked demo values.
+ */
+export function getBankTransferDetails(): BankTransferDetails {
+  const name = sanitizeUpiText(process.env.NEXT_PUBLIC_GAADICLEAR_BANK_ACCOUNT_NAME?.trim() || "", 60);
+  const number = (process.env.NEXT_PUBLIC_GAADICLEAR_BANK_ACCOUNT_NUMBER || "").replace(/\s+/g, "");
+  const ifsc = (process.env.NEXT_PUBLIC_GAADICLEAR_BANK_IFSC || "").trim().toUpperCase();
+  const bank = sanitizeUpiText(process.env.NEXT_PUBLIC_GAADICLEAR_BANK_NAME?.trim() || "", 60);
+  if (name && ACCOUNT_NUMBER_REGEX.test(number) && IFSC_REGEX.test(ifsc)) {
+    return { accountName: name, accountNumber: number, ifsc, bankName: bank || ifsc.slice(0, 4), isDemo: false };
+  }
+  return {
+    accountName: "GaadiClear Demo Account",
+    accountNumber: "000000000000",
+    ifsc: "DEMO0000001",
+    bankName: "Demo Bank",
+    isDemo: true,
+  };
+}
 
 const UPI_VPA_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9.\-_]{1,127}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
 const UPI_MCC_REGEX = /^\d{4}$/;
@@ -70,38 +143,6 @@ export function sanitizeUpiRef(value: string, maxLength = 35): string {
     .slice(0, maxLength);
 }
 
-export interface UpiQrAmountBreakdown {
-  qrAmountInr: number;
-  fullEscrowInr: number;
-  needsTrancheSplit: boolean;
-  trancheCount: number;
-  isTrancheMode: boolean;
-}
-
-export function computeUpiQrAmount(
-  fullEscrowInr: number,
-  mode: UpiQrAmountMode = "full"
-): UpiQrAmountBreakdown {
-  const safeFull =
-    typeof fullEscrowInr === "number" && Number.isFinite(fullEscrowInr)
-      ? Math.round(fullEscrowInr * 100) / 100
-      : 0;
-  const needsTrancheSplit = safeFull > NPCI_STANDARD_UPI_LIMIT_INR;
-  const trancheCount = needsTrancheSplit
-    ? Math.ceil(safeFull / NPCI_STANDARD_UPI_LIMIT_INR)
-    : 1;
-  const isTrancheMode = mode === "upi_tranche" && needsTrancheSplit;
-  const qrAmountInr = isTrancheMode ? NPCI_STANDARD_UPI_LIMIT_INR : safeFull;
-
-  return {
-    qrAmountInr,
-    fullEscrowInr: safeFull,
-    needsTrancheSplit,
-    trancheCount,
-    isTrancheMode,
-  };
-}
-
 export interface UpiPaymentUriInput {
   amountInr: number;
   dealId: string;
@@ -110,7 +151,6 @@ export interface UpiPaymentUriInput {
   payeeName?: string;
   merchantCategoryCode?: string;
   transactionNote?: string;
-  trancheLabel?: string;
 }
 
 export type UpiPaymentUriResult =
@@ -155,9 +195,12 @@ export function buildUpiPaymentUri(input: UpiPaymentUriInput): UpiPaymentUriResu
   ) {
     return {
       valid: false,
-      error: `UPI escrow amount must be between ₹${MIN_UPI_QR_AMOUNT_INR} and ₹${MAX_UPI_QR_AMOUNT_INR.toLocaleString(
-        "en-IN"
-      )}.`,
+      error:
+        input.amountInr > MAX_UPI_QR_AMOUNT_INR
+          ? `UPI allows up to ₹${MAX_UPI_QR_AMOUNT_INR.toLocaleString(
+              "en-IN"
+            )} a day. Use bank transfer (RTGS / NEFT / IMPS) for larger amounts.`
+          : `UPI amount must be at least ₹${MIN_UPI_QR_AMOUNT_INR}.`,
     };
   }
 
@@ -176,15 +219,14 @@ export function buildUpiPaymentUri(input: UpiPaymentUriInput): UpiPaymentUriResu
   );
 
   const defaultNote = [
-    "GaadiClear Escrow",
+    "GaadiClear",
     sanitizeUpiText(input.registrationNumber || "", 18),
-    sanitizeUpiText(input.trancheLabel || "", 16),
   ]
     .filter(Boolean)
     .join(" ");
 
   const transactionNote =
-    sanitizeUpiText(input.transactionNote || defaultNote, 60) || "GaadiClear Escrow";
+    sanitizeUpiText(input.transactionNote || defaultNote, 60) || "GaadiClear";
 
   const resolvedMc =
     typeof input.merchantCategoryCode === "string" && UPI_MCC_REGEX.test(input.merchantCategoryCode.trim())

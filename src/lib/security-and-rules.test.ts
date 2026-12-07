@@ -87,7 +87,7 @@ import {
 } from "./escrow/razorpay";
 import {
   buildUpiPaymentUri,
-  computeUpiQrAmount,
+  planBalancePayment,
   generateUpiQrDataUrl,
   generateUpiQrSvg,
   isValidUpiVpa,
@@ -3542,7 +3542,7 @@ test("generateOfficialReceiptPdfBytes outputs a valid single-page vector PDF wit
   assert.ok(demoRawPdf.includes("DEMO ESCROW HOLD"), "Demo receipts must stamp DEMO ESCROW HOLD");
 });
 
-test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds, handles ₹1L tranche split, and generates QR", async () => {
+test("Payments: UPI only up to the ₹1 lakh/day limit, RTGS/NEFT/IMPS for larger balances, NPCI-compliant upi://pay URI and QR", async () => {
   // 1. VPA validation
   assert.equal(isValidUpiVpa("gaadiclear.demo@upi"), true);
   assert.equal(isValidUpiVpa("buyer_01-ok@okhdfcbank"), true);
@@ -3550,28 +3550,22 @@ test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds
   assert.equal(isValidUpiVpa("missing-at-sign"), false);
   assert.equal(isValidUpiVpa(""), false);
 
-  // 2. Exact balance vs NPCI ₹1,00,000 tranche calculation
-  const smallDeal = computeUpiQrAmount(85_000, "full");
-  assert.equal(smallDeal.qrAmountInr, 85_000);
-  assert.equal(smallDeal.needsTrancheSplit, false);
-  assert.equal(smallDeal.trancheCount, 1);
-  assert.equal(smallDeal.isTrancheMode, false);
+  // 2. Rails that can carry the amount in one go (no ₹1L "tranches": the UPI cap is per day)
+  assert.deepEqual(planBalancePayment(85_000).rails, ["UPI", "NEFT", "IMPS"]);
+  assert.equal(planBalancePayment(85_000).upiAllowed, true);
+  assert.deepEqual(planBalancePayment(150_000).rails, ["NEFT", "IMPS"]);
+  assert.deepEqual(planBalancePayment(435_000).rails, ["RTGS", "NEFT", "IMPS"]);
+  assert.equal(planBalancePayment(435_000).upiAllowed, false);
+  assert.deepEqual(planBalancePayment(613_500).rails, ["RTGS", "NEFT"]);
 
-  const highValueFull = computeUpiQrAmount(613_500, "full");
-  assert.equal(highValueFull.qrAmountInr, 613_500);
-  assert.equal(highValueFull.needsTrancheSplit, true);
-  assert.equal(highValueFull.trancheCount, 7);
-  assert.equal(highValueFull.isTrancheMode, false);
-
-  const highValueTranche = computeUpiQrAmount(613_500, "upi_tranche");
-  assert.equal(highValueTranche.qrAmountInr, 100_000);
-  assert.equal(highValueTranche.needsTrancheSplit, true);
-  assert.equal(highValueTranche.trancheCount, 7);
-  assert.equal(highValueTranche.isTrancheMode, true);
+  // UPI links above the standard limit are refused with a bank-transfer hint
+  const tooBig = buildUpiPaymentUri({ amountInr: 435_000, dealId: "GC-2026-MH12-8841" });
+  assert.equal(tooBig.valid, false);
+  if (!tooBig.valid) assert.match(tooBig.error, /RTGS/);
 
   // 3. NPCI UPI 1.6 encoding (%20 spaces, sanitized special chars, exact 2-decimal am, NO unsigned mode=02)
   const built = buildUpiPaymentUri({
-    amountInr: 613_500,
+    amountInr: 85_000,
     dealId: "GC-2026-MH12-8841",
     registrationNumber: "MH 12 AB 4589",
     transactionNote: "GaadiClear Escrow & <script>MH 12 AB 4589",
@@ -3581,7 +3575,7 @@ test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds
     assert.ok(built.uri.startsWith("upi://pay?"));
     assert.ok(built.uri.includes("pa=gaadiclear.demo%40upi"));
     assert.equal(built.isDemoVpa, true);
-    assert.ok(built.uri.includes("am=613500.00"));
+    assert.ok(built.uri.includes("am=85000.00"));
     assert.ok(built.uri.includes("cu=INR"));
     assert.ok(!built.uri.includes("mode=02"), "Must omit unsigned mode=02 for GPay/PhonePe compatibility");
     assert.ok(!built.transactionRef.startsWith("GC-GC-"), "Must not double GC- prefix");
@@ -3601,7 +3595,7 @@ test("Escrow UPI QR: builds NPCI-compliant upi://pay URI, validates VPA & bounds
 
   // 5. Custom verified merchant VPA + optional MCC
   const liveMerchant = buildUpiPaymentUri({
-    amountInr: 435_000,
+    amountInr: 95_000,
     dealId: "GC-2026-MH12-8841",
     registrationNumber: "MH12AB4589",
     payeeVpa: "dealer.verified@okhdfcbank",

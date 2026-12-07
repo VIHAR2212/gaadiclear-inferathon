@@ -846,7 +846,7 @@ async function generateDeck() {
         title: "Instant UPI QR & Receipt",
         points: [
           "Full-balance ledger (no ₹50k cap): Price − Token − Unpaid Challans",
-          "Dynamic NPCI UPI 1.6 QR (exact or ₹1L tranche) + Razorpay escrow",
+          "UPI QR up to the ₹1L/day limit, RTGS/NEFT/IMPS above it, Razorpay checkout (test mode)",
           "Branded PDF & PNG receipts (MV Act 1988) + permanent SOLD lock",
         ],
         outcome: "Instant QR · Tamper-proof",
@@ -1682,7 +1682,7 @@ async function generateDeck() {
         highlightLabel: "HMAC-SHA256 + MV ACT 1988",
         hasQr: true,
         bullets: [
-          "Dynamic UPI QR (exact balance or ₹1L tranche) + full-balance Razorpay escrow",
+          "UPI QR for amounts up to ₹1L; RTGS/NEFT/IMPS bank transfer for the balance",
           "Branded PDF & PNG receipts with car logo, HSRP plate & Indian rupee words",
           "Cites MV Act 1988 Sec. 50/51/157 & Rule 61 + TEST/DEMO tag & SOLD lock",
         ],
@@ -1897,7 +1897,7 @@ async function generateDeck() {
 
     const extraItems = [
       "Vahan Car Kundli for Indian & BH plates + 1st/2nd/3rd owner timeline",
-      "Instant UPI Escrow QR (exact or ₹1L tranche, VPA override, QR PNG export)",
+      "UPI QR within the ₹1L/day limit, bank-transfer details above it, QR PNG export",
       "Official PDF & PNG receipts citing MV Act 1988 Sec. 50/51/157 & Rule 61",
       "Dedicated 5th Receipt Tab for Broker, Buyer & Seller + Resend email",
       "English · हिन्दी · मराठी UI, RC Paper / Matte Dark themes & offline fallback",

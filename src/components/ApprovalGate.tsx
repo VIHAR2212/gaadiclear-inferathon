@@ -4,7 +4,9 @@ import React, { useEffect, useState } from "react";
 import { DealAnalysisResult, IncomingArtifact } from "@/types/deal";
 import {
   AlertTriangle,
+  Banknote,
   Check,
+  CreditCard,
   FileText,
   Lock,
   Mail,
@@ -579,7 +581,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                     <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-emerald-500">
                       <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>
-                        Money received and held safely
+                        Payment received (test mode)
                       </span>
                     </p>
                     <p className="text-[11.5px] font-mono text-[var(--ink-secondary)]">
@@ -605,13 +607,15 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="space-y-0.5 min-w-0">
                       <p className="text-[12.5px] font-semibold text-[var(--ink-primary)] leading-snug">
-                        Pay safely through GaadiClear
+                        Pay online (Razorpay)
                       </p>
                       <p
                         data-testid="escrow-full-balance-caption"
                         className="text-[11.5px] text-[var(--ink-muted)] leading-snug"
                       >
-                        We hold the money until the car is handed over to you.
+                        {process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.startsWith("rzp_live_")
+                          ? "Card, net banking or UPI (up to ₹1 lakh) through Razorpay."
+                          : "Test mode: no real money moves. Real deals need a licensed escrow partner to hold the money until handover."}
                       </p>
                     </div>
                     <AstryxButton
@@ -621,11 +625,11 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                       data-testid="lock-escrow-funds-btn"
                       className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
                     >
-                      <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span className="tabular-nums">
                         {fundingLoading
                           ? dict.escrowFunding.loadingLabel
-                          : `Pay ${formatInr(escrowAmountInr)} safely`}
+                          : `Pay ${formatInr(escrowAmountInr)} online`}
                       </span>
                     </AstryxButton>
                   </div>
@@ -721,7 +725,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                 ) : (
                   <>
                     {canPay ? (
-                      <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <Banknote className="w-4 h-4 shrink-0" aria-hidden="true" />
                     ) : (
                       <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
                     )}
