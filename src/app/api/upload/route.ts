@@ -12,38 +12,23 @@ import {
   validateUploadedBuffer,
   validateUploadedFile,
 } from "@/lib/sie/extractors";
-import { analyzeDealCase, buildAiTraceForDeal } from "@/lib/sie/pipeline";
+import { buildAiTraceForDeal } from "@/lib/sie/pipeline";
 import { isLiveSieEnabled } from "@/lib/sie/client";
-import {
-  addUploadedArtifactForCase,
-  issueDealStateToken,
-  saveVerifiedDealState,
-} from "@/lib/audit/store";
+import { addUploadedArtifactForCase } from "@/lib/audit/store";
 import { getPresetOrDefault } from "@/lib/data/presets";
-import {
-  buildCustomCasePreset,
-  buildVerifiedDocsSnapshot,
-  canUserAccessDeal,
-  CustomCaseRecord,
-  isCustomCaseId,
-  mergeArtifactsById,
-  parseCustomCaseRecord,
-  resolveActiveDealRole,
-} from "@/lib/cases/custom-cases";
-import {
-  getServerDemoCaseState,
-  isBuiltInDemoCaseId,
-  mergePersistedCaseStates,
-  mergePersistedStateIntoPreset,
-  setServerDemoCaseState,
-} from "@/lib/cases/case-persistence";
-import {
-  findCustomCaseById,
-  isDemoActorId,
-  isSupabaseConfigured,
-  resolveRequestActor,
-} from "@/lib/db/supabase";
+import { isCustomCaseId } from "@/lib/cases/custom-cases";
+import { isBuiltInDemoCaseId } from "@/lib/cases/case-persistence";
+import { isDemoActorId, isSupabaseConfigured, resolveRequestActor } from "@/lib/db/supabase";
 import { generateVahanCarKundli } from "@/lib/rto/kundli";
+import {
+  analyzeWithContext,
+  DealContext,
+  persistContextState,
+  resolveDealContext,
+} from "@/lib/security/trusted-deal";
+import { addAttestedArtifact, EvidenceKind } from "@/lib/security/evidence";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
+import type { IncomingArtifact } from "@/types/deal";
 import {
   extractReadablePdfText,
   mapCategoryToExpectedDocType,
@@ -76,6 +61,7 @@ async function rejectWithFraudLog(params: {
   status?: number;
   guardrailBlocked?: boolean;
   chassisMismatch?: boolean;
+  sandboxId?: string | null;
 }) {
   const { entry } = await recordCaseAuditLogServer({
     caseId: params.caseId,
@@ -88,7 +74,7 @@ async function rejectWithFraudLog(params: {
     verdictReason: params.error,
     guardrailBlocked: params.guardrailBlocked,
     chassisMismatch: params.chassisMismatch,
-  });
+  }, { sandboxId: params.sandboxId ?? null });
 
   return NextResponse.json(
     {
@@ -101,24 +87,72 @@ async function rejectWithFraudLog(params: {
   );
 }
 
+/**
+ * Attaches an attested artifact to the deal, re-runs the pipeline over trusted state,
+ * persists the server-derived verification state, and returns the standard payload.
+ */
+async function finalizeAttestedUpload(params: {
+  ctx: DealContext;
+  artifact: IncomingArtifact;
+  kind: EvidenceKind;
+  sanitizedFilename: string;
+  effectiveCategory: string;
+  expectedDocType?: string;
+}) {
+  const { ctx, artifact, kind } = params;
+  addUploadedArtifactForCase(ctx.scope, artifact);
+  ctx.trusted = addAttestedArtifact(ctx.trusted, ctx.scope, kind, artifact);
+  const { result, dealStateToken } = await analyzeWithContext(ctx);
+  const updatedRecord = await persistContextState(ctx, { analysis: result });
+  const loanActive = Boolean(
+    result.extracted_records.hypothecation.active_on_rc &&
+      !result.extracted_records.hypothecation.form_35_noc_verified
+  );
+  return NextResponse.json({
+    ok: true,
+    sanitizedFilename: params.sanitizedFilename,
+    effectiveCategory: params.effectiveCategory,
+    ...(params.expectedDocType ? { expectedDocType: params.expectedDocType } : {}),
+    loanActive,
+    verifiedDocs: ctx.trusted.verifiedDocs,
+    artifact,
+    result,
+    ai_trace: buildAiTraceForDeal(result, isLiveSieEnabled()),
+    dealStateToken,
+    ...(updatedRecord ? { case: updatedRecord } : {}),
+  });
+}
+
+function evidenceKindForDocType(docType: string | null | undefined): EvidenceKind {
+  if (docType === "RC" || docType === "FORM_35_NOC" || docType === "INSURANCE" || docType === "PUC") {
+    return docType;
+  }
+  return "ARTIFACT";
+}
+
 export async function POST(req: NextRequest) {
+  const limited = rateLimitOrNull(req, "upload", 25, 60_000);
+  if (limited) return limited;
   try {
     const formData = await req.formData();
     const fileEntry = formData.get("file");
     const caseIdRaw = formData.get("caseId");
     const demoSampleRaw = formData.get("demoSample");
     const customCaseRaw = formData.get("customCase");
+    const persistedStateRaw = formData.get("persistedState");
     const docCategoryRaw = formData.get("docCategory");
     const expectedDocTypeRaw = formData.get("expectedDocType");
-    const expectedRegRaw = formData.get("expectedRegNumber");
-    const expectedChassisRaw = formData.get("expectedChassisLast5");
     const senderRaw = formData.get("sender");
     const userIdRaw = formData.get("userId");
     const actorRoleRaw = formData.get("actorRole");
     const actorEmailRaw = formData.get("actorEmail");
     const actorNameRaw = formData.get("actorName");
 
-    const caseId = typeof caseIdRaw === "string" ? caseIdRaw.trim() : "";
+    const rawCaseId = typeof caseIdRaw === "string" ? caseIdRaw.trim() : "";
+    const caseId =
+      isCustomCaseId(rawCaseId) || isBuiltInDemoCaseId(rawCaseId)
+        ? rawCaseId
+        : getPresetOrDefault(rawCaseId).id;
     const demoSample = typeof demoSampleRaw === "string" ? demoSampleRaw.trim() : "";
     const explicitExpectedDocType = parseExpectedDocType(
       typeof expectedDocTypeRaw === "string" ? expectedDocTypeRaw : ""
@@ -141,137 +175,110 @@ export async function POST(req: NextRequest) {
       userIdRaw,
       typeof actorEmailRaw === "string" ? actorEmailRaw : undefined
     );
+    if (actor.rejectedUnsignedIdentity) {
+      return NextResponse.json(
+        { ok: false, error: "Valid authentication token required to upload to this deal." },
+        { status: 401 }
+      );
+    }
 
-    let selected = getPresetOrDefault(caseId);
-    let canonicalCustomCase: CustomCaseRecord | null = null;
-    if (isCustomCaseId(caseId)) {
-      if (actor.rejectedUnsignedIdentity) {
-        return NextResponse.json(
-          { ok: false, error: "Valid authentication token required to upload to this deal." },
-          { status: 401 }
-        );
+    let clientCustomCase: unknown = null;
+    if (typeof customCaseRaw === "string" && customCaseRaw.trim()) {
+      try {
+        clientCustomCase = JSON.parse(customCaseRaw);
+      } catch {
+        clientCustomCase = null;
       }
-
-      canonicalCustomCase = await findCustomCaseById(caseId);
-      if (canonicalCustomCase) {
-        if (
-          canonicalCustomCase.userId &&
-          !canUserAccessDeal(canonicalCustomCase, actor.userId || null)
-        ) {
-          return NextResponse.json(
-            { ok: false, error: "You do not have permission to upload documents to this private deal." },
-            { status: 403 }
-          );
-        }
-        selected = buildCustomCasePreset(canonicalCustomCase);
-      } else {
-        let parsedJson: unknown = null;
-        if (typeof customCaseRaw === "string" && customCaseRaw.trim()) {
-          try {
-            parsedJson = JSON.parse(customCaseRaw);
-          } catch {
-            parsedJson = null;
-          }
-        }
-        const parsedCustom = parseCustomCaseRecord(parsedJson);
-        if (!parsedCustom || parsedCustom.id !== caseId) {
-          return NextResponse.json(
-            { ok: false, error: "Invalid custom case details." },
-            { status: 400 }
-          );
-        }
-        selected = buildCustomCasePreset(parsedCustom);
-      }
-    } else if (isBuiltInDemoCaseId(selected.id)) {
-      const savedDemo = getServerDemoCaseState(selected.id);
-      if (savedDemo) {
-        selected = mergePersistedStateIntoPreset(selected, savedDemo);
+    }
+    let clientState: unknown = null;
+    if (typeof persistedStateRaw === "string" && persistedStateRaw.trim()) {
+      try {
+        clientState = JSON.parse(persistedStateRaw);
+      } catch {
+        clientState = null;
       }
     }
 
-    const logRole: CaseLogRole = canonicalCustomCase
-      ? resolveActiveDealRole(canonicalCustomCase, actor.userId || null)
+    const resolved = await resolveDealContext(req, {
+      caseId,
+      actor,
+      clientCustomCase,
+      clientState,
+    });
+    if (!resolved.ok) {
+      return NextResponse.json({ ok: false, error: resolved.error }, { status: resolved.status });
+    }
+    const ctx = resolved.ctx;
+    const selected = ctx.preset;
+    const logSandboxId = ctx.isCustom ? null : ctx.sandboxId;
+
+    if (ctx.dealStatus === "SOLD") {
+      return NextResponse.json(
+        { ok: false, error: "This vehicle deal is marked SOLD. Documents are permanently locked." },
+        { status: 409 }
+      );
+    }
+
+    // Log identity: custom deals use the server-resolved role; demo cases accept the
+    // demo role switcher but never a verified-looking email that was not authenticated.
+    const logRole: CaseLogRole = ctx.isCustom
+      ? ctx.serverRole ?? "broker"
       : sanitizeCaseLogRole(actorRoleRaw || (sender === "buyer" ? "buyer" : "broker"));
     const logEmail =
-      (actor.verified && actor.userEmail
+      actor.verified && actor.userEmail
         ? actor.userEmail.toLowerCase()
-        : typeof actorEmailRaw === "string" && actorEmailRaw.trim()
-        ? actorEmailRaw.trim().toLowerCase()
-        : "participant@gaadiclear.in");
-    const logActorName =
-      typeof actorNameRaw === "string" && actorNameRaw.trim()
-        ? actorNameRaw.trim().slice(0, 80)
-        : logRole === "seller"
-        ? "Seller"
-        : logRole === "buyer"
-        ? "Buyer"
-        : "Broker";
+        : "unverified-participant@gaadiclear.in";
+    const logActorName = actor.verified
+      ? logEmail.split("@")[0]
+      : typeof actorNameRaw === "string" && actorNameRaw.trim()
+      ? `${actorNameRaw.trim().slice(0, 60)} (unverified)`
+      : logRole === "seller"
+      ? "Seller"
+      : logRole === "buyer"
+      ? "Buyer"
+      : "Broker";
 
-    // HIGH-1: Verified server-side Form 35 PDF fixture for the interactive "Try Sample NOC" button
-    if (demoSample === "form35_noc_pdf") {
-      if (
-        isCustomCaseId(caseId) &&
-        isSupabaseConfigured() &&
-        canonicalCustomCase?.userId &&
-        !isDemoActorId(canonicalCustomCase.userId)
-      ) {
+    // 1-click server-generated sample documents are demo-only: they are allowed on built-in
+    // demo cases, on deals owned by demo actors, and in fully offline mode.
+    if (demoSample) {
+      const sampleAllowed =
+        !ctx.isCustom ||
+        !isSupabaseConfigured() ||
+        Boolean(ctx.record?.userId && isDemoActorId(ctx.record.userId));
+      if (!sampleAllowed) {
         return NextResponse.json(
           {
             ok: false,
             error:
-              "Sample Form 35 NOC fixtures are restricted to demo cases. Upload the genuine bank-issued Form 35 NOC PDF for live deals.",
+              "Sample documents are restricted to demo deals. Upload the genuine document for live deals.",
           },
           { status: 403 }
         );
       }
+    }
 
+    if (demoSample === "form35_noc_pdf") {
       const hyp = selected.expectedResult.extracted_records.hypothecation;
-      if (!hyp.active_on_rc) {
+      if (!hyp.active_on_rc && !hyp.financier) {
         return NextResponse.json(
           { ok: false, error: "This deal does not have an active bank loan requiring a Form 35 NOC." },
           { status: 400 }
         );
       }
-
       const demoArtifact = createVerifiedDemoNocArtifact({
         registrationNumber: selected.expectedResult.vehicle_match.registration_number,
         chassisLast5: selected.expectedResult.vehicle_match.chassis_last_5,
         financier: hyp.financier || "ICICI BANK LTD",
       });
-
-      const allUploadedForCase = addUploadedArtifactForCase(selected.id, demoArtifact);
-      const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
-      const verified = saveVerifiedDealState(selected.id, result);
-      const dealStateToken = issueDealStateToken(selected.id, verified);
-      if (isBuiltInDemoCaseId(selected.id)) {
-        const existingDemo = getServerDemoCaseState(selected.id);
-        const nextVerifiedDocs = buildVerifiedDocsSnapshot(
-          verified,
-          mergeArtifactsById(selected.artifacts, allUploadedForCase),
-          existingDemo?.verifiedDocs
-        );
-        setServerDemoCaseState(
-          mergePersistedCaseStates(existingDemo, {
-            caseId: selected.id,
-            verifiedDocs: { ...nextVerifiedDocs, nocVerified: true },
-            uploadedArtifacts: allUploadedForCase,
-            updatedAnalysis: verified,
-          })
-        );
-      }
-
-      return NextResponse.json({
-        ok: true,
+      return finalizeAttestedUpload({
+        ctx,
+        artifact: demoArtifact,
+        kind: "FORM_35_NOC",
         sanitizedFilename: "bank_form35_noc_sample.pdf",
         effectiveCategory: "form35_noc",
-        artifact: demoArtifact,
-        result: verified,
-        ai_trace: buildAiTraceForDeal(verified, isLiveSieEnabled()),
-        dealStateToken,
       });
     }
 
-    // 1-click verified sample Vehicle Insurance Policy PDF
     if (demoSample === "insurance_policy_pdf") {
       const reg = selected.expectedResult.vehicle_match.registration_number;
       const kundli = generateVahanCarKundli(reg).kundli;
@@ -281,40 +288,15 @@ export async function POST(req: NextRequest) {
         ownerName: kundli?.ownerName,
         validTill: kundli?.insuranceValidTill || "Valid till 10 Sep 2027",
       });
-
-      const allUploadedForCase = addUploadedArtifactForCase(selected.id, demoArtifact);
-      const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
-      const verified = saveVerifiedDealState(selected.id, result);
-      const dealStateToken = issueDealStateToken(selected.id, verified);
-      if (isBuiltInDemoCaseId(selected.id)) {
-        const existingDemo = getServerDemoCaseState(selected.id);
-        const nextVerifiedDocs = buildVerifiedDocsSnapshot(
-          verified,
-          mergeArtifactsById(selected.artifacts, allUploadedForCase),
-          existingDemo?.verifiedDocs
-        );
-        setServerDemoCaseState(
-          mergePersistedCaseStates(existingDemo, {
-            caseId: selected.id,
-            verifiedDocs: { ...nextVerifiedDocs, insuranceVerified: true },
-            uploadedArtifacts: allUploadedForCase,
-            updatedAnalysis: verified,
-          })
-        );
-      }
-
-      return NextResponse.json({
-        ok: true,
+      return finalizeAttestedUpload({
+        ctx,
+        artifact: demoArtifact,
+        kind: "INSURANCE",
         sanitizedFilename: "vehicle_insurance_policy_sample.pdf",
         effectiveCategory: "insurance",
-        artifact: demoArtifact,
-        result: verified,
-        ai_trace: buildAiTraceForDeal(verified, isLiveSieEnabled()),
-        dealStateToken,
       });
     }
 
-    // 1-click verified sample PUC Certificate PDF
     if (demoSample === "puc_certificate_pdf") {
       const reg = selected.expectedResult.vehicle_match.registration_number;
       const kundli = generateVahanCarKundli(reg).kundli;
@@ -322,37 +304,17 @@ export async function POST(req: NextRequest) {
         registrationNumber: reg,
         validTill: kundli?.pucValidTill || "Valid till 04 May 2027",
       });
-
-      const allUploadedForCase = addUploadedArtifactForCase(selected.id, demoArtifact);
-      const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
-      const verified = saveVerifiedDealState(selected.id, result);
-      const dealStateToken = issueDealStateToken(selected.id, verified);
-      if (isBuiltInDemoCaseId(selected.id)) {
-        const existingDemo = getServerDemoCaseState(selected.id);
-        const nextVerifiedDocs = buildVerifiedDocsSnapshot(
-          verified,
-          mergeArtifactsById(selected.artifacts, allUploadedForCase),
-          existingDemo?.verifiedDocs
-        );
-        setServerDemoCaseState(
-          mergePersistedCaseStates(existingDemo, {
-            caseId: selected.id,
-            verifiedDocs: { ...nextVerifiedDocs, pucVerified: true },
-            uploadedArtifacts: allUploadedForCase,
-            updatedAnalysis: verified,
-          })
-        );
-      }
-
-      return NextResponse.json({
-        ok: true,
+      return finalizeAttestedUpload({
+        ctx,
+        artifact: demoArtifact,
+        kind: "PUC",
         sanitizedFilename: "puc_certificate_sample.pdf",
         effectiveCategory: "puc",
-        artifact: demoArtifact,
-        result: verified,
-        ai_trace: buildAiTraceForDeal(verified, isLiveSieEnabled()),
-        dealStateToken,
       });
+    }
+
+    if (demoSample) {
+      return NextResponse.json({ ok: false, error: "Unknown sample document." }, { status: 400 });
     }
 
     if (!(fileEntry instanceof File)) {
@@ -395,6 +357,7 @@ export async function POST(req: NextRequest) {
     if (!validation.valid) {
       return rejectWithFraudLog({
         caseId: selected.id,
+        sandboxId: logSandboxId,
         role: logRole,
         actorEmail: logEmail,
         actorName: logActorName,
@@ -413,6 +376,7 @@ export async function POST(req: NextRequest) {
     ) {
       return rejectWithFraudLog({
         caseId: selected.id,
+        sandboxId: logSandboxId,
         role: logRole,
         actorEmail: logEmail,
         actorName: logActorName,
@@ -446,6 +410,7 @@ export async function POST(req: NextRequest) {
     if (!bufferValidation.valid) {
       return rejectWithFraudLog({
         caseId: selected.id,
+        sandboxId: logSandboxId,
         role: logRole,
         actorEmail: logEmail,
         actorName: logActorName,
@@ -462,6 +427,7 @@ export async function POST(req: NextRequest) {
       if (!pdfScan.safe) {
         return rejectWithFraudLog({
           caseId: selected.id,
+        sandboxId: logSandboxId,
           role: logRole,
           actorEmail: logEmail,
           actorName: logActorName,
@@ -490,6 +456,7 @@ export async function POST(req: NextRequest) {
     if (!guardCheck.safe) {
       return rejectWithFraudLog({
         caseId: selected.id,
+        sandboxId: logSandboxId,
         role: logRole,
         actorEmail: logEmail,
         actorName: logActorName,
@@ -502,32 +469,34 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Canonical vehicle identity (server deal record takes precedence over caller hints to prevent spoofing)
+    // Canonical vehicle identity always comes from the server deal record (never caller hints)
     const dealReg = normalizeRegNumber(selected.expectedResult.vehicle_match.registration_number);
     const dealChassis5 = normalizeRegNumber(
       selected.expectedResult.vehicle_match.chassis_last_5
     ).slice(-5);
-    const expectedRegNumber =
-      dealReg ||
-      normalizeRegNumber(typeof expectedRegRaw === "string" ? expectedRegRaw : "");
-    const expectedChassisLast5 =
-      dealChassis5 ||
-      normalizeRegNumber(typeof expectedChassisRaw === "string" ? expectedChassisRaw : "").slice(
-        -5
-      );
+    const expectedRegNumber = dealReg;
+    const expectedChassisLast5 = dealChassis5;
 
     // Preserve legacy offline minimal-PDF stub behavior ONLY when:
     // - caller did NOT send explicit expectedDocType, AND
     // - live SIE is disabled (USE_MOCK_SIE="true"), AND
     // - minimal PDF stub contains zero readable text.
     // All UI uploads send explicit expectedDocType + expectedRegNumber so users can NEVER bypass the firewall.
-    const isLegacyOfflineMinimalStub =
-      !explicitExpectedDocType &&
-      !isLiveSieEnabled() &&
-      detectedFormat === "pdf_doc" &&
-      textForFirewall.trim().length === 0;
+    // Voice-note slots skip document checks, so they must actually be audio.
+    if (effectiveExpectedDocType === "VOICE_NOTE" && detectedFormat !== "voice_note") {
+      return rejectWithFraudLog({
+        caseId: selected.id,
+        sandboxId: logSandboxId,
+        role: logRole,
+        actorEmail: logEmail,
+        actorName: logActorName,
+        filename: sanitizedFilename,
+        error: "Wrong Document Type: The voice-note slot only accepts audio recordings.",
+        status: 422,
+      });
+    }
 
-    if (effectiveExpectedDocType !== "VOICE_NOTE" && !isLegacyOfflineMinimalStub) {
+    if (effectiveExpectedDocType !== "VOICE_NOTE") {
       // 5. Strict Document-Type Validation (Keyword rules + MoritzLaurer/deberta-v3-large-zeroshot-v2.0)
       const docTypeCheck = await validateDocumentTypeMatch({
         expectedDocType: effectiveExpectedDocType,
@@ -536,6 +505,7 @@ export async function POST(req: NextRequest) {
       if (!docTypeCheck.valid) {
         return rejectWithFraudLog({
           caseId: selected.id,
+        sandboxId: logSandboxId,
           role: logRole,
           actorEmail: logEmail,
           actorName: logActorName,
@@ -556,6 +526,7 @@ export async function POST(req: NextRequest) {
       if (!vehicleCheck.valid) {
         return rejectWithFraudLog({
           caseId: selected.id,
+        sandboxId: logSandboxId,
           role: logRole,
           actorEmail: logEmail,
           actorName: logActorName,
@@ -576,6 +547,7 @@ export async function POST(req: NextRequest) {
       if (!expiryCheck.valid) {
         return rejectWithFraudLog({
           caseId: selected.id,
+        sandboxId: logSandboxId,
           role: logRole,
           actorEmail: logEmail,
           actorName: logActorName,
@@ -590,7 +562,7 @@ export async function POST(req: NextRequest) {
 
     const dealFinancier = selected.expectedResult.extracted_records.hypothecation.financier;
     const dealOwner =
-      canonicalCustomCase?.sellerName ||
+      ctx.record?.sellerName ||
       generateVahanCarKundli(dealReg).kundli?.ownerName ||
       undefined;
 
@@ -611,55 +583,13 @@ export async function POST(req: NextRequest) {
       preExtractedLiveSie: rawExtracted.liveSieUsed,
     });
 
-    const allUploadedForCase = addUploadedArtifactForCase(selected.id, extracted.artifact);
-    const result = await analyzeDealCase(selected, undefined, allUploadedForCase);
-    const verified = saveVerifiedDealState(selected.id, result);
-    const dealStateToken = issueDealStateToken(selected.id, verified);
-    const loanActive = Boolean(
-      verified.extracted_records.hypothecation.active_on_rc &&
-        !verified.extracted_records.hypothecation.form_35_noc_verified
-    );
-
-    const existingVerifiedDocs = canonicalCustomCase?.verifiedDocs ??
-      (isBuiltInDemoCaseId(selected.id) ? getServerDemoCaseState(selected.id)?.verifiedDocs : undefined);
-    const nextVerifiedDocs = buildVerifiedDocsSnapshot(
-      verified,
-      mergeArtifactsById(selected.artifacts, allUploadedForCase),
-      existingVerifiedDocs
-    );
-    if (effectiveExpectedDocType === "RC") {
-      nextVerifiedDocs.rcVerified = true;
-    } else if (effectiveExpectedDocType === "FORM_35_NOC") {
-      nextVerifiedDocs.nocVerified = true;
-    } else if (effectiveExpectedDocType === "INSURANCE") {
-      nextVerifiedDocs.insuranceVerified = true;
-    } else if (effectiveExpectedDocType === "PUC") {
-      nextVerifiedDocs.pucVerified = true;
-    }
-
-    if (isBuiltInDemoCaseId(selected.id)) {
-      const existingDemo = getServerDemoCaseState(selected.id);
-      setServerDemoCaseState(
-        mergePersistedCaseStates(existingDemo, {
-          caseId: selected.id,
-          verifiedDocs: nextVerifiedDocs,
-          uploadedArtifacts: allUploadedForCase,
-          updatedAnalysis: verified,
-        })
-      );
-    }
-
-    return NextResponse.json({
-      ok: true,
+    return finalizeAttestedUpload({
+      ctx,
+      artifact: extracted.artifact,
+      kind: evidenceKindForDocType(effectiveExpectedDocType),
       sanitizedFilename: extracted.sanitizedFilename,
       effectiveCategory: extracted.effectiveCategory,
       expectedDocType: effectiveExpectedDocType,
-      loanActive,
-      verifiedDocs: nextVerifiedDocs,
-      artifact: extracted.artifact,
-      result: verified,
-      ai_trace: buildAiTraceForDeal(verified, isLiveSieEnabled()),
-      dealStateToken,
     });
   } catch (error) {
     console.error("Upload endpoint failed:", error);

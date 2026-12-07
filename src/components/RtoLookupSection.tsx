@@ -139,6 +139,17 @@ export function RtoFinderDockControls({
         </button>
       </form>
 
+      {kundli && (
+        <p
+          role="note"
+          data-testid="simulated-vahan-notice"
+          className="text-[11px] leading-snug text-[var(--ink-muted)]"
+        >
+          Simulated Vahan data for this demo. Owner, loan, challan, insurance and PUC details are
+          generated from the plate number and are not fetched from the Government Vahan database.
+        </p>
+      )}
+
       {/* Compact Case Switcher Bar — shown ONLY when a case is open, wrapped cleanly so the 5th pill never clips */}
       {selectedPresetId !== null && (
         <div

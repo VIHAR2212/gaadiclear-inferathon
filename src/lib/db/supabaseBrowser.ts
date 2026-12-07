@@ -9,11 +9,23 @@ export interface AuthUser {
   accessToken?: string;
 }
 
-export const DEMO_JUDGE_USER: AuthUser = {
-  id: "demo-judge-gaadiclear",
-  email: "judge@gaadiclear.demo",
-  isDemoJudge: true,
-};
+function randomHexId(bytes = 12): string {
+  const buf = new Uint8Array(bytes);
+  globalThis.crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Each Demo Judge session gets its own unguessable ID, so judges never share (or can
+ * impersonate) each other's private demo deals.
+ */
+export function createDemoJudgeUser(): AuthUser {
+  return {
+    id: `demo-judge-${randomHexId()}`,
+    email: "judge@gaadiclear.demo",
+    isDemoJudge: true,
+  };
+}
 
 const DEMO_SESSION_STORAGE_KEY = "gaadiclear.demoAuthUser.v1";
 
@@ -111,20 +123,32 @@ export function clearDemoAuthUser(): void {
   }
 }
 
+const LOCAL_DEMO_IDS_STORAGE_KEY = "gaadiclear.localDemoIds.v2";
+
 /**
- * Generates a deterministic local demo account ID for email-only sign-in when
- * NEXT_PUBLIC_SUPABASE_ANON_KEY is not configured in local/preview environments.
+ * Local demo account for email-only sign-in when Supabase Auth is not configured.
+ * The ID is random (not derived from the email) and remembered per email in this browser,
+ * so knowing someone's email is not enough to act as them.
  */
 export function buildLocalDemoUser(email: string): AuthUser {
   const normalized = email.trim().toLowerCase();
-  let hash = 2166136261;
-  for (let i = 0; i < normalized.length; i++) {
-    hash ^= normalized.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
+  let id = "";
+  try {
+    if (typeof window !== "undefined") {
+      const raw = window.localStorage.getItem(LOCAL_DEMO_IDS_STORAGE_KEY);
+      const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      id = typeof map[normalized] === "string" ? map[normalized] : "";
+      if (!/^demo-user-[a-f0-9]{16,64}$/.test(id)) {
+        id = `demo-user-${randomHexId()}`;
+        map[normalized] = id;
+        window.localStorage.setItem(LOCAL_DEMO_IDS_STORAGE_KEY, JSON.stringify(map));
+      }
+    }
+  } catch {
+    id = "";
   }
-  const hex = (hash >>> 0).toString(16).padStart(8, "0");
   return {
-    id: `demo-user-${hex}`,
+    id: id || `demo-user-${randomHexId()}`,
     email: normalized,
     isDemoJudge: false,
   };

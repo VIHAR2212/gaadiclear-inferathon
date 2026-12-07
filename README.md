@@ -1,7 +1,7 @@
 **Workflow:** Peer-to-peer used-car deals in India happen over messy WhatsApp threads—mixing RC smart card photos, bank Form 35 NOC PDFs, UPI token screenshots, traffic e-challan slips, and Hindi/Marathi voice notes—leaving buyers and brokers exposed to active bank loans, hidden fines, and third-party payment disputes.  
 **Input:** RC & *bech-nama* photos, UPI screenshots, Parivahan e-challan, Bank Form 35 NOC, Insurance & PUC PDFs, plus buyer/seller voice notes and chat drafts in English, Hindi, Hinglish, and Marathi.  
 **Action:** Orchestrates specialized Superlinked Inference Engine (SIE) Serverless models for OCR, regional STT, vehicle matching, structured extraction, zero-shot rule checks, PII redaction, and outgoing message safety—enforcing deterministic Indian RTO compliance gates before human-approved Razorpay escrow release.  
-**Proof:** 4-step guided deal workflow across 5 end-to-end demo cases, tamper-proof per-case audit logs, downloadable PDF & email receipts, HMAC-SHA256 stateless verification, and **43/43 passing automated security and rule-engine tests** (`npm test`).
+**Proof:** 4-step guided deal workflow across 5 end-to-end demo cases, tamper-proof per-case audit logs, downloadable PDF & email receipts, HMAC-SHA256 stateless verification, and **52/52 passing automated security and rule-engine tests** (`npm test`).
 
 ---
 
@@ -23,7 +23,7 @@
 ![Track](https://img.shields.io/badge/Infer--a--Thon-Track_1_India-C84B11?style=for-the-badge)
 ![SIE](https://img.shields.io/badge/Superlinked-SIE_Serverless-0038A8?style=for-the-badge)
 ![Next.js](https://img.shields.io/badge/Next.js_14.2-TypeScript-15613C?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Tests-43%2F43_Passing-15613C?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Tests-52%2F52_Passing-15613C?style=for-the-badge)
 
 </div>
 
@@ -139,6 +139,15 @@ stateDiagram-v2
 
 ## Security & Compliance Controls
 
+- **Server-owned verification (signed evidence)**: RC / Form 35 NOC / Insurance / PUC flags are set only by `/api/upload` after the document firewall passes. Each verified document gets an HMAC attestation bound to the deal (and demo sandbox) and the SHA-256 of its content. Flags sent by a browser, `analysisJson`, `loanCleared` and roles are ignored, so a seller cannot self-attest a NOC.
+- **Deal-level double-spend guard**: one release per deal (deterministic receipt id + `SOLD` status), not per token. Escrow vs direct settlement is decided by a server-signed funding proof.
+- **Server-computed amounts**: escrow orders charge the server's net payable; demo order IDs are HMAC-bound to deal and amount; live payments are re-fetched from Razorpay and checked against `notes.deal_id`, status and amount.
+- **Server-composed receipts**: `/api/receipts/send` only dispatches receipts the server signed in `/api/approve` or `/api/escrow/verify`; `/api/receipts/verify` detects any edited receipt.
+- **Per-browser demo sandbox**: `src/middleware.ts` gives each browser an httpOnly `gc_sbx` cookie; uploads, resets, logs and payouts on Cases 1-5 never leak between judges.
+- **Identity**: random per-session demo IDs (the shared `demo-judge-gaadiclear` ID is rejected), email confirmation on sign-up, rate limits on paid SIE calls, sign-up, receipts and payments. Run `supabase/security-hardening.sql` for unique receipt keys, append-only ledgers and RLS.
+- **Honest data labels**: Vahan Kundli data is simulated from the plate number and labelled as such in the UI and API (`simulated: true`).
+
+
 - **Zero-Trust Identity & RBAC**: When Supabase is configured, API routes require a verified Bearer session token and reject unsigned user ID spoofing (`401`). Private custom deals, audit logs, and payout receipts are strictly isolated to deal participants (`403` for strangers), and Sellers are blocked server-side from releasing escrow (`403`).
 - **Server-Canonical Pricing & Rule Invariants**: `/api/analyze` and `/api/upload` resolve canonical server-stored deal records before evaluating terms, preventing client-side price tampering. Payout can never unlock when active hypothecation lacks a verified Form 35 NOC or match confidence is below `0.75`.
 - **Upload Hardening**: Every uploaded file is checked for valid magic-byte signatures (`%PDF-`, PNG, JPEG, GIF, WebP, BMP) and screened against embedded active content (`<html`, `<script`, `<svg`, `<iframe>`, `javascript:`). Raw `.txt` uploads cannot clear PDF/photo-only NOC or challan gates.
@@ -163,6 +172,7 @@ stateDiagram-v2
 | `/api/case-logs` | `GET`, `POST` | Append-only per-case audit trail (`PUT`/`PATCH`/`DELETE` return `405`) |
 | `/api/escrow/order` & `/api/razorpay/order` | `POST` | Creates Razorpay Test Mode escrow orders (with offline mock fallback) |
 | `/api/escrow/verify` | `POST` | Verifies Razorpay HMAC-SHA256 payment signatures with INR bounds & replay guard |
+| `/api/receipts/verify` | `POST` | Verifies an audit receipt's HMAC-SHA256 signature (tamper check) |
 | `/api/receipts/send` | `POST` | Sends official deal & payout email receipts via Resend (with graceful fallback preview) |
 | `/api/rto-lookup` | `GET` | Resolves Vahan Car Kundli, RTO office metadata, and ownership history for Indian & `BH` plates |
 | `/api/sie-health` | `GET` | Probes all 8 verified SIE Serverless models (cached for 15s in live mode) |
@@ -201,7 +211,7 @@ gaadiclear-inferathon/
         ├── receipts/email-receipts.ts # Official receipt formatter & Resend email integration
         ├── rto/                       # Vahan Kundli, plate lookup & ownership history timeline
         ├── i18n/translations.ts       # English, Hindi & Marathi UI copy
-        └── security-and-rules.test.ts # 43 automated unit, rule-engine & security regression tests
+        └── security-and-rules.test.ts # 52 automated unit, rule-engine & security regression tests
 ```
 
 </details>
@@ -217,12 +227,13 @@ GaadiClear runs **out of the box with zero keys** using deterministic offline fa
 | `SIE_API_KEY` | Optional | Superlinked Inference Engine API key from `console.superlinked.com` |
 | `SIE_BASE_URL` | Optional | Defaults to `https://api.superlinked.com/v1` |
 | `USE_MOCK_SIE` | Optional | Set `"true"` to force deterministic demo fallback even if `SIE_API_KEY` is present |
-| `APPROVAL_SECRET` | Optional | Server secret for HMAC-SHA256 approval & deal-state tokens |
+| `APPROVAL_SECRET` | **Required in production** | Server secret for HMAC-SHA256 approval & deal-state tokens |
 | `NEXT_PUBLIC_SUPABASE_URL` | Optional | Supabase project URL for persistent custom deals, logs, receipts & auth |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional | Supabase public anon key for client authentication |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional | Server-only Supabase service key for verified API operations |
 | `NEXT_PUBLIC_RAZORPAY_KEY_ID` | Optional | Razorpay Test Mode key ID for live test UPI checkout |
 | `RAZORPAY_KEY_SECRET` | Optional | Razorpay Test Mode key secret for HMAC-SHA256 payment verification |
+| `SIGNUP_AUTO_CONFIRM_EMAIL` | Optional | `"true"` skips email confirmation on sign-up (closed demos only) |
 | `RESEND_API_KEY` | Optional | Resend API key for dispatching official email receipts |
 | `RECEIPT_FROM_EMAIL` | Optional | Verified sender address for Resend email receipts |
 
@@ -242,7 +253,7 @@ npm run dev                  # Open http://localhost:3000
 
 ```bash
 npx tsc --noEmit             # TypeScript type-check (0 errors)
-npm test                     # Run all 43 rule-engine, guardrail & security tests
+npm test                     # Run all 52 rule-engine, guardrail & security tests
 npm run build                # Production Next.js build
 ```
 

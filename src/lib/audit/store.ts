@@ -2,10 +2,16 @@ import crypto from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { DealAnalysisResult, IncomingArtifact } from "@/types/deal";
+import type { DealAnalysisResult, IncomingArtifact } from "@/types/deal";
 import { enforceDealInvariants } from "@/lib/rules/rto-engine";
 import { ALL_PRESETS, getPresetByDealId } from "@/lib/data/presets";
 import { ApprovalReceiptDbRow, getSupabaseAdminClient } from "@/lib/db/supabase";
+import {
+  hmacHex,
+  signPayload,
+  timingSafeHexEqual,
+  verifyPayload,
+} from "@/lib/security/keys";
 
 export type ApprovalAction = "SEND_WHATSAPP_REPLY" | "RELEASE_ESCROW";
 export type AuditReceiptAction = ApprovalAction | "ESCROW_FUNDED";
@@ -21,14 +27,23 @@ export interface AuditReceipt {
   outgoing_message_text: string;
   hash_algorithm: "HMAC-SHA256";
   snapshot_hash: string;
+  /** Internal only: demo sandbox scope. Stripped before returning receipts to clients. */
+  scope?: string;
+}
+
+export interface DealClearanceClaim {
+  cleared: boolean;
+  missing: string[];
 }
 
 export interface DealStateTokenPayload {
-  v: 1;
+  v: 2;
   caseId: string;
   dealId: string;
+  scope: string;
   payout_unlocked: boolean;
   net_payable_inr: number;
+  clearance: DealClearanceClaim | null;
   snapshotDigest: string;
   issuedAt: number;
   nonce: string;
@@ -44,42 +59,36 @@ interface StoredDealState {
 const DEAL_STATE_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 const MAX_RUNTIME_CUSTOM_DEALS = 300;
-const MAX_RUNTIME_REPLAY_KEYS = 1000;
+const MAX_RUNTIME_SCOPES = 2000;
+const MAX_UPLOADS_PER_SCOPE = 30;
+const MAX_RUNTIME_REPLAY_KEYS = 5000;
 const BUILTIN_CASE_ID_SET = new Set(ALL_PRESETS.map((p) => p.id));
 
 interface GaadiClearRuntimeStore {
-  ephemeralFallbackSecret: string;
   verifiedDealsByCase: Map<string, StoredDealState>;
   verifiedDealsByDealId: Map<string, StoredDealState>;
-  uploadedArtifactsByCase: Map<string, IncomingArtifact[]>;
+  uploadedArtifactsByScope: Map<string, IncomingArtifact[]>;
   releasedEscrowKeys: Set<string>;
   verifiedEscrowPaymentKeys: Set<string>;
 }
 
 const globalForAudit = globalThis as typeof globalThis & {
-  __gaadiClearAuditStore?: GaadiClearRuntimeStore;
+  __gaadiClearAuditStoreV2?: GaadiClearRuntimeStore;
 };
 
 const runtimeStore: GaadiClearRuntimeStore =
-  globalForAudit.__gaadiClearAuditStore ??
-  (globalForAudit.__gaadiClearAuditStore = {
-    ephemeralFallbackSecret: crypto.randomBytes(32).toString("hex"),
+  globalForAudit.__gaadiClearAuditStoreV2 ??
+  (globalForAudit.__gaadiClearAuditStoreV2 = {
     verifiedDealsByCase: new Map<string, StoredDealState>(),
     verifiedDealsByDealId: new Map<string, StoredDealState>(),
-    uploadedArtifactsByCase: new Map<string, IncomingArtifact[]>(),
+    uploadedArtifactsByScope: new Map<string, IncomingArtifact[]>(),
     releasedEscrowKeys: new Set<string>(),
     verifiedEscrowPaymentKeys: new Set<string>(),
   });
 
-// Ensure older hot-reloaded globals also carry verifiedEscrowPaymentKeys
-if (!runtimeStore.verifiedEscrowPaymentKeys) {
-  runtimeStore.verifiedEscrowPaymentKeys = new Set<string>();
-}
-
-// Server-side verified state store keyed by caseId and dealId (shared across Next.js route bundles)
 const verifiedDealsByCase = runtimeStore.verifiedDealsByCase;
 const verifiedDealsByDealId = runtimeStore.verifiedDealsByDealId;
-const uploadedArtifactsByCase = runtimeStore.uploadedArtifactsByCase;
+const uploadedArtifactsByScope = runtimeStore.uploadedArtifactsByScope;
 const releasedEscrowKeys = runtimeStore.releasedEscrowKeys;
 const verifiedEscrowPaymentKeys = runtimeStore.verifiedEscrowPaymentKeys;
 
@@ -106,22 +115,10 @@ let auditRecordsCache: AuditReceipt[] | null = null;
 let auditRecordsCacheMtimeMs = 0;
 
 /**
- * CRITICAL-1: Vercel-safe writable audit log path in os.tmpdir()
- * (avoids EROFS failures on Vercel's read-only process.cwd()/data directory).
+ * Vercel-safe writable audit log path in os.tmpdir(). This is a per-instance cache only;
+ * Supabase public.approval_receipts is the durable ledger when configured.
  */
 export const AUDIT_LOG_PATH = path.join(os.tmpdir(), "gaadiclear-audit-log.json");
-
-function getAuditSigningSecret(): string {
-  const approvalSecret = process.env.APPROVAL_SECRET?.trim();
-  if (approvalSecret && approvalSecret.length > 0) {
-    return approvalSecret;
-  }
-  const sieKey = process.env.SIE_API_KEY?.trim();
-  if (sieKey && sieKey !== "your_superlinked_sie_api_key_here") {
-    return sieKey;
-  }
-  return runtimeStore.ephemeralFallbackSecret;
-}
 
 function ensureSeeded() {
   if (verifiedDealsByCase.size > 0) return;
@@ -139,12 +136,19 @@ function ensureSeeded() {
   }
 }
 
+/**
+ * Caches the last server-computed analysis for a custom deal (never for built-in demo
+ * fixtures, which are shared across sandboxes and must stay pristine).
+ */
 export function saveVerifiedDealState(
   caseId: string,
   deal: DealAnalysisResult
 ): DealAnalysisResult {
   ensureSeeded();
   const enforced = enforceDealInvariants(deal);
+  if (BUILTIN_CASE_ID_SET.has(caseId)) {
+    return enforced;
+  }
   const entry: StoredDealState = {
     caseId,
     deal: enforced,
@@ -157,27 +161,37 @@ export function saveVerifiedDealState(
   return enforced;
 }
 
-export function getUploadedArtifactsForCase(caseId: string): IncomingArtifact[] {
-  return [...(uploadedArtifactsByCase.get(caseId) || [])];
+/**
+ * Uploaded artifacts cache, keyed by evidence scope (deal + sandbox). Artifacts only count
+ * toward verification when they also carry a valid signed attestation.
+ */
+export function getUploadedArtifactsForCase(scopeKey: string): IncomingArtifact[] {
+  return [...(uploadedArtifactsByScope.get(scopeKey) || [])];
 }
 
 export function addUploadedArtifactForCase(
-  caseId: string,
+  scopeKey: string,
   artifact: IncomingArtifact
 ): IncomingArtifact[] {
-  const existing = uploadedArtifactsByCase.get(caseId) || [];
-  const next = [...existing.slice(-9), artifact];
-  uploadedArtifactsByCase.set(caseId, next);
-  pruneCustomEntries(uploadedArtifactsByCase, MAX_RUNTIME_CUSTOM_DEALS);
+  const existing = (uploadedArtifactsByScope.get(scopeKey) || []).filter(
+    (item) => item.id !== artifact.id
+  );
+  const next = [...existing, artifact].slice(-MAX_UPLOADS_PER_SCOPE);
+  uploadedArtifactsByScope.delete(scopeKey);
+  uploadedArtifactsByScope.set(scopeKey, next);
+  if (uploadedArtifactsByScope.size > MAX_RUNTIME_SCOPES) {
+    const oldest = uploadedArtifactsByScope.keys().next().value;
+    if (oldest) uploadedArtifactsByScope.delete(oldest);
+  }
   return [...next];
 }
 
-export function clearUploadedArtifactsForCase(caseId: string): void {
-  uploadedArtifactsByCase.delete(caseId);
+export function clearUploadedArtifactsForCase(scopeKey: string): void {
+  uploadedArtifactsByScope.delete(scopeKey);
 }
 
 /**
- * S-1: Looks up the canonical deal record strictly from server-side state and
+ * Looks up the canonical deal record strictly from server-side state and
  * data/demo-cases.json. Never trusts any client-supplied deal payload.
  * Rejects mismatched (dealId, caseId) pairs instead of returning the wrong deal.
  */
@@ -227,50 +241,42 @@ export function getCanonicalDealRecord(
   return null;
 }
 
-/**
- * CRITICAL-1: Computes SHA-256 digest of a canonical DealAnalysisResult snapshot.
- */
 export function computeDealSnapshotDigest(deal: DealAnalysisResult): string {
   return crypto.createHash("sha256").update(JSON.stringify(deal)).digest("hex");
 }
 
 /**
- * CRITICAL-1: Issues an HMAC-SHA256 signed stateless dealStateToken from /api/analyze
- * and /api/upload so /api/approve can verify the exact server-computed deal state
- * across Vercel serverless containers without trusting unsigned client flags.
+ * Issues an HMAC-SHA256 signed stateless dealStateToken from /api/analyze and /api/upload.
+ * Besides the deal snapshot it carries the evidence scope and the server-evaluated
+ * 5-check clearance, so /api/approve and /api/escrow/order can trust the gate result across
+ * serverless instances without re-reading client state.
  */
-export function issueDealStateToken(caseId: string, deal: DealAnalysisResult): string {
+export function issueDealStateToken(
+  caseId: string,
+  deal: DealAnalysisResult,
+  options?: { scope?: string; clearance?: DealClearanceClaim | null }
+): string {
   const enforced = enforceDealInvariants(deal);
-  const snapshotDigest = computeDealSnapshotDigest(enforced);
   const payload: DealStateTokenPayload = {
-    v: 1,
+    v: 2,
     caseId,
     dealId: enforced.deal_id,
+    scope: options?.scope ?? "",
     payout_unlocked: enforced.escrow_calculation.payout_unlocked,
     net_payable_inr: enforced.escrow_calculation.net_payable_on_clearance_inr,
-    snapshotDigest,
+    clearance: options?.clearance ?? null,
+    snapshotDigest: computeDealSnapshotDigest(enforced),
     issuedAt: Date.now(),
     nonce: crypto.randomBytes(8).toString("hex"),
     deal: enforced,
   };
-
-  const encodedPayload = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
-  const signature = crypto
-    .createHmac("sha256", getAuditSigningSecret())
-    .update(encodedPayload)
-    .digest("hex");
-
-  return `${encodedPayload}.${signature}`;
+  return signPayload("deal-state", payload);
 }
 
 export type DealStateTokenVerification =
   | { valid: true; payload: DealStateTokenPayload; deal: DealAnalysisResult }
   | { valid: false; error: string };
 
-/**
- * CRITICAL-1: Verifies an HMAC-SHA256 signed dealStateToken using crypto.timingSafeEqual,
- * checks snapshot integrity, expiry, dealId/caseId binding, and re-runs enforceDealInvariants.
- */
 export function verifyDealStateToken(
   token: string,
   expectedDealId?: string,
@@ -279,45 +285,21 @@ export function verifyDealStateToken(
   if (typeof token !== "string" || token.length < 32 || token.length > 65_536) {
     return { valid: false, error: "Invalid deal state token." };
   }
-
   const parts = token.split(".");
-  if (parts.length !== 2) {
+  if (parts.length !== 2 || !/^[a-f0-9]{64}$/i.test(parts[1] || "")) {
     return { valid: false, error: "Malformed deal state token." };
   }
 
-  const [encodedPayload, providedSignature] = parts;
-  if (!encodedPayload || !/^[a-f0-9]{64}$/i.test(providedSignature)) {
-    return { valid: false, error: "Malformed deal state token signature." };
-  }
-
-  const expectedSignature = crypto
-    .createHmac("sha256", getAuditSigningSecret())
-    .update(encodedPayload)
-    .digest("hex");
-
-  const expectedBuf = Buffer.from(expectedSignature, "hex");
-  const providedBuf = Buffer.from(providedSignature, "hex");
-  if (
-    expectedBuf.length !== providedBuf.length ||
-    !crypto.timingSafeEqual(expectedBuf, providedBuf)
-  ) {
+  const parsed = verifyPayload<DealStateTokenPayload>("deal-state", token);
+  if (!parsed) {
     return { valid: false, error: "Deal state token signature verification failed." };
   }
 
-  let parsed: DealStateTokenPayload;
-  try {
-    parsed = JSON.parse(
-      Buffer.from(encodedPayload, "base64url").toString("utf-8")
-    ) as DealStateTokenPayload;
-  } catch {
-    return { valid: false, error: "Corrupted deal state token payload." };
-  }
-
   if (
-    !parsed ||
-    parsed.v !== 1 ||
+    parsed.v !== 2 ||
     typeof parsed.caseId !== "string" ||
     typeof parsed.dealId !== "string" ||
+    typeof parsed.scope !== "string" ||
     typeof parsed.issuedAt !== "number" ||
     typeof parsed.nonce !== "string" ||
     typeof parsed.snapshotDigest !== "string" ||
@@ -339,44 +321,39 @@ export function verifyDealStateToken(
     return { valid: false, error: "Deal state token does not match the requested caseId." };
   }
 
-  const actualDigest = computeDealSnapshotDigest(parsed.deal);
-  const expectedDigestBuf = Buffer.from(parsed.snapshotDigest, "hex");
-  const actualDigestBuf = Buffer.from(actualDigest, "hex");
-  if (
-    expectedDigestBuf.length !== actualDigestBuf.length ||
-    !crypto.timingSafeEqual(expectedDigestBuf, actualDigestBuf)
-  ) {
+  if (!timingSafeHexEqual(parsed.snapshotDigest, computeDealSnapshotDigest(parsed.deal))) {
     return { valid: false, error: "Deal state snapshot digest mismatch." };
   }
 
-  // Always re-run mandatory invariants server-side
-  const enforced = enforceDealInvariants(parsed.deal);
-  return { valid: true, payload: parsed, deal: enforced };
+  return { valid: true, payload: parsed, deal: enforceDealInvariants(parsed.deal) };
 }
 
 /**
- * Double-spend guard: tracks whether RELEASE_ESCROW has already been executed
- * for a given canonical deal snapshot version or stateless token nonce.
+ * Double-spend guard keyed by DEAL (evidence scope), not by token. Re-running analysis to
+ * obtain a fresh token can never release the same deal twice.
  */
-export function isEscrowAlreadyReleased(dealId: string, releaseKey: number | string): boolean {
-  return releasedEscrowKeys.has(`${dealId}::${releaseKey}`);
+export function isEscrowAlreadyReleased(scopeKey: string): boolean {
+  return releasedEscrowKeys.has(scopeKey);
 }
 
-export function markEscrowReleased(dealId: string, releaseKey: number | string): void {
-  releasedEscrowKeys.add(`${dealId}::${releaseKey}`);
+export function markEscrowReleased(scopeKey: string): void {
+  releasedEscrowKeys.add(scopeKey);
   pruneSet(releasedEscrowKeys, MAX_RUNTIME_REPLAY_KEYS);
 }
 
-/**
- * Replay guard for Razorpay escrow funding verification so a single (orderId, paymentId)
- * pair cannot be replayed to mint duplicate ESCROW_FUNDED audit receipts.
- */
-export function isEscrowFundingRecorded(orderId: string, paymentId: string): boolean {
-  return verifiedEscrowPaymentKeys.has(`${orderId}::${paymentId}`);
+export function clearEscrowReleaseMarker(scopeKey: string): void {
+  releasedEscrowKeys.delete(scopeKey);
 }
 
-export function markEscrowFundingRecorded(orderId: string, paymentId: string): void {
-  verifiedEscrowPaymentKeys.add(`${orderId}::${paymentId}`);
+/**
+ * Replay guard for escrow funding verification (keyed by deterministic receipt id).
+ */
+export function isEscrowFundingRecorded(fundingKey: string): boolean {
+  return verifiedEscrowPaymentKeys.has(fundingKey);
+}
+
+export function markEscrowFundingRecorded(fundingKey: string): void {
+  verifiedEscrowPaymentKeys.add(fundingKey);
   pruneSet(verifiedEscrowPaymentKeys, MAX_RUNTIME_REPLAY_KEYS);
 }
 
@@ -407,7 +384,7 @@ export function loadAuditRecords(): AuditReceipt[] {
 }
 
 export function saveAuditRecords(records: AuditReceipt[]): void {
-  const bounded = records.slice(-100);
+  const bounded = records.slice(-200);
   // Invalidate cache before writing so readers always observe the latest persisted state
   invalidateAuditRecordsCache();
   try {
@@ -426,19 +403,12 @@ export function saveAuditRecords(records: AuditReceipt[]): void {
 }
 
 /**
- * S-6: Computes a tamper-evident HMAC-SHA256 signature over the canonical
- * deal approval snapshot using APPROVAL_SECRET (with ephemeral in-memory randomBytes fallback).
+ * Computes a tamper-evident HMAC-SHA256 over an arbitrary canonical payload.
  */
 export function computeAuditHmac(snapshotPayload: Record<string, unknown>): string {
-  return crypto
-    .createHmac("sha256", getAuditSigningSecret())
-    .update(JSON.stringify(snapshotPayload))
-    .digest("hex");
+  return hmacHex("audit-receipt", JSON.stringify(snapshotPayload));
 }
 
-/**
- * Timing-safe verification of an audit snapshot HMAC-SHA256 signature.
- */
 export function verifyAuditHmac(
   snapshotPayload: Record<string, unknown>,
   providedSignature: string
@@ -446,13 +416,107 @@ export function verifyAuditHmac(
   if (!/^[a-f0-9]{64}$/i.test(providedSignature)) {
     return false;
   }
-  const expected = computeAuditHmac(snapshotPayload);
-  const expectedBuf = Buffer.from(expected, "hex");
-  const providedBuf = Buffer.from(providedSignature, "hex");
-  if (expectedBuf.length !== providedBuf.length) {
+  return timingSafeHexEqual(computeAuditHmac(snapshotPayload), providedSignature);
+}
+
+/**
+ * The receipt hash covers exactly the fields stored on the receipt, so anyone holding a
+ * receipt can ask /api/receipts/verify whether it was issued unmodified by this server.
+ */
+function receiptHashInput(receipt: Omit<AuditReceipt, "snapshot_hash" | "hash_algorithm" | "scope">) {
+  return {
+    receipt_id: receipt.receipt_id,
+    deal_id: receipt.deal_id,
+    case_id: receipt.case_id,
+    action: receipt.action,
+    approved_at: receipt.approved_at,
+    status: receipt.status,
+    net_payable_inr: receipt.net_payable_inr,
+    outgoing_message_text: receipt.outgoing_message_text,
+  };
+}
+
+export function sealAuditReceipt(
+  unsigned: Omit<AuditReceipt, "snapshot_hash" | "hash_algorithm">
+): AuditReceipt {
+  return {
+    ...unsigned,
+    hash_algorithm: "HMAC-SHA256",
+    snapshot_hash: computeAuditHmac(receiptHashInput(unsigned)),
+  };
+}
+
+export function verifyAuditReceipt(receipt: unknown): boolean {
+  if (!receipt || typeof receipt !== "object") return false;
+  const r = receipt as AuditReceipt;
+  if (
+    typeof r.receipt_id !== "string" ||
+    typeof r.deal_id !== "string" ||
+    typeof r.case_id !== "string" ||
+    typeof r.action !== "string" ||
+    typeof r.approved_at !== "string" ||
+    typeof r.status !== "string" ||
+    typeof r.net_payable_inr !== "number" ||
+    typeof r.outgoing_message_text !== "string" ||
+    typeof r.snapshot_hash !== "string"
+  ) {
     return false;
   }
-  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+  return verifyAuditHmac(receiptHashInput(r), r.snapshot_hash);
+}
+
+export function toPublicAuditReceipt(receipt: AuditReceipt): AuditReceipt {
+  const { scope: _scope, ...rest } = receipt;
+  return rest;
+}
+
+export function appendLocalAuditReceipt(receipt: AuditReceipt): void {
+  const existing = loadAuditRecords();
+  if (existing.some((item) => item.receipt_id === receipt.receipt_id)) return;
+  saveAuditRecords([...existing.slice(-199), receipt]);
+}
+
+/**
+ * Returns true when a receipt with this id already exists (local cache or Supabase).
+ */
+export async function auditReceiptExists(receiptId: string): Promise<boolean> {
+  if (loadAuditRecords().some((item) => item.receipt_id === receiptId)) return true;
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return false;
+  try {
+    const { data, error } = await supabase
+      .from("approval_receipts")
+      .select("receipt_id")
+      .eq("receipt_id", receiptId)
+      .limit(1);
+    return !error && Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns true when a durable receipt of `action` exists for `dealId` + `caseId` in Supabase.
+ */
+export async function hasDurableReceiptForDeal(
+  dealId: string,
+  caseId: string,
+  action: AuditReceiptAction
+): Promise<boolean> {
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) return false;
+  try {
+    const { data, error } = await supabase
+      .from("approval_receipts")
+      .select("receipt_id")
+      .eq("deal_id", dealId)
+      .eq("case_id", caseId)
+      .eq("action", action)
+      .limit(1);
+    return !error && Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 const VALID_RECEIPT_ACTIONS = new Set<AuditReceiptAction>([
@@ -497,49 +561,52 @@ function mapDbRowToAuditReceipt(raw: unknown): AuditReceipt | null {
   };
 }
 
+export type ReceiptInsertResult = "inserted" | "duplicate" | "unavailable";
+
 /**
- * Inserts a verified approval or escrow receipt into Supabase public.approval_receipts
- * when configured. Never throws on offline/unconfigured setups so /tmp fallback stays reliable.
+ * Inserts a receipt into Supabase public.approval_receipts. Demo-sandbox receipts are never
+ * written to the shared cloud ledger. Returns "duplicate" on a unique-key conflict, which
+ * callers use as a durable replay / double-release guard (see supabase/security-hardening.sql).
  */
-export async function persistAuditReceiptToSupabase(receipt: AuditReceipt): Promise<boolean> {
+export async function insertAuditReceiptToSupabase(
+  receipt: AuditReceipt
+): Promise<ReceiptInsertResult> {
+  if (receipt.scope) return "unavailable";
   const supabase = getSupabaseAdminClient();
-  if (!supabase) {
-    return false;
-  }
+  if (!supabase) return "unavailable";
+
+  const row: ApprovalReceiptDbRow = {
+    receipt_id: receipt.receipt_id,
+    deal_id: receipt.deal_id,
+    case_id: receipt.case_id,
+    action: receipt.action,
+    approved_at: receipt.approved_at,
+    status: receipt.status,
+    net_payable_inr: receipt.net_payable_inr,
+    outgoing_message_text: receipt.outgoing_message_text,
+    hash_algorithm: receipt.hash_algorithm,
+    snapshot_hash: receipt.snapshot_hash,
+    created_at: receipt.approved_at,
+  };
 
   try {
-    const row: ApprovalReceiptDbRow = {
-      receipt_id: receipt.receipt_id,
-      deal_id: receipt.deal_id,
-      case_id: receipt.case_id,
-      action: receipt.action,
-      approved_at: receipt.approved_at,
-      status: receipt.status,
-      net_payable_inr: receipt.net_payable_inr,
-      outgoing_message_text: receipt.outgoing_message_text,
-      hash_algorithm: receipt.hash_algorithm,
-      snapshot_hash: receipt.snapshot_hash,
-      created_at: receipt.approved_at,
-    };
-
-    const { error } = await supabase.from("approval_receipts").insert(row);
-    if (error) {
-      // Adaptive retry without optional created_at column if schema uses DB default only
-      if (error.message.toLowerCase().includes("created_at")) {
-        const { created_at: _omit, ...minimalRow } = row;
-        const retry = await supabase.from("approval_receipts").insert(minimalRow);
-        if (!retry.error) {
-          return true;
-        }
-      }
-      console.error("Supabase approval_receipts insert failed:", error.message);
-      return false;
+    let { error } = await supabase.from("approval_receipts").insert(row);
+    if (error && error.message.toLowerCase().includes("created_at")) {
+      const { created_at: _omit, ...minimalRow } = row;
+      ({ error } = await supabase.from("approval_receipts").insert(minimalRow));
     }
-    return true;
+    if (!error) return "inserted";
+    if ((error as { code?: string }).code === "23505") return "duplicate";
+    console.error("Supabase approval_receipts insert failed:", error.message);
+    return "unavailable";
   } catch (err) {
     console.error("Unexpected error persisting approval receipt to Supabase:", err);
-    return false;
+    return "unavailable";
   }
+}
+
+export async function persistAuditReceiptToSupabase(receipt: AuditReceipt): Promise<boolean> {
+  return (await insertAuditReceiptToSupabase(receipt)) === "inserted";
 }
 
 /**

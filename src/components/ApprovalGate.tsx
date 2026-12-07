@@ -43,6 +43,8 @@ export interface EscrowFundingState {
   gatewayAmountInr?: number;
   fullDealBalanceInr?: number;
   cappedForTestUpi?: boolean;
+  /** Server-signed proof that funds are held; required for an escrow (not direct) release. */
+  fundingToken?: string;
 }
 
 export interface DealPartyEmails {
@@ -230,13 +232,19 @@ export const ApprovalGate = React.memo(function ApprovalGate({
     cappedForTestUpi: boolean;
   }) => {
     try {
+      const verifyHeaders: HeadersInit = { "Content-Type": "application/json" };
+      if (authAccessToken) {
+        verifyHeaders.Authorization = `Bearer ${authAccessToken}`;
+      }
       const verifyRes = await fetch("/api/escrow/verify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: verifyHeaders,
         body: JSON.stringify({
           dealId: analysis.deal_id,
           caseId,
-          amountInr: payload.fullDealBalanceInr,
+          actorRole,
+          ...(authUserId ? { userId: authUserId } : {}),
+          ...(dealStateToken ? { dealStateToken } : {}),
           razorpay_order_id: payload.razorpay_order_id,
           razorpay_payment_id: payload.razorpay_payment_id,
           razorpay_signature: payload.razorpay_signature,
@@ -257,39 +265,34 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         orderId: String(verifyData.orderId),
         verifiedAt: String(verifyData.verifiedAt),
         mockMode: Boolean(verifyData.mockMode),
-        gatewayAmountInr: payload.gatewayAmountInr,
-        fullDealBalanceInr: payload.fullDealBalanceInr,
+        gatewayAmountInr:
+          typeof verifyData.amountInr === "number" ? verifyData.amountInr : payload.gatewayAmountInr,
+        fullDealBalanceInr:
+          typeof verifyData.fullDealBalanceInr === "number"
+            ? verifyData.fullDealBalanceInr
+            : payload.fullDealBalanceInr,
         cappedForTestUpi: payload.cappedForTestUpi,
+        ...(typeof verifyData.fundingToken === "string"
+          ? { fundingToken: verifyData.fundingToken }
+          : {}),
       };
 
       // Stage 1 Automated Multi-Party Receipt (BUYER_TO_ESCROW -> Seller & Broker, CC Buyer)
       let issuedReceipt: OfficialReceiptRecord | null = null;
       try {
+        const rcptHeaders: HeadersInit = { "Content-Type": "application/json" };
+        if (authAccessToken) {
+          rcptHeaders.Authorization = `Bearer ${authAccessToken}`;
+        }
         const rcptRes = await fetch("/api/receipts/send", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: rcptHeaders,
           body: JSON.stringify({
-            caseId,
-            dealId: analysis.deal_id,
-            regNumber: analysis.vehicle_match.registration_number,
-            carModel: analysis.vehicle_match.model_name,
-            chassisLast5: analysis.vehicle_match.chassis_last_5,
-            ...(shareCode ? { shareCode } : {}),
-            flowType: "BUYER_TO_ESCROW",
-            amountInr: payload.gatewayAmountInr,
-            fullDealBalanceInr: payload.fullDealBalanceInr,
-            agreedPriceInr: analysis.extracted_records.agreed_price_inr,
-            tokenPaidInr: analysis.extracted_records.token_paid_upi_inr,
-            challanFinesInr: analysis.escrow_calculation.deductions_inr,
-            transactionRef: verifiedState.paymentId,
-            orderId: verifiedState.orderId,
-            sellerName,
-            buyerName,
-            ...(brokerName ? { brokerName } : {}),
+            receiptToken: verifyData.receiptToken,
+            ...(authUserId ? { userId: authUserId } : {}),
             sellerEmail: partyEmails.sellerEmail,
             buyerEmail: partyEmails.buyerEmail,
             brokerEmail: partyEmails.brokerEmail,
-            dealSold: false,
           }),
         });
         const rcptData = await rcptRes.json();

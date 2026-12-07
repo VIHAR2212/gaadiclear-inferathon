@@ -1133,9 +1133,8 @@ export function buildFiveMandatoryChecks(
 
   // 4. Vehicle Insurance — Two-line Dual Verification + Physical Paper Override
   const insArtifact = hasVerifiedInsuranceArtifact(artifacts);
-  const isCleanCase1 = analysis.deal_id === "GC-2026-MH12-8841";
   const insVerified = Boolean(
-    verifiedDocs?.insuranceVerified || (insArtifact.present && !insArtifact.expired) || isCleanCase1
+    verifiedDocs?.insuranceVerified || (insArtifact.present && !insArtifact.expired)
   );
   const insExpired = insArtifact.present && insArtifact.expired && !verifiedDocs?.insuranceVerified;
   const vahanInsDate = kundli?.insuranceValidTill || "Valid till 10 Sep 2027";
@@ -1185,7 +1184,7 @@ export function buildFiveMandatoryChecks(
   // 5. PUC Certificate — Two-line Dual Verification + Physical Paper Override
   const pucArtifact = hasVerifiedPucArtifact(artifacts);
   const pucVerified = Boolean(
-    verifiedDocs?.pucVerified || (pucArtifact.present && !pucArtifact.expired) || isCleanCase1
+    verifiedDocs?.pucVerified || (pucArtifact.present && !pucArtifact.expired)
   );
   const pucExpired = pucArtifact.present && pucArtifact.expired && !verifiedDocs?.pucVerified;
   const vahanPucDate = kundli?.pucValidTill || "Valid till 04 May 2027";

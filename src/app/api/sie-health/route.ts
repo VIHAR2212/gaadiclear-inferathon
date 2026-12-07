@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { rateLimitOrNull } from "@/lib/security/rate-limit";
 import { toFile } from "openai";
 import {
   buildSieExtractUrl,
@@ -39,7 +40,7 @@ export interface SieHealthResponse {
 }
 
 const PROBE_TIMEOUT_MS = 8_000;
-const LIVE_PROBE_CACHE_TTL_MS = 15_000;
+const LIVE_PROBE_CACHE_TTL_MS = 120_000;
 
 let cachedLiveProbe: { baseUrl: string; expiresAt: number; payload: SieHealthResponse } | null =
   null;
@@ -524,6 +525,10 @@ export async function GET(req: NextRequest) {
   ) {
     return NextResponse.json(cachedLiveProbe.payload);
   }
+
+  // Each uncached probe fires 9 paid SIE inference calls: cap how often a caller can trigger it
+  const limited = rateLimitOrNull(req, "sie-health-probe", 3, 5 * 60_000);
+  if (limited) return limited;
 
   const [models, embeddingProbe] = await Promise.all([
     Promise.all(EIGHT_SIE_MODELS.map((spec) => probeSingleModel(spec, apiKey, baseUrl))),

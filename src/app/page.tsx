@@ -94,6 +94,7 @@ import {
   loadCustomCasesFromStorage,
   loadJoinedRolesFromStorage,
   mergeArtifactsById,
+  mergeEvidenceLists,
   NewCustomCaseInput,
   normalizeShareCode,
   parseCustomCaseRecord,
@@ -252,6 +253,8 @@ export default function GaadiClearDashboard() {
   const [loadingCaseLogs, setLoadingCaseLogs] = useState<boolean>(false);
 
   const activeRequestRef = useRef<AbortController | null>(null);
+  // Last server-signed clarification attestation returned by /api/analyze
+  const serverClarificationRef = useRef<ClarificationState | null>(null);
   const dict = getDictionary(language);
 
   useEffect(() => {
@@ -868,6 +871,10 @@ export default function GaadiClearDashboard() {
           return null;
         }
         const resolved = data.result as DealAnalysisResult;
+        serverClarificationRef.current =
+          data.clarificationState && typeof data.clarificationState === "object"
+            ? (data.clarificationState as ClarificationState)
+            : null;
         setAnalysis(resolved);
         setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
         if (Array.isArray(data.ai_trace)) {
@@ -1634,7 +1641,7 @@ export default function GaadiClearDashboard() {
       });
       if (!resolved) return;
 
-      const nextClarification: ClarificationState = {
+      const nextClarification: ClarificationState = serverClarificationRef.current ?? {
         clarificationResolved: true,
         upiConfirmed: Boolean(reply.confirmThirdPartySender),
         selectedChallanSplit: reply.challanSplit,
@@ -1676,6 +1683,9 @@ export default function GaadiClearDashboard() {
         }
         if (authUser?.id && !formData.has("userId")) {
           formData.append("userId", authUser.id);
+        }
+        if (activeDemoState && !formData.has("persistedState")) {
+          formData.append("persistedState", JSON.stringify(activeDemoState));
         }
         const res = await fetch("/api/upload", {
           method: "POST",
@@ -1765,7 +1775,26 @@ export default function GaadiClearDashboard() {
               nextUploadedList
             ).slice(-16),
             updatedAt: new Date().toISOString(),
+            // Server-signed evidence: the only part of this snapshot the server trusts
+            ...(mergeEvidenceLists(activeVerifiedDocs?.evidence, serverVerified?.evidence)
+              ? {
+                  evidence: mergeEvidenceLists(
+                    activeVerifiedDocs?.evidence,
+                    serverVerified?.evidence
+                  ),
+                }
+              : {}),
           };
+
+          if (data.case) {
+            const serverCase = parseCustomCaseRecord(data.case);
+            if (serverCase) {
+              setCustomCases((prev) =>
+                prev.map((item) => (item.id === serverCase.id ? serverCase : item))
+              );
+              upsertCaseInLocalStorage(serverCase);
+            }
+          }
 
           persistCaseProgress({
             caseId: selectedPreset.id,
@@ -1823,6 +1852,7 @@ export default function GaadiClearDashboard() {
       }
     },
     [
+      activeDemoState,
       activeVerifiedDocs,
       analysis.extracted_records.hypothecation.active_on_rc,
       analysis.extracted_records.hypothecation.form_35_noc_verified,
@@ -2051,6 +2081,10 @@ export default function GaadiClearDashboard() {
             userId: authUser?.id,
             expectedNetPayableInr: analysis.escrow_calculation.net_payable_on_clearance_inr,
             dealStateToken: dealStateToken || undefined,
+            ...(escrowFunding?.fundingToken ? { fundingToken: escrowFunding.fundingToken } : {}),
+            ...(customCaseMap.get(selectedPreset.id)
+              ? { customCase: customCaseMap.get(selectedPreset.id) }
+              : {}),
           }),
         });
         const data = await res.json();
@@ -2073,49 +2107,44 @@ export default function GaadiClearDashboard() {
           );
         } else {
           setPayoutReceipt(receipt);
+          // The server decides escrow vs direct settlement from verified funding proof
           const resolvedFlow: Extract<
             PaymentReceiptFlowType,
             "ESCROW_TO_SELLER" | "DIRECT_PAYMENT"
-          > = paymentFlowType ?? (escrowFunding ? "ESCROW_TO_SELLER" : "DIRECT_PAYMENT");
+          > =
+            data.flowType === "ESCROW_TO_SELLER" || data.flowType === "DIRECT_PAYMENT"
+              ? data.flowType
+              : paymentFlowType ?? (escrowFunding ? "ESCROW_TO_SELLER" : "DIRECT_PAYMENT");
+          if (data.case) {
+            const serverCase = parseCustomCaseRecord(data.case);
+            if (serverCase) {
+              setCustomCases((prev) =>
+                prev.map((item) => (item.id === serverCase.id ? serverCase : item))
+              );
+              upsertCaseInLocalStorage(serverCase);
+            }
+          }
 
           // Automatically dispatch multi-party email receipt & save to Deal Room Receipt tab
           let officialReceipt: OfficialReceiptRecord | null = null;
           const customRecForPayout = customCaseMap.get(selectedPreset.id);
           const soldAtIso = new Date().toISOString();
           try {
+            const rcptHeaders: HeadersInit = { "Content-Type": "application/json" };
+            if (authUser?.accessToken) {
+              rcptHeaders.Authorization = `Bearer ${authUser.accessToken}`;
+            }
+            // The server composed and signed this receipt; we only choose demo recipients
             const rcptRes = await fetch("/api/receipts/send", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: rcptHeaders,
               body: JSON.stringify({
-                receiptId: receipt.receipt_id,
-                caseId: selectedPreset.id,
-                dealId: analysis.deal_id,
-                regNumber: analysis.vehicle_match.registration_number,
-                carModel: analysis.vehicle_match.model_name,
-                chassisLast5: analysis.vehicle_match.chassis_last_5,
-                ...(customRecForPayout?.shareCode
-                  ? { shareCode: customRecForPayout.shareCode }
-                  : {}),
-                flowType: resolvedFlow,
-                amountInr: receipt.net_payable_inr,
-                fullDealBalanceInr: receipt.net_payable_inr,
-                agreedPriceInr: analysis.extracted_records.agreed_price_inr,
-                tokenPaidInr: analysis.extracted_records.token_paid_upi_inr,
-                challanFinesInr: analysis.escrow_calculation.deductions_inr,
-                transactionRef: escrowFunding?.paymentId || receipt.receipt_id,
-                ...(escrowFunding?.orderId ? { orderId: escrowFunding.orderId } : {}),
-                sellerName: activePartySummary?.sellerName || "Registered Seller",
-                buyerName: activePartySummary?.buyerName || "Verified Buyer",
-                brokerName:
-                  activePartyEmails.brokerEmail ||
-                  customRecForPayout?.userEmail ||
-                  authUser?.email ||
-                  "GaadiClear Escrow Desk",
+                receiptToken: data.receiptToken,
+                userId: authUser?.id,
+                ...(customRecForPayout ? { customCase: customRecForPayout } : {}),
                 sellerEmail: activePartyEmails.sellerEmail,
                 buyerEmail: activePartyEmails.buyerEmail,
                 brokerEmail: activePartyEmails.brokerEmail,
-                dealSold: true,
-                signatureHash: receipt.snapshot_hash,
               }),
             });
             const rcptData = await rcptRes.json();
