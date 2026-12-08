@@ -77,20 +77,25 @@ export function DealAccessBar({
   ]);
 
   const resolvedParticipant = resolveUserDealRole(record, currentUserId);
-  const effectiveRole: "creator" | "buyer" | "seller" | "viewer" =
+  const effectiveRole: "creator" | "broker" | "buyer" | "seller" | "viewer" =
     activeRole === "seller"
       ? "seller"
-      : activeRole === "buyer" && resolvedParticipant !== "creator"
+      : activeRole === "buyer" && resolvedParticipant !== "creator" && resolvedParticipant !== "broker"
       ? "buyer"
+      : activeRole === "broker" && resolvedParticipant !== "creator"
+      ? "broker"
       : resolvedParticipant;
   const isLockedSold = isSold || record.dealStatus === "SOLD";
   const isCreator = effectiveRole === "creator";
+  const canManagePermissions = isCreator || effectiveRole === "broker";
   const canEdit =
     !isLockedSold &&
     (effectiveRole === "seller"
       ? record.sellerCanEdit
       : effectiveRole === "buyer" && !isCreator
       ? record.buyerCanEdit
+      : effectiveRole === "broker"
+      ? true
       : canUserEditDealTerms(record, currentUserId));
 
   const roleLabel =
@@ -100,6 +105,8 @@ export function DealAccessBar({
         : record.creatorRole === "seller"
         ? "Creator / Seller"
         : "Creator / Broker"
+      : effectiveRole === "broker"
+      ? "Broker"
       : effectiveRole === "buyer"
       ? "Buyer"
       : effectiveRole === "seller"
@@ -223,8 +230,8 @@ export function DealAccessBar({
         )}
       </div>
 
-      {/* Creator Live Permission Switches (locked once SOLD) */}
-      {isCreator && !isLockedSold && (
+      {/* Creator / Broker Live Permission Switches (locked once SOLD) */}
+      {canManagePermissions && !isLockedSold && (
         <div className="pt-2.5 border-t border-[var(--border)] flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-muted)] mr-1">
             <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />

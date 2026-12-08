@@ -13,8 +13,8 @@ import {
 import {
   CaseAuditLogEntry,
   formatIstTimestamp,
-  getRoleDisplayLabel,
   getVerdictBadgeMeta,
+  toActorRoleBadge,
 } from "@/lib/logs/case-logs";
 
 interface CaseLogsPanelProps {
@@ -89,34 +89,48 @@ export function CaseLogsPanel({
                 ? "bg-rose-500/15 border-rose-500/35 text-rose-700 [html[data-ax-mode='dark']_&]:text-rose-300"
                 : "bg-amber-500/15 border-amber-500/35 text-amber-700 [html[data-ax-mode='dark']_&]:text-amber-300";
 
+            const actorRoleBadge = entry.actorRole ?? toActorRoleBadge(entry.role);
             const roleBadgeClass =
-              entry.role === "seller"
-                ? "bg-sky-500/12 border-sky-500/30 text-sky-700 [html[data-ax-mode='dark']_&]:text-sky-300"
-                : entry.role === "buyer"
-                ? "bg-violet-500/12 border-violet-500/30 text-violet-700 [html[data-ax-mode='dark']_&]:text-violet-300"
-                : "bg-[var(--accent-soft)] border-[var(--accent)]/30 text-[var(--accent)]";
+              actorRoleBadge === "SELLER"
+                ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-300"
+                : actorRoleBadge === "BUYER"
+                ? "bg-sky-500/15 border-sky-500/35 text-sky-700 [html[data-ax-mode='dark']_&]:text-sky-300"
+                : "bg-orange-500/15 border-orange-500/35 text-orange-700 [html[data-ax-mode='dark']_&]:text-orange-300";
 
             return (
               <article
                 key={entry.id}
                 data-testid="case-log-entry"
                 data-verdict={entry.verdict}
+                data-actor-role={actorRoleBadge}
                 className="px-4 py-3.5 space-y-2"
               >
-                {/* Top Meta Row: Role + Actor + Timestamp + Fraud/Match Verdict Badge */}
+                {/* Top Meta Row: Role Badge + Participant Name + Email + Fraud/Match Verdict Badge */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold whitespace-nowrap ${roleBadgeClass}`}
+                      data-testid="case-log-role-badge"
+                      className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10.5px] font-mono font-bold tracking-[0.04em] uppercase whitespace-nowrap ${roleBadgeClass}`}
                     >
-                      {getRoleDisplayLabel(entry.role)}
+                      {actorRoleBadge}
                     </span>
-                    <span className="text-[12px] font-medium text-[var(--ink-primary)] truncate">
+                    <span
+                      data-testid="case-log-actor-name"
+                      className="text-[12.5px] font-semibold text-[var(--ink-primary)] truncate"
+                    >
                       {entry.actorName}
                     </span>
-                    <span className="text-[11.5px] font-mono text-[var(--ink-muted)] truncate">
+                    <span
+                      data-testid="case-log-actor-email"
+                      className="text-[11.5px] font-mono text-[var(--ink-muted)] truncate"
+                    >
                       ({entry.actorEmail})
                     </span>
+                    {entry.shareCode && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border)] font-mono text-[10.5px] font-semibold text-[var(--ink-secondary)] whitespace-nowrap">
+                        {entry.shareCode}
+                      </span>
+                    )}
                   </div>
 
                   <span

@@ -4522,5 +4522,255 @@ test("Seller-uploaded documents: buyer can sync, preview inline, and download wh
   }
 });
 
+test("Merged 4 Upgrades: clearable role emails, Broker share-code join + RBAC + audit logs, and SSR-safe client cache", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  const {
+    buildAnalyzeCacheKey,
+    clearAllAnalyzeCache,
+    clearRtoLookupCache,
+    getCachedAnalyzeResult,
+    getCachedRtoLookup,
+    invalidateAnalyzeCacheForCase,
+    setCachedAnalyzeResult,
+    setCachedRtoLookup,
+  } = await import("@/lib/cache/client-cache");
+
+  const buyerCreatorId = "buyer-creator-upgrade58";
+  const brokerJoinerId = "broker-joiner-upgrade58";
+  const secondBrokerId = "broker-hijack-upgrade58";
+  const sellerJoinerId = "seller-joiner-upgrade58";
+  let createdCaseId = "";
+
+  try {
+    // 1. Editable / Clearable role emails: explicit "" is preserved (never overwritten by userEmail)
+    const createRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "KA 05 MN 4821",
+          carName: "Volkswagen Virtus GT 2023",
+          sellerName: "Pending Seller",
+          buyerName: "Pranav Kulkarni",
+          brokerName: "",
+          buyerEmail: "",
+          brokerEmail: "",
+          sellerEmail: "seller.manual@gaadiclear.in",
+          agreedPriceInr: 1450000,
+          tokenPaidInr: 100000,
+          creatorRole: "buyer",
+          userId: buyerCreatorId,
+          userEmail: "pranav.buyer@gaadiclear.in",
+          userFullName: "Pranav Kulkarni",
+        }),
+      })
+    );
+    assert.equal(createRes.status, 201);
+    const createdBody = await createRes.json();
+    assert.equal(createdBody.ok, true);
+    createdCaseId = createdBody.case.id;
+    const shareCode = createdBody.case.shareCode as string;
+    assert.equal(createdBody.case.creatorRole, "buyer");
+    assert.equal(
+      createdBody.case.buyerEmail ?? "",
+      "",
+      "explicitly cleared buyerEmail must remain blank (not auto-filled with userEmail)"
+    );
+    assert.equal(
+      createdBody.case.brokerEmail ?? "",
+      "",
+      "explicitly cleared brokerEmail must remain blank"
+    );
+    assert.equal(createdBody.case.sellerEmail, "seller.manual@gaadiclear.in");
+
+    // 2. Broker joins via 10-char Share Code -> binds brokerUserId/Name/Email + returns immutable joinLog
+    const brokerJoinRes = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode,
+          role: "broker",
+          userId: brokerJoinerId,
+          userName: "Rohan Mehta",
+          userEmail: "rohan.broker@gaadiclear.in",
+        }),
+      })
+    );
+    assert.equal(brokerJoinRes.status, 200);
+    const brokerJoinBody = await brokerJoinRes.json();
+    assert.equal(brokerJoinBody.ok, true);
+    assert.equal(brokerJoinBody.role, "broker");
+    assert.equal(brokerJoinBody.case.brokerUserId, brokerJoinerId);
+    assert.equal(brokerJoinBody.case.brokerName, "Rohan Mehta");
+    assert.equal(brokerJoinBody.case.brokerEmail, "rohan.broker@gaadiclear.in");
+
+    // Verify automatic joinLog returned from server
+    assert.ok(brokerJoinBody.joinLog, "POST /api/cases/join must return server-recorded joinLog");
+    assert.equal(brokerJoinBody.joinLog.action, "Participant Joined as Broker");
+    assert.equal(brokerJoinBody.joinLog.actorRole, "BROKER");
+    assert.equal(brokerJoinBody.joinLog.actorName, "Rohan Mehta");
+    assert.equal(brokerJoinBody.joinLog.actorEmail, "rohan.broker@gaadiclear.in");
+    assert.equal(brokerJoinBody.joinLog.shareCode, shareCode);
+    assert.match(
+      brokerJoinBody.joinLog.details,
+      new RegExp(`Rohan Mehta \\(rohan\\.broker@gaadiclear\\.in\\) joined Deal Room ${shareCode} as Broker\\.`)
+    );
+
+    // 3. Broker slot locking: second user attempting to claim Broker slot gets HTTP 409 Conflict
+    const hijackBrokerRes = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode,
+          role: "broker",
+          userId: secondBrokerId,
+          userName: "Fake Broker",
+          userEmail: "fake@gaadiclear.in",
+        }),
+      })
+    );
+    assert.equal(hijackBrokerRes.status, 409);
+
+    // 4. Joined Broker has full Deal Room visibility + can toggle permissions via PATCH /api/cases
+    assert.equal(resolveUserDealRole(brokerJoinBody.case, brokerJoinerId), "broker");
+    assert.equal(resolveActiveDealRole(brokerJoinBody.case, brokerJoinerId), "broker");
+    assert.equal(canUserAccessDeal(brokerJoinBody.case, brokerJoinerId), true);
+    assert.equal(canUserEditDealTerms(brokerJoinBody.case, brokerJoinerId), true);
+
+    const brokerListRes = await casesGet(
+      new NextRequest(`http://localhost:3000/api/cases?userId=${encodeURIComponent(brokerJoinerId)}`)
+    );
+    const brokerListBody = await brokerListRes.json();
+    assert.equal(
+      brokerListBody.cases.some((c: { id: string }) => c.id === createdCaseId),
+      true,
+      "Joined broker must see the shared Deal Room in GET /api/cases"
+    );
+
+    const brokerToggleRes = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: createdCaseId,
+          userId: brokerJoinerId,
+          sellerCanEdit: true,
+        }),
+      })
+    );
+    assert.equal(brokerToggleRes.status, 200);
+    const brokerToggleBody = await brokerToggleRes.json();
+    assert.equal(brokerToggleBody.case.sellerCanEdit, true);
+
+    // 5. Seller joins and server persists both Broker & Seller join entries in GET /api/case-logs
+    const sellerJoinRes = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode,
+          role: "seller",
+          userId: sellerJoinerId,
+          userName: "Meera Deshmukh",
+          userEmail: "meera.seller@gaadiclear.in",
+        }),
+      })
+    );
+    assert.equal(sellerJoinRes.status, 200);
+    const sellerJoinBody = await sellerJoinRes.json();
+    assert.equal(sellerJoinBody.joinLog.action, "Participant Joined as Seller");
+    assert.equal(sellerJoinBody.joinLog.actorRole, "SELLER");
+
+    const logsRes = await caseLogsGet(
+      new NextRequest(
+        `http://localhost:3000/api/case-logs?caseId=${encodeURIComponent(createdCaseId)}&userId=${encodeURIComponent(buyerCreatorId)}`
+      )
+    );
+    assert.equal(logsRes.status, 200);
+    const logsBody = await logsRes.json();
+    assert.equal(
+      logsBody.logs.some(
+        (l: { action: string; actorRole?: string; actorEmail: string }) =>
+          l.action === "Participant Joined as Broker" &&
+          l.actorRole === "BROKER" &&
+          l.actorEmail === "rohan.broker@gaadiclear.in"
+      ),
+      true,
+      "Broker join log must persist in GET /api/case-logs"
+    );
+    assert.equal(
+      logsBody.logs.some(
+        (l: { action: string; actorRole?: string; actorEmail: string }) =>
+          l.action === "Participant Joined as Seller" &&
+          l.actorRole === "SELLER" &&
+          l.actorEmail === "meera.seller@gaadiclear.in"
+      ),
+      true,
+      "Seller join log must persist in GET /api/case-logs"
+    );
+
+    // 6. SSR-safe client-cache.ts: RTO lookup cache + analyze cache key & invalidation
+    clearRtoLookupCache();
+    clearAllAnalyzeCache();
+
+    const kundliRes = generateVahanCarKundli("KA05MN4821");
+    assert.equal(kundliRes.ok, true);
+    assert.equal(getCachedRtoLookup("KA 05 MN 4821"), null);
+    setCachedRtoLookup("KA 05 MN 4821", kundliRes.kundli!);
+    const cachedKundli = getCachedRtoLookup("ka05-mn-4821");
+    assert.ok(cachedKundli, "RTO cache lookup must normalize spacing/casing");
+    assert.equal(cachedKundli?.registrationNumber, "KA05MN4821");
+
+    const case1 = getPresetById("case-1")!;
+    const key1 = buildAnalyzeCacheKey({
+      caseId: "case-1",
+      artifacts: case1.artifacts,
+      dealPrice: 485000,
+      tokenAmount: 50000,
+      challanAmount: 0,
+    });
+    const key2 = buildAnalyzeCacheKey({
+      caseId: "case-1",
+      artifacts: case1.artifacts,
+      dealPrice: 495000,
+      tokenAmount: 50000,
+      challanAmount: 0,
+    });
+    assert.notEqual(key1, key2, "Changing deal price must produce a distinct analyze cache key");
+
+    setCachedAnalyzeResult(key1, {
+      result: case1.expectedResult,
+      dealStateToken: "tok-1",
+      aiTrace: [],
+      sieMode: "fallback",
+      clarificationState: null,
+    });
+    assert.equal(getCachedAnalyzeResult(key1)?.dealStateToken, "tok-1");
+    invalidateAnalyzeCacheForCase("case-1");
+    assert.equal(getCachedAnalyzeResult(key1), null);
+  } finally {
+    clearRtoLookupCache();
+    clearAllAnalyzeCache();
+    if (createdCaseId) {
+      await casesDelete(
+        new NextRequest(
+          `http://localhost:3000/api/cases?id=${encodeURIComponent(createdCaseId)}&userId=${encodeURIComponent(buyerCreatorId)}`,
+          { method: "DELETE" }
+        )
+      );
+    }
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
+});
+
 
 

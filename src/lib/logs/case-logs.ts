@@ -1,6 +1,7 @@
 import { ActiveDealRole } from "@/lib/cases/custom-cases";
 
 export type CaseLogRole = ActiveDealRole;
+export type CaseLogActorRoleBadge = "BROKER" | "BUYER" | "SELLER";
 export type CaseLogVerdict = "VERIFIED_MATCH" | "FRAUD_ALERT" | "DEAL_MISMATCH";
 
 export interface CaseAuditLogEntry {
@@ -8,8 +9,10 @@ export interface CaseAuditLogEntry {
   caseId: string;
   createdAt: string;
   role: CaseLogRole;
+  actorRole?: CaseLogActorRoleBadge;
   actorEmail: string;
   actorName: string;
+  shareCode?: string;
   action: string;
   details: string;
   verdict: CaseLogVerdict;
@@ -19,8 +22,10 @@ export interface CaseAuditLogEntry {
 export interface CreateCaseLogInput {
   caseId: string;
   role: CaseLogRole;
+  actorRole?: CaseLogActorRoleBadge;
   actorEmail?: string;
   actorName?: string;
+  shareCode?: string;
   action: string;
   details: string;
   verdict?: CaseLogVerdict;
@@ -31,6 +36,37 @@ export interface CreateCaseLogInput {
   falseLoanClosureClaim?: boolean;
   dealTermsChanged?: boolean;
   thirdPartyUpiMismatch?: boolean;
+}
+
+export function toActorRoleBadge(role: CaseLogRole): CaseLogActorRoleBadge {
+  if (role === "buyer") return "BUYER";
+  if (role === "seller") return "SELLER";
+  return "BROKER";
+}
+
+export function buildParticipantJoinedLogInput(params: {
+  caseId: string;
+  role: CaseLogRole;
+  actorName: string;
+  actorEmail: string;
+  shareCode: string;
+}): CreateCaseLogInput {
+  const roleLabel = getRoleDisplayLabel(params.role);
+  const cleanName = params.actorName.trim() || roleLabel;
+  const cleanEmail = params.actorEmail.trim().toLowerCase() || "participant@gaadiclear.in";
+  const cleanCode = params.shareCode.trim().toUpperCase();
+  return {
+    caseId: params.caseId,
+    role: params.role,
+    actorRole: toActorRoleBadge(params.role),
+    actorName: cleanName,
+    actorEmail: cleanEmail,
+    shareCode: cleanCode,
+    action: `Participant Joined as ${roleLabel}`,
+    details: `${cleanName} (${cleanEmail}) joined Deal Room ${cleanCode} as ${roleLabel}.`,
+    verdict: "VERIFIED_MATCH",
+    verdictReason: `Authenticated ${roleLabel} identity verified via 10-character Share Code ${cleanCode}.`,
+  };
 }
 
 export const CASE_LOGS_STORAGE_KEY = "gaadiclear.caseAuditLogs.v1";

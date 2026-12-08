@@ -227,10 +227,15 @@ export async function GET(req: NextRequest) {
   try {
     // actorId is either a Supabase-verified UUID or a strict demo-<hex> id, so it is safe
     // to embed in the PostgREST filter expression.
+    const tableCols = await getDealCasesTableColumns();
+    const hasBrokerCol = Boolean(tableCols?.has("broker_user_id"));
+    const orFilter = hasBrokerCol
+      ? `user_id.eq.${actorId},broker_user_id.eq.${actorId},buyer_user_id.eq.${actorId},seller_user_id.eq.${actorId}`
+      : `user_id.eq.${actorId},buyer_user_id.eq.${actorId},seller_user_id.eq.${actorId}`;
     const { data, error } = await supabase
       .from("deal_cases")
       .select("*")
-      .or(`user_id.eq.${actorId},buyer_user_id.eq.${actorId},seller_user_id.eq.${actorId}`)
+      .or(orFilter)
       .order("created_at", { ascending: true });
 
     if (error) {
@@ -628,6 +633,8 @@ export async function PATCH(req: NextRequest) {
   const isCreator = existing.userId
     ? Boolean(actor.userId) && existing.userId === actor.userId
     : !supabase;
+  const isJoinedBroker = Boolean(actor.userId) && existing.brokerUserId === actor.userId;
+  const canManagePermissions = isCreator || isJoinedBroker;
   const wantsPermissionToggle =
     typeof body?.buyerCanEdit === "boolean" ||
     typeof body?.sellerCanEdit === "boolean" ||
@@ -641,9 +648,9 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  if (wantsPermissionToggle && !isCreator) {
+  if (wantsPermissionToggle && !canManagePermissions) {
     return NextResponse.json(
-      { ok: false, error: "Only the deal creator can change edit permissions." },
+      { ok: false, error: "Only the deal creator or verified Broker can change edit permissions." },
       { status: 403 }
     );
   }

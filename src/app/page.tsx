@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   ArrowRight,
@@ -48,7 +49,6 @@ import {
   ClarificationResolvedBanner,
 } from "@/components/ClarificationBox";
 import { ModelTracePanel } from "@/components/ModelTracePanel";
-import { OwnCarCalculator } from "@/components/OwnCarCalculator";
 import { RtoChecklist } from "@/components/RtoChecklist";
 import { AuditReceiptsPanel } from "@/components/AuditReceiptsPanel";
 import { RtoFinderDockControls, VahanKundliResults } from "@/components/RtoLookupSection";
@@ -58,7 +58,6 @@ import { AuthGateScreen } from "@/components/AuthGateScreen";
 import { AuthModal } from "@/components/AuthModal";
 import { JoinCaseModal } from "@/components/JoinCaseModal";
 import { DealAccessBar } from "@/components/DealAccessBar";
-import { FloatingSieDiagnostics } from "@/components/FloatingSieDiagnostics";
 import { CaseLogsPanel } from "@/components/CaseLogsPanel";
 import { WelcomeSplash } from "@/components/WelcomeSplash";
 import { useToast } from "@/components/ToastProvider";
@@ -149,6 +148,7 @@ import {
 } from "@/lib/receipts/email-receipts";
 import {
   appendLocalCaseLog,
+  buildParticipantJoinedLogInput,
   CaseAuditLogEntry,
   CreateCaseLogInput,
   evaluateCaseLogVerdict,
@@ -156,6 +156,23 @@ import {
   loadLocalCaseLogs,
   mergeAndSortCaseLogs,
 } from "@/lib/logs/case-logs";
+import {
+  buildAnalyzeCacheKey,
+  clearAllAnalyzeCache,
+  getCachedAnalyzeResult,
+  invalidateAnalyzeCacheForCase,
+  setCachedAnalyzeResult,
+} from "@/lib/cache/client-cache";
+
+const OwnCarCalculator = dynamic(
+  () => import("@/components/OwnCarCalculator").then((mod) => mod.OwnCarCalculator),
+  { ssr: false }
+);
+
+const FloatingSieDiagnostics = dynamic(
+  () => import("@/components/FloatingSieDiagnostics").then((mod) => mod.FloatingSieDiagnostics),
+  { ssr: false }
+);
 
 type ActiveTab = "deals" | "calculator" | "checklist" | "receipts";
 type DealWorkflowStep = "rto" | "papers" | "whatsapp" | "payment" | "receipt";
@@ -301,18 +318,24 @@ export default function GaadiClearDashboard() {
     }
 
     const controller = new AbortController();
-    fetch("/api/cases", { signal: controller.signal })
-      .then((res) => res.json())
-      .then((data) => {
-        if (controller.signal.aborted || !data?.ok) return;
-        if (typeof data.supabaseConnected === "boolean") {
-          setSupabaseConnected(data.supabaseConnected);
+    void Promise.all([
+      fetch("/api/cases", { signal: controller.signal })
+        .then((res) => res.json())
+        .catch(() => null),
+      fetch("/api/sie-health?quick=1", { signal: controller.signal })
+        .then((res) => res.json())
+        .catch(() => null),
+    ]).then(([casesData, healthData]) => {
+      if (controller.signal.aborted) return;
+      if (casesData?.ok) {
+        if (typeof casesData.supabaseConnected === "boolean") {
+          setSupabaseConnected(casesData.supabaseConnected);
         }
-        if (data.demoStates && typeof data.demoStates === "object") {
+        if (casesData.demoStates && typeof casesData.demoStates === "object") {
           setDemoCaseStates((prev) => {
             const next = { ...prev };
             for (const [cid, rawState] of Object.entries(
-              data.demoStates as Record<string, unknown>
+              casesData.demoStates as Record<string, unknown>
             )) {
               if (!isBuiltInDemoCaseId(cid)) continue;
               const parsed = parsePersistedCaseState(rawState, cid);
@@ -324,10 +347,12 @@ export default function GaadiClearDashboard() {
             return next;
           });
         }
-      })
-      .catch(() => {
-        // Offline local demo states already loaded
-      });
+      }
+      if (healthData?.ok) {
+        const parsedHealth = healthData as SieHealthResponse;
+        setSieHealth((prev) => (prev && prev.models.length > 0 ? prev : parsedHealth));
+      }
+    });
     return () => controller.abort();
   }, []);
 
@@ -432,21 +457,7 @@ export default function GaadiClearDashboard() {
     };
   }, []);
 
-  // Quick non-probing check on mount to display Live SIE Connected vs Mock Fallback immediately
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/sie-health?quick=1", { signal: controller.signal })
-      .then((res) => res.json())
-      .then((data: SieHealthResponse) => {
-        if (!controller.signal.aborted && data?.ok) {
-          setSieHealth((prev) => (prev && prev.models.length > 0 ? prev : data));
-        }
-      })
-      .catch(() => {
-        // Ignore offline/network glitch on quick check
-      });
-    return () => controller.abort();
-  }, []);
+  // Initial /api/cases and /api/sie-health?quick=1 sync run in parallel above via Promise.all
 
   // Load ONLY the authenticated user's own or shared deals (strict account isolation)
   useEffect(() => {
@@ -912,19 +923,69 @@ export default function GaadiClearDashboard() {
         silent?: boolean;
         customCaseRecord?: CustomCaseRecord;
         persistedState?: PersistedCaseState | null;
+        bypassCache?: boolean;
       }
     ) => {
       activeRequestRef.current?.abort();
       const controller = new AbortController();
       activeRequestRef.current = controller;
 
+      const customRecord = options?.customCaseRecord ?? customCaseMap.get(preset.id);
+      const effectiveClarification =
+        customRecord?.clarificationState ?? options?.persistedState?.clarificationState ?? null;
+      const cacheArtifacts = mergeArtifactsById(
+        preset.artifacts,
+        customRecord?.uploadedArtifacts,
+        options?.persistedState?.uploadedArtifacts
+      );
+      const canUseAnalyzeCache =
+        !options?.overrideMsg && !options?.clarificationReply && !options?.bypassCache;
+      const analyzeCacheKey = canUseAnalyzeCache
+        ? buildAnalyzeCacheKey({
+            caseId: preset.id,
+            artifacts: cacheArtifacts,
+            dealPrice:
+              customRecord?.agreedPriceInr ??
+              preset.expectedResult.extracted_records.agreed_price_inr,
+            tokenAmount:
+              customRecord?.tokenPaidInr ??
+              preset.expectedResult.extracted_records.token_paid_upi_inr,
+            challanAmount: preset.expectedResult.extracted_records.pending_echallans.reduce(
+              (sum, ch) => sum + ch.amount_inr,
+              0
+            ),
+            clarificationFlag: effectiveClarification?.clarificationResolved
+              ? effectiveClarification.selectedChallanSplit
+              : undefined,
+          })
+        : "";
+
+      if (analyzeCacheKey) {
+        const cached = getCachedAnalyzeResult(analyzeCacheKey);
+        if (cached) {
+          serverClarificationRef.current = cached.clarificationState;
+          setAnalysis(cached.result);
+          setDealStateToken(cached.dealStateToken);
+          if (cached.aiTrace.length > 0) {
+            setAiTrace(cached.aiTrace);
+          }
+          if (cached.sieMode) {
+            setSieMode(cached.sieMode);
+          }
+          if (!options?.silent) {
+            setWhatsappReceipt(null);
+            setPayoutReceipt(null);
+            setLoading(false);
+          }
+          return cached.result;
+        }
+      }
+
       if (!options?.silent) {
         setLoading(true);
         setWhatsappReceipt(null);
         setPayoutReceipt(null);
       }
-
-      const customRecord = options?.customCaseRecord ?? customCaseMap.get(preset.id);
 
       try {
         const headers: HeadersInit = { "Content-Type": "application/json" };
@@ -958,17 +1019,35 @@ export default function GaadiClearDashboard() {
           return null;
         }
         const resolved = data.result as DealAnalysisResult;
-        serverClarificationRef.current =
+        const resolvedClarification =
           data.clarificationState && typeof data.clarificationState === "object"
             ? (data.clarificationState as ClarificationState)
             : null;
+        const resolvedToken =
+          typeof data.dealStateToken === "string" ? data.dealStateToken : null;
+        const resolvedTrace = Array.isArray(data.ai_trace)
+          ? (data.ai_trace as SieAiTraceStep[])
+          : [];
+        const resolvedSieMode =
+          data.sieMode === "live" || data.sieMode === "fallback" ? data.sieMode : null;
+
+        serverClarificationRef.current = resolvedClarification;
         setAnalysis(resolved);
-        setDealStateToken(typeof data.dealStateToken === "string" ? data.dealStateToken : null);
-        if (Array.isArray(data.ai_trace)) {
-          setAiTrace(data.ai_trace as SieAiTraceStep[]);
+        setDealStateToken(resolvedToken);
+        if (resolvedTrace.length > 0) {
+          setAiTrace(resolvedTrace);
         }
-        if (data.sieMode === "live" || data.sieMode === "fallback") {
-          setSieMode(data.sieMode);
+        if (resolvedSieMode) {
+          setSieMode(resolvedSieMode);
+        }
+        if (analyzeCacheKey) {
+          setCachedAnalyzeResult(analyzeCacheKey, {
+            result: resolved,
+            dealStateToken: resolvedToken,
+            aiTrace: resolvedTrace,
+            sieMode: resolvedSieMode,
+            clarificationState: resolvedClarification,
+          });
         }
         if (options?.clarificationReply) {
           toast.success(
@@ -1135,6 +1214,7 @@ export default function GaadiClearDashboard() {
         preserveUploads: hasSavedProgress,
         customCaseRecord: targetRecord,
         persistedState: savedDemo,
+        bypassCache: Boolean(options?.forceCleanReset),
       });
 
       // Cross-device fresh sync for custom cases: pull latest verifiedDocs, uploadedFiles, SOLD status & receipts (signed-in users only)
@@ -1449,7 +1529,9 @@ export default function GaadiClearDashboard() {
       role: JoinRole
     ): Promise<{ ok: boolean; error?: string }> => {
       const cleanCode = normalizeShareCode(shareCode);
-      const cleanRole: JoinRole = role.toLowerCase() === "seller" ? "seller" : "buyer";
+      const lowerRole = role.toLowerCase();
+      const cleanRole: JoinRole =
+        lowerRole === "broker" ? "broker" : lowerRole === "seller" ? "seller" : "buyer";
 
       if (!authUser?.id) {
         setPendingAuthAction("join");
@@ -1464,6 +1546,7 @@ export default function GaadiClearDashboard() {
 
       let joined: CustomCaseRecord | null = null;
       let resolvedRole: ActiveDealRole = cleanRole;
+      let serverJoinLog: CaseAuditLogEntry | null = null;
       let serverError: string | null = null;
       let hardRejected = false;
 
@@ -1487,10 +1570,16 @@ export default function GaadiClearDashboard() {
         const data = await res.json();
         if (res.ok && data?.ok && data.case) {
           joined = parseCustomCaseRecord(data.case);
+          const rawJoinedRole = String(data.role ?? data.joinedAs ?? cleanRole).toLowerCase();
           resolvedRole =
-            String(data.role ?? data.joinedAs ?? cleanRole).toLowerCase() === "seller"
+            rawJoinedRole === "broker"
+              ? "broker"
+              : rawJoinedRole === "seller"
               ? "seller"
               : "buyer";
+          if (data.joinLog && typeof data.joinLog === "object") {
+            serverJoinLog = data.joinLog as CaseAuditLogEntry;
+          }
         } else {
           serverError = data?.error || "Deal Share Code not found.";
           if (res.status === 409 || res.status === 401 || res.status === 403) {
@@ -1511,16 +1600,42 @@ export default function GaadiClearDashboard() {
           null;
         if (localMatch) {
           const isCreatorLocal = Boolean(localMatch.userId && localMatch.userId === authUser.id);
-          joined =
-            !isCreatorLocal && loggedInDisplayName
-              ? {
-                  ...localMatch,
-                  buyerUserId: cleanRole === "buyer" ? authUser.id : localMatch.buyerUserId,
-                  sellerUserId: cleanRole === "seller" ? authUser.id : localMatch.sellerUserId,
-                  buyerName: cleanRole === "buyer" ? loggedInDisplayName : localMatch.buyerName,
-                  sellerName: cleanRole === "seller" ? loggedInDisplayName : localMatch.sellerName,
-                }
-              : localMatch;
+          if (
+            !isCreatorLocal &&
+            cleanRole === "broker" &&
+            ((localMatch.brokerUserId && localMatch.brokerUserId !== authUser.id) ||
+              (localMatch.creatorRole === "broker" &&
+                localMatch.userId &&
+                localMatch.userId !== authUser.id))
+          ) {
+            return {
+              ok: false,
+              error: "This deal's Broker slot is already claimed by another verified user.",
+            };
+          }
+          joined = !isCreatorLocal
+            ? {
+                ...localMatch,
+                brokerUserId:
+                  cleanRole === "broker" ? authUser.id : localMatch.brokerUserId ?? null,
+                buyerUserId: cleanRole === "buyer" ? authUser.id : localMatch.buyerUserId,
+                sellerUserId: cleanRole === "seller" ? authUser.id : localMatch.sellerUserId,
+                ...(cleanRole === "broker" && loggedInDisplayName
+                  ? { brokerName: loggedInDisplayName }
+                  : {}),
+                ...(cleanRole === "broker" && authUser.email
+                  ? { brokerEmail: authUser.email.toLowerCase() }
+                  : {}),
+                buyerName:
+                  cleanRole === "buyer" && loggedInDisplayName
+                    ? loggedInDisplayName
+                    : localMatch.buyerName,
+                sellerName:
+                  cleanRole === "seller" && loggedInDisplayName
+                    ? loggedInDisplayName
+                    : localMatch.sellerName,
+              }
+            : localMatch;
           resolvedRole = cleanRole;
         }
       }
@@ -1534,7 +1649,7 @@ export default function GaadiClearDashboard() {
         };
       }
 
-      // Persist strict lowercase role ("buyer" | "seller") in state & localStorage so Seller never defaults to broker/buyer
+      // Persist strict lowercase role ("broker" | "buyer" | "seller") in state & localStorage
       const roleScopeId = authUser?.id || "guest";
       saveJoinedRoleToStorage(joined.id, roleScopeId, resolvedRole);
       setJoinedRoleByCase((prev) => ({ ...prev, [joined!.id]: resolvedRole }));
@@ -1545,18 +1660,31 @@ export default function GaadiClearDashboard() {
         )
       );
       upsertCaseInLocalStorage(joined);
+
+      // Immediately persist & prepend participant join audit log before opening Deal Room
+      if (serverJoinLog) {
+        appendLocalCaseLog(serverJoinLog);
+        setCaseLogs((prev) => mergeAndSortCaseLogs([serverJoinLog!], prev));
+      } else {
+        const joinLogInput = buildParticipantJoinedLogInput({
+          caseId: joined.id,
+          role: resolvedRole,
+          actorName: loggedInDisplayName || authUser.email,
+          actorEmail: authUser.email,
+          shareCode: joined.shareCode,
+        });
+        void appendCaseLog(joinLogInput);
+      }
+
       setActiveTab("deals");
       const preset = buildCustomCasePreset(joined);
       handleSelectCase(preset, joined);
-      void appendCaseLog({
-        caseId: joined.id,
-        role: resolvedRole,
-        action: `Joined Deal via 10-Digit Share Code as ${resolvedRole === "seller" ? "Seller" : "Buyer"}`,
-        details: `${loggedInDisplayName || authUser.email} joined via Share Code ${joined.shareCode} for ${joined.vehicleNumber} (${joined.carName}).`,
-      });
+
+      const roleDisplay =
+        resolvedRole === "broker" ? "Broker" : resolvedRole === "seller" ? "Seller" : "Buyer";
       toast.success(
         `Joined Deal ${joined.shareCode}`,
-        `Opened as ${resolvedRole === "buyer" ? "Buyer" : "Seller"} · ${joined.vehicleNumber}`
+        `Opened as ${roleDisplay} · ${joined.vehicleNumber}`
       );
       return { ok: true };
     },
@@ -1721,10 +1849,12 @@ export default function GaadiClearDashboard() {
           details: changes.join(" · "),
           dealTermsChanged: true,
         });
+        invalidateAnalyzeCacheForCase(updatedRecord.id);
         const updatedPreset = buildCustomCasePreset(updatedRecord);
         runPipeline(updatedPreset, {
           preserveUploads: uploadedArtifacts.length > 0,
           customCaseRecord: updatedRecord,
+          bypassCache: true,
         });
         toast.success("Deal terms updated", `Agreed price: ${formatInr(updatedRecord.agreedPriceInr)}`);
       } catch {
@@ -1769,6 +1899,7 @@ export default function GaadiClearDashboard() {
     setResettingDemo(true);
     try {
       clearAllDemoCaseStatesFromStorage();
+      clearAllAnalyzeCache();
       setDemoCaseStates({});
       setSoldDealsByCase((prev) => {
         const next = { ...prev };
@@ -1854,6 +1985,7 @@ export default function GaadiClearDashboard() {
         confirmedAt: new Date().toISOString(),
       };
 
+      invalidateAnalyzeCacheForCase(selectedPreset.id);
       persistCaseProgress({
         caseId: selectedPreset.id,
         clarificationState: nextClarification,
@@ -2013,6 +2145,7 @@ export default function GaadiClearDashboard() {
             }
           }
 
+          invalidateAnalyzeCacheForCase(selectedPreset.id);
           persistCaseProgress({
             caseId: selectedPreset.id,
             verifiedDocs: nextVerifiedDocs,
@@ -2578,6 +2711,7 @@ export default function GaadiClearDashboard() {
                 return next;
               });
             }
+            invalidateAnalyzeCacheForCase(fresh.id);
             const freshPreset = buildCustomCasePreset(fresh);
             setAnalysis(freshPreset.expectedResult);
           }
