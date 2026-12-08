@@ -39,12 +39,14 @@ export function AddCaseModal({
   const [sellerEmail, setSellerEmail] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
   const [brokerEmail, setBrokerEmail] = useState("");
-  const [emailTouched, setEmailTouched] = useState<{
+  const [manualEdits, setManualEdits] = useState<{
     broker: boolean;
     buyer: boolean;
     seller: boolean;
   }>({ broker: false, buyer: false, seller: false });
   const prevOpenRef = useRef<boolean>(false);
+  const defaultEmailRef = useRef<string>(defaultBrokerEmail);
+  defaultEmailRef.current = defaultBrokerEmail;
   const [agreedPriceInr, setAgreedPriceInr] = useState("");
   const [tokenPaidInr, setTokenPaidInr] = useState("50000");
   const [sellerNote, setSellerNote] = useState("");
@@ -64,7 +66,8 @@ export function AddCaseModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [creating, open, onClose]);
 
-  // Only pre-fill role email once on initial modal open — never overwrite after user edits or clears.
+  // Only sync the initial default role email when the modal transitions closed -> open.
+  // Never re-run on email edits, clears, or role switches so manualEdits stay 100% intact.
   useEffect(() => {
     const wasOpen = prevOpenRef.current;
     prevOpenRef.current = open;
@@ -72,29 +75,31 @@ export function AddCaseModal({
       setCreating(false);
       setCreatingCaseNumber(null);
       setCreationStepIndex(0);
+      setManualEdits({ broker: false, buyer: false, seller: false });
       return;
     }
     if (!wasOpen) {
-      const cleanDefault = defaultBrokerEmail.trim().toLowerCase();
+      const cleanDefault = defaultEmailRef.current.trim().toLowerCase();
       setError(null);
       setRtoInfoNote(null);
-      setEmailTouched({ broker: false, buyer: false, seller: false });
-      setBrokerEmail(creatorRole === "broker" ? cleanDefault : "");
-      setBuyerEmail(creatorRole === "buyer" ? cleanDefault : "");
-      setSellerEmail(creatorRole === "seller" ? cleanDefault : "");
+      setCreatorRole("broker");
+      setManualEdits({ broker: false, buyer: false, seller: false });
+      setBrokerEmail(cleanDefault);
+      setBuyerEmail("");
+      setSellerEmail("");
     }
-  }, [open, defaultBrokerEmail, creatorRole]);
+  }, [open]);
 
   const handleCreatorRoleChange = (nextRole: CreatorRole) => {
     setCreatorRole(nextRole);
-    const cleanDefault = defaultBrokerEmail.trim().toLowerCase();
-    if (!emailTouched.broker) {
+    const cleanDefault = defaultEmailRef.current.trim().toLowerCase();
+    if (!manualEdits.broker) {
       setBrokerEmail(nextRole === "broker" ? cleanDefault : "");
     }
-    if (!emailTouched.buyer) {
+    if (!manualEdits.buyer) {
       setBuyerEmail(nextRole === "buyer" ? cleanDefault : "");
     }
-    if (!emailTouched.seller) {
+    if (!manualEdits.seller) {
       setSellerEmail(nextRole === "seller" ? cleanDefault : "");
     }
   };
@@ -239,7 +244,7 @@ export function AddCaseModal({
       setSellerEmail("");
       setBuyerEmail("");
       setBrokerEmail("");
-      setEmailTouched({ broker: false, buyer: false, seller: false });
+      setManualEdits({ broker: false, buyer: false, seller: false });
       setAgreedPriceInr("");
       setTokenPaidInr("50000");
       setSellerNote("");
@@ -548,7 +553,7 @@ export function AddCaseModal({
                   type="email"
                   value={brokerEmail}
                   onChange={(e) => {
-                    setEmailTouched((prev) => ({ ...prev, broker: true }));
+                    setManualEdits((prev) => ({ ...prev, broker: true }));
                     setBrokerEmail(e.target.value);
                   }}
                   placeholder="broker@domain.com"
@@ -567,7 +572,7 @@ export function AddCaseModal({
                   type="email"
                   value={buyerEmail}
                   onChange={(e) => {
-                    setEmailTouched((prev) => ({ ...prev, buyer: true }));
+                    setManualEdits((prev) => ({ ...prev, buyer: true }));
                     setBuyerEmail(e.target.value);
                   }}
                   placeholder="buyer@domain.com"
@@ -586,7 +591,7 @@ export function AddCaseModal({
                   type="email"
                   value={sellerEmail}
                   onChange={(e) => {
-                    setEmailTouched((prev) => ({ ...prev, seller: true }));
+                    setManualEdits((prev) => ({ ...prev, seller: true }));
                     setSellerEmail(e.target.value);
                   }}
                   placeholder="seller@domain.com"

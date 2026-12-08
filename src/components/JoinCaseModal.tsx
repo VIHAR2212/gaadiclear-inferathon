@@ -19,7 +19,7 @@ interface JoinCaseModalProps {
 
 const JOIN_ROLE_CAPTIONS: Record<JoinRole, string> = {
   broker:
-    "Broker Portal · Monitor RTO checks, toggle Seller edit permissions, and coordinate escrow.",
+    "Broker Portal · Monitor RTO checks, manage Seller edit permissions, and coordinate escrow.",
   buyer:
     "Buyer Portal · Review verified RTO checks, lock escrow funds, and release or refund.",
   seller:
@@ -220,7 +220,7 @@ export function JoinCaseModal({
               <span className="block text-[12px] font-medium text-[var(--ink-secondary)]">
                 Join this Deal As
               </span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2.5">
                 <button
                   type="button"
                   aria-pressed={role === "broker"}
