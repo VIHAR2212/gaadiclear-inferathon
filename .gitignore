@@ -36,3 +36,8 @@ next-env.d.ts
 # Local runtime audit logs & Playwright captures
 /data/audit-log.json
 /.playwright-cli/
+
+# Ensure client-side cache modules under src/lib/cache are always tracked in Git/Vercel builds
+!src/lib/cache/
+!src/lib/cache/**
+
