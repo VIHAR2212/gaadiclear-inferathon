@@ -46,6 +46,15 @@ import {
   sanitizeCaseLogRole,
 } from "@/lib/logs/server-case-logs";
 import type { CaseLogRole } from "@/lib/logs/case-logs";
+import {
+  generateSampleDocumentPdfBuffer,
+  storeUploadedDocument,
+} from "@/lib/documents/storage";
+import {
+  DocumentUploaderRole,
+  stripInternalStorageKeys,
+  UploadedDocumentMeta,
+} from "@/lib/documents/types";
 
 export const maxDuration = 60;
 
@@ -98,16 +107,48 @@ async function finalizeAttestedUpload(params: {
   sanitizedFilename: string;
   effectiveCategory: string;
   expectedDocType?: string;
+  fileBuffer?: Buffer;
+  fileMimeType?: string;
+  uploadedByRole?: DocumentUploaderRole;
 }) {
   const { ctx, artifact, kind } = params;
   addUploadedArtifactForCase(ctx.scope, artifact);
   ctx.trusted = addAttestedArtifact(ctx.trusted, ctx.scope, kind, artifact);
+
+  let uploadedFile: UploadedDocumentMeta | null = null;
+  if (params.fileBuffer && params.fileBuffer.byteLength > 0 && params.fileMimeType) {
+    uploadedFile = await storeUploadedDocument({
+      scope: ctx.scope,
+      caseId: ctx.caseId,
+      isCustomDeal: ctx.isCustom,
+      artifactId: artifact.id,
+      filename: params.sanitizedFilename,
+      mimeType: params.fileMimeType,
+      buffer: params.fileBuffer,
+      uploadedByRole: params.uploadedByRole ?? "seller",
+    });
+  }
+
   const { result, dealStateToken } = await analyzeWithContext(ctx);
-  const updatedRecord = await persistContextState(ctx, { analysis: result });
+  const updatedRecord = await persistContextState(ctx, {
+    analysis: result,
+    uploadedFile,
+  });
   const loanActive = Boolean(
     result.extracted_records.hypothecation.active_on_rc &&
       !result.extracted_records.hypothecation.form_35_noc_verified
   );
+  const publicUploadedFile = uploadedFile
+    ? stripInternalStorageKeys([uploadedFile])[0]
+    : undefined;
+  const publicRecord = updatedRecord
+    ? {
+        ...updatedRecord,
+        ...(updatedRecord.uploadedFiles
+          ? { uploadedFiles: stripInternalStorageKeys(updatedRecord.uploadedFiles) }
+          : {}),
+      }
+    : null;
   return NextResponse.json({
     ok: true,
     sanitizedFilename: params.sanitizedFilename,
@@ -116,10 +157,11 @@ async function finalizeAttestedUpload(params: {
     loanActive,
     verifiedDocs: ctx.trusted.verifiedDocs,
     artifact,
+    ...(publicUploadedFile ? { uploadedFile: publicUploadedFile } : {}),
     result,
     ai_trace: buildAiTraceForDeal(result, isLiveSieEnabled()),
     dealStateToken,
-    ...(updatedRecord ? { case: updatedRecord } : {}),
+    ...(publicRecord ? { case: publicRecord } : {}),
   });
 }
 
@@ -265,51 +307,101 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
+      const reg = selected.expectedResult.vehicle_match.registration_number;
+      const chassisLast5 = selected.expectedResult.vehicle_match.chassis_last_5;
+      const financier = hyp.financier || "ICICI BANK LTD";
       const demoArtifact = createVerifiedDemoNocArtifact({
-        registrationNumber: selected.expectedResult.vehicle_match.registration_number,
-        chassisLast5: selected.expectedResult.vehicle_match.chassis_last_5,
-        financier: hyp.financier || "ICICI BANK LTD",
+        registrationNumber: reg,
+        chassisLast5,
+        financier,
+      });
+      const samplePdf = generateSampleDocumentPdfBuffer({
+        title: "FORM 35 — TERMINATION OF HYPOTHECATION",
+        subtitle: "Notice of Termination of Agreement of Hire-Purchase / Lease / Hypothecation",
+        registrationNumber: reg,
+        fields: [
+          { label: "Financier / Bank", value: financier },
+          { label: "Chassis Ending", value: `MA3EW${chassisLast5}` },
+          { label: "Loan Account Status", value: "CLOSED & FULLY SETTLED (NO DUES)" },
+          { label: "Rule 61 Clearance", value: "Form 35 NOC Issued for RTO Hypothecation Removal" },
+        ],
+        footerNote: `Issued for ${reg} · Ready for Buyer inspection inside GaadiClear Deal Room.`,
       });
       return finalizeAttestedUpload({
         ctx,
         artifact: demoArtifact,
         kind: "FORM_35_NOC",
-        sanitizedFilename: "bank_form35_noc_sample.pdf",
+        sanitizedFilename: `form35_noc_${reg}.pdf`,
         effectiveCategory: "form35_noc",
+        fileBuffer: samplePdf,
+        fileMimeType: "application/pdf",
+        uploadedByRole: logRole,
       });
     }
 
     if (demoSample === "insurance_policy_pdf") {
       const reg = selected.expectedResult.vehicle_match.registration_number;
       const kundli = generateVahanCarKundli(reg).kundli;
+      const validTill = kundli?.insuranceValidTill || "Valid till 10 Sep 2027";
       const demoArtifact = createVerifiedDemoInsuranceArtifact({
         registrationNumber: reg,
         chassisLast5: selected.expectedResult.vehicle_match.chassis_last_5,
         ownerName: kundli?.ownerName,
-        validTill: kundli?.insuranceValidTill || "Valid till 10 Sep 2027",
+        validTill,
+      });
+      const samplePdf = generateSampleDocumentPdfBuffer({
+        title: "MOTOR VEHICLE INSURANCE POLICY",
+        subtitle: "Comprehensive Private Car Package Policy — Certificate of Insurance",
+        registrationNumber: reg,
+        fields: [
+          { label: "Policyholder", value: kundli?.ownerName || "Registered Vehicle Owner" },
+          { label: "Chassis Ending", value: `MA3EW${selected.expectedResult.vehicle_match.chassis_last_5}` },
+          { label: "Coverage Type", value: "Comprehensive Own-Damage + Third-Party Liability" },
+          { label: "Policy Validity", value: validTill },
+        ],
+        footerNote: `Active policy verified for ${reg} · Available for Buyer preview & download.`,
       });
       return finalizeAttestedUpload({
         ctx,
         artifact: demoArtifact,
         kind: "INSURANCE",
-        sanitizedFilename: "vehicle_insurance_policy_sample.pdf",
+        sanitizedFilename: `insurance_policy_${reg}.pdf`,
         effectiveCategory: "insurance",
+        fileBuffer: samplePdf,
+        fileMimeType: "application/pdf",
+        uploadedByRole: logRole,
       });
     }
 
     if (demoSample === "puc_certificate_pdf") {
       const reg = selected.expectedResult.vehicle_match.registration_number;
       const kundli = generateVahanCarKundli(reg).kundli;
+      const validTill = kundli?.pucValidTill || "Valid till 04 May 2027";
       const demoArtifact = createVerifiedDemoPucArtifact({
         registrationNumber: reg,
-        validTill: kundli?.pucValidTill || "Valid till 04 May 2027",
+        validTill,
+      });
+      const samplePdf = generateSampleDocumentPdfBuffer({
+        title: "POLLUTION UNDER CONTROL (PUC) CERTIFICATE",
+        subtitle: "Central Motor Vehicles Rules — Authorized Emission Testing Centre",
+        registrationNumber: reg,
+        fields: [
+          { label: "Emission Norm", value: "BS-VI Compliant · Pass" },
+          { label: "Test Result", value: "CO / HC Levels Within Permissible Limits" },
+          { label: "Certificate Validity", value: validTill },
+          { label: "Status", value: "VALID & ACTIVE" },
+        ],
+        footerNote: `Valid PUC certificate for ${reg} · Available for Buyer preview & download.`,
       });
       return finalizeAttestedUpload({
         ctx,
         artifact: demoArtifact,
         kind: "PUC",
-        sanitizedFilename: "puc_certificate_sample.pdf",
+        sanitizedFilename: `puc_certificate_${reg}.pdf`,
         effectiveCategory: "puc",
+        fileBuffer: samplePdf,
+        fileMimeType: "application/pdf",
+        uploadedByRole: logRole,
       });
     }
 
@@ -590,6 +682,9 @@ export async function POST(req: NextRequest) {
       sanitizedFilename: extracted.sanitizedFilename,
       effectiveCategory: extracted.effectiveCategory,
       expectedDocType: effectiveExpectedDocType,
+      fileBuffer: buffer,
+      fileMimeType: mimeType,
+      uploadedByRole: logRole,
     });
   } catch (error) {
     console.error("Upload endpoint failed:", error);

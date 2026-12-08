@@ -19,9 +19,17 @@ import {
 import { signCaseRecord } from "@/lib/security/case-record-signature";
 import { rateLimitOrNull } from "@/lib/security/rate-limit";
 import { isGenericPartyPlaceholder } from "@/lib/auth/display-name";
-import { buildParticipantJoinedLogInput, CaseAuditLogEntry } from "@/lib/logs/case-logs";
-import { recordCaseAuditLogServer } from "@/lib/logs/server-case-logs";
-import { getSandboxId } from "@/lib/security/sandbox";
+import { stripInternalStorageKeys } from "@/lib/documents/types";
+
+function sanitizeCaseForClient(record: CustomCaseRecord): CustomCaseRecord {
+  if (!record.uploadedFiles || record.uploadedFiles.length === 0) {
+    return record;
+  }
+  return {
+    ...record,
+    uploadedFiles: stripInternalStorageKeys(record.uploadedFiles),
+  };
+}
 
 /**
  * Unsigned demo actors may only join deals created by other demo actors, never a deal
@@ -65,10 +73,9 @@ async function findCaseByShareCode(
 }
 
 function normalizeJoinRole(raw: unknown): JoinRole {
-  const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  if (val === "seller") return "seller";
-  if (val === "broker") return "broker";
-  return "buyer";
+  return typeof raw === "string" && raw.trim().toLowerCase() === "seller"
+    ? "seller"
+    : "buyer";
 }
 
 function unauthenticatedResponse() {
@@ -83,7 +90,7 @@ function unauthenticatedResponse() {
 }
 
 /**
- * GET /api/cases/join?code=<10-char-code>&role=broker|buyer|seller
+ * GET /api/cases/join?code=<10-char-code>&role=buyer|seller
  * Requires an authenticated user (verified Supabase Bearer token or active signed-in actor).
  * Unauthenticated / guest requests are strictly rejected with HTTP 401.
  */
@@ -125,7 +132,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      case: signCaseRecord(record),
+      case: sanitizeCaseForClient(signCaseRecord(record)),
       role,
       joinedAs: role,
       persisted: source,
@@ -140,8 +147,7 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/cases/join
- * Joins a private deal room using a 10-character Share Code as Broker, Buyer, or Seller.
- * Persists an immutable "Participant Joined as [Broker / Buyer / Seller]" audit log entry.
+ * Joins a private deal room using a 10-character Share Code as Buyer or Seller.
  * Strictly requires a signed-in user (HTTP 401 if unauthenticated/guest).
  */
 export async function POST(req: NextRequest) {
@@ -197,19 +203,6 @@ export async function POST(req: NextRequest) {
     const isCreator = Boolean(record.userId && record.userId === actorId);
 
     if (!isCreator) {
-      if (role === "broker") {
-        const existingBrokerOwner =
-          record.brokerUserId || (record.creatorRole === "broker" ? record.userId : null);
-        if (existingBrokerOwner && existingBrokerOwner !== actorId) {
-          return NextResponse.json(
-            {
-              ok: false,
-              error: "This deal's Broker slot is already claimed by another verified user.",
-            },
-            { status: 409 }
-          );
-        }
-      }
       if (role === "buyer" && record.buyerUserId && record.buyerUserId !== actorId) {
         return NextResponse.json(
           {
@@ -231,13 +224,6 @@ export async function POST(req: NextRequest) {
     }
 
     const joiningDisplayName = actor.displayName.trim();
-    const shouldUpdateBrokerName =
-      !isCreator &&
-      role === "broker" &&
-      Boolean(joiningDisplayName) &&
-      (record.brokerUserId !== actorId ||
-        isGenericPartyPlaceholder(record.brokerName) ||
-        record.brokerName !== joiningDisplayName);
     const shouldUpdateBuyerName =
       !isCreator &&
       role === "buyer" &&
@@ -257,23 +243,10 @@ export async function POST(req: NextRequest) {
       ? record
       : {
           ...record,
-          ...(role === "broker"
-            ? { brokerUserId: actorId }
-            : record.brokerUserId
-            ? { brokerUserId: record.brokerUserId }
-            : {}),
           buyerUserId: role === "buyer" ? actorId : record.buyerUserId,
           sellerUserId: role === "seller" ? actorId : record.sellerUserId,
-          ...(shouldUpdateBrokerName
-            ? { brokerName: joiningDisplayName }
-            : record.brokerName
-            ? { brokerName: record.brokerName }
-            : {}),
           buyerName: shouldUpdateBuyerName ? joiningDisplayName : record.buyerName,
           sellerName: shouldUpdateSellerName ? joiningDisplayName : record.sellerName,
-          ...(role === "broker" && actor.userEmail
-            ? { brokerEmail: actor.userEmail }
-            : {}),
           ...(role === "buyer" && actor.userEmail && !record.buyerEmail
             ? { buyerEmail: actor.userEmail }
             : {}),
@@ -282,38 +255,13 @@ export async function POST(req: NextRequest) {
             : {}),
         };
 
-    const recordJoinAuditLog = async (targetCase: CustomCaseRecord): Promise<CaseAuditLogEntry> => {
-      const logInput = buildParticipantJoinedLogInput({
-        caseId: targetCase.id,
-        role,
-        actorName:
-          joiningDisplayName ||
-          (role === "broker" ? "Broker" : role === "seller" ? "Seller" : "Buyer"),
-        actorEmail: actor.userEmail || "participant@gaadiclear.in",
-        shareCode: targetCase.shareCode,
-      });
-      const { entry } = await recordCaseAuditLogServer(logInput, {
-        sandboxId: getSandboxId(req),
-      });
-      return entry;
-    };
-
     const supabase = getSupabaseAdminClient();
     if (supabase && !isCreator) {
       try {
         const availableCols = await getDealCasesTableColumns();
-        const slotColumn =
-          role === "broker"
-            ? "broker_user_id"
-            : role === "buyer"
-            ? "buyer_user_id"
-            : "seller_user_id";
+        const slotColumn = role === "buyer" ? "buyer_user_id" : "seller_user_id";
         const nameColumn =
-          role === "broker"
-            ? availableCols?.has("broker_name")
-              ? "broker_name"
-              : null
-            : role === "buyer"
+          role === "buyer"
             ? availableCols?.has("buyer_name")
               ? "buyer_name"
               : availableCols?.has("buyer")
@@ -325,11 +273,7 @@ export async function POST(req: NextRequest) {
             ? "seller"
             : null;
         const emailColumn =
-          role === "broker"
-            ? availableCols?.has("broker_email")
-              ? "broker_email"
-              : null
-            : role === "buyer"
+          role === "buyer"
             ? availableCols?.has("buyer_email")
               ? "buyer_email"
               : null
@@ -337,27 +281,15 @@ export async function POST(req: NextRequest) {
             ? "seller_email"
             : null;
         const alreadyMine =
-          role === "broker"
-            ? record.brokerUserId === actorId
-            : role === "buyer"
-            ? record.buyerUserId === actorId
-            : record.sellerUserId === actorId;
+          role === "buyer" ? record.buyerUserId === actorId : record.sellerUserId === actorId;
 
-        const patchPayload: Record<string, unknown> = {};
-        if (availableCols?.has(slotColumn)) {
-          patchPayload[slotColumn] = actorId;
-        }
+        const patchPayload: Record<string, unknown> = { [slotColumn]: actorId };
         if (nameColumn && joiningDisplayName) {
           patchPayload[nameColumn] = joiningDisplayName;
         }
         if (emailColumn && actor.userEmail) {
-          const existingEmail =
-            role === "broker"
-              ? record.brokerEmail
-              : role === "buyer"
-              ? record.buyerEmail
-              : record.sellerEmail;
-          if (role === "broker" || !existingEmail) {
+          const existingEmail = role === "buyer" ? record.buyerEmail : record.sellerEmail;
+          if (!existingEmail) {
             patchPayload[emailColumn] = actor.userEmail;
           }
         }
@@ -383,40 +315,32 @@ export async function POST(req: NextRequest) {
             );
           }
           if (!Array.isArray(claimed) || claimed.length === 0) {
-            const label = role === "broker" ? "Broker" : role === "buyer" ? "Buyer" : "Seller";
             return NextResponse.json(
               {
                 ok: false,
-                error: `This deal's ${label} slot is already claimed by another verified user.`,
+                error: `This deal's ${role === "buyer" ? "Buyer" : "Seller"} slot is already claimed by another verified user.`,
               },
               { status: 409 }
             );
           }
           const parsed = mapDbRowToCustomCase(claimed[0]) ?? updated;
-          const joinLog = await recordJoinAuditLog(parsed);
           return NextResponse.json({
             ok: true,
-            case: parsed,
+            case: sanitizeCaseForClient(parsed),
             role,
             joinedAs: role,
-            joinLog,
             persisted: "supabase",
           });
         }
 
-        if (alreadyMine && (shouldUpdateBrokerName || shouldUpdateBuyerName || shouldUpdateSellerName)) {
+        if (alreadyMine && (shouldUpdateBuyerName || shouldUpdateSellerName)) {
           const nameUpdatePayload: Record<string, unknown> = {};
           if (nameColumn && joiningDisplayName) {
             nameUpdatePayload[nameColumn] = joiningDisplayName;
           }
           if (emailColumn && actor.userEmail) {
-            const existingEmail =
-              role === "broker"
-                ? record.brokerEmail
-                : role === "buyer"
-                ? record.buyerEmail
-                : record.sellerEmail;
-            if (role === "broker" || !existingEmail) {
+            const existingEmail = role === "buyer" ? record.buyerEmail : record.sellerEmail;
+            if (!existingEmail) {
               nameUpdatePayload[emailColumn] = actor.userEmail;
             }
           }
@@ -426,7 +350,7 @@ export async function POST(req: NextRequest) {
               break;
             }
           }
-          if (Object.keys(nameUpdatePayload).length > 0 && availableCols?.has(slotColumn)) {
+          if (Object.keys(nameUpdatePayload).length > 0) {
             const { data: synced } = await supabase
               .from("deal_cases")
               .update(nameUpdatePayload)
@@ -435,14 +359,11 @@ export async function POST(req: NextRequest) {
               .select("*")
               .maybeSingle();
             if (synced) {
-              const parsed = mapDbRowToCustomCase(synced) ?? updated;
-              const joinLog = await recordJoinAuditLog(parsed);
               return NextResponse.json({
                 ok: true,
-                case: parsed,
+                case: sanitizeCaseForClient(mapDbRowToCustomCase(synced) ?? updated),
                 role,
                 joinedAs: role,
-                joinLog,
                 persisted: "supabase",
               });
             }
@@ -450,7 +371,7 @@ export async function POST(req: NextRequest) {
         }
 
         if (!alreadyMine) {
-          // Schema without dedicated broker_user_id / participant columns: persist via adaptive row (_gaadiclear_sync + payload)
+          // Schema without participant columns: fall back to a full-row update
           const adaptiveRow = buildAdaptiveDealCaseDbRow(updated, availableCols);
           delete adaptiveRow.id;
           delete adaptiveRow.created_at;
@@ -466,14 +387,11 @@ export async function POST(req: NextRequest) {
               { status: 502 }
             );
           }
-          const parsed = mapDbRowToCustomCase(saved) ?? updated;
-          const joinLog = await recordJoinAuditLog(parsed);
           return NextResponse.json({
             ok: true,
-            case: parsed,
+            case: sanitizeCaseForClient(mapDbRowToCustomCase(saved) ?? updated),
             role,
             joinedAs: role,
-            joinLog,
             persisted: "supabase",
           });
         }
@@ -485,7 +403,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // In-memory fallback store (offline mode) or creator re-opening via share code
+    // In-memory fallback store (offline mode)
     const store = getFallbackCasesStore();
     const idx = store.findIndex((item) => item.id === updated.id);
     const signed = signCaseRecord(updated);
@@ -497,14 +415,11 @@ export async function POST(req: NextRequest) {
       setFallbackCasesStore([...store, signed]);
     }
 
-    const joinLog = await recordJoinAuditLog(signed);
-
     return NextResponse.json({
       ok: true,
-      case: signed,
+      case: sanitizeCaseForClient(signed),
       role,
       joinedAs: role,
-      joinLog,
       persisted: supabase ? "supabase" : "memory",
     });
   } catch {

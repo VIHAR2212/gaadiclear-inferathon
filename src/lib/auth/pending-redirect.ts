@@ -1,6 +1,6 @@
 import { normalizeShareCode } from "@/lib/cases/custom-cases";
 
-export type PendingJoinRole = "broker" | "buyer" | "seller";
+export type PendingJoinRole = "buyer" | "seller";
 
 export interface PendingDealRedirect {
   code?: string;
@@ -49,13 +49,7 @@ export function parsePendingDealRedirect(search: string): PendingDealRedirect | 
 
   const rawRole = (params.get("role") || "").trim().toLowerCase();
   const validRole: PendingJoinRole | undefined =
-    rawRole === "seller"
-      ? "seller"
-      : rawRole === "broker"
-      ? "broker"
-      : rawRole === "buyer"
-      ? "buyer"
-      : undefined;
+    rawRole === "seller" ? "seller" : rawRole === "buyer" ? "buyer" : undefined;
 
   if (!validCode && !validCaseId) {
     return null;
@@ -96,7 +90,7 @@ export function buildSafeOAuthRedirectUrl(
   if (pending?.caseId && VALID_CASE_ID_REGEX.test(pending.caseId)) {
     target.searchParams.set("case", pending.caseId);
   }
-  if (pending?.role === "broker" || pending?.role === "buyer" || pending?.role === "seller") {
+  if (pending?.role === "buyer" || pending?.role === "seller") {
     target.searchParams.set("role", pending.role);
   }
   return target.toString();

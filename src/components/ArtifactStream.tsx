@@ -6,12 +6,16 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  Download,
+  Eye,
   FileCheck2,
   FileText,
   Image as ImageIcon,
   Leaf,
+  Loader2,
   MessageSquare,
   Mic,
+  RefreshCw,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -27,9 +31,18 @@ import {
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { AstryxButton } from "@/design-system/astryx/primitives";
 import type { UploadDocumentCategory } from "@/lib/sie/extractors";
+import {
+  formatFileSizeBytes,
+  getShortFileKindLabel,
+  UploadedDocumentMeta,
+} from "@/lib/documents/types";
 
 interface ArtifactStreamProps {
   artifacts: IncomingArtifact[];
+  uploadedFilesByArtifactId?: ReadonlyMap<string, UploadedDocumentMeta>;
+  syncingDocs?: boolean;
+  lastSyncedAt?: string | null;
+  downloadingArtifactId?: string | null;
   customDraft: string;
   loading: boolean;
   uploading: boolean;
@@ -42,6 +55,9 @@ interface ArtifactStreamProps {
   onDraftChange: (value: string) => void;
   onSubmitDraft: (e: React.FormEvent) => void;
   onUploadFile: (file: File, docCategory?: UploadDocumentCategory) => void;
+  onRefreshDocs?: () => void;
+  onPreviewDocument?: (artifact: IncomingArtifact, fileMeta: UploadedDocumentMeta) => void;
+  onDownloadDocument?: (artifact: IncomingArtifact, fileMeta: UploadedDocumentMeta) => void;
   onTrySampleNoc?: () => void;
   onAddSampleInsurance?: () => void;
   onAddSamplePuc?: () => void;
@@ -99,8 +115,24 @@ function TypeBadge({ type }: { type: ArtifactBadgeType }) {
   );
 }
 
+function formatSyncClock(iso?: string | null): string {
+  if (!iso) return "Auto-sync on";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Auto-sync on";
+  return `Synced ${d.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  })}`;
+}
+
 export const ArtifactStream = React.memo(function ArtifactStream({
   artifacts,
+  uploadedFilesByArtifactId,
+  syncingDocs = false,
+  lastSyncedAt = null,
+  downloadingArtifactId = null,
   customDraft,
   loading,
   uploading,
@@ -112,6 +144,9 @@ export const ArtifactStream = React.memo(function ArtifactStream({
   onDraftChange,
   onSubmitDraft,
   onUploadFile,
+  onRefreshDocs,
+  onPreviewDocument,
+  onDownloadDocument,
   onTrySampleNoc,
   onAddSampleInsurance,
   onAddSamplePuc,
@@ -120,6 +155,11 @@ export const ArtifactStream = React.memo(function ArtifactStream({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [docCategory, setDocCategory] = useState<UploadDocumentCategory>("rc");
   const dict = getDictionary(language);
+
+  const attachedFilesCount = artifacts.reduce(
+    (acc, art) => acc + (uploadedFilesByArtifactId?.has(art.id) ? 1 : 0),
+    0
+  );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -139,10 +179,48 @@ export const ArtifactStream = React.memo(function ArtifactStream({
 
   return (
     <div className={`space-y-2.5 ${className}`}>
+      {/* Step 2 Papers Toolbar — quiet unboxed metadata + manual Refresh control */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--ink-secondary)]">
+          <span className="font-semibold text-[var(--ink-primary)] tabular-nums">
+            {artifacts.length} {artifacts.length === 1 ? "paper" : "papers"}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="tabular-nums">
+            {attachedFilesCount} original {attachedFilesCount === 1 ? "file" : "files"}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span
+            data-testid="papers-sync-timestamp"
+            className="font-mono text-[11.5px] text-[var(--ink-muted)] tabular-nums"
+          >
+            {syncingDocs ? "Syncing…" : formatSyncClock(lastSyncedAt)}
+          </span>
+        </div>
+
+        {onRefreshDocs && (
+          <button
+            type="button"
+            onClick={onRefreshDocs}
+            disabled={syncingDocs}
+            data-testid="refresh-papers-btn"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 shrink-0 ${syncingDocs ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            <span>Refresh</span>
+          </button>
+        )}
+      </div>
+
       {/* Individual Evidence Cards directly on the warm stone canvas (10px gaps, zero outer wrapper) */}
       <div className="space-y-2.5" aria-label={dict.whatWasSent}>
         {artifacts.map((art) => {
           const parsed = parseArtifactFacts(art);
+          const fileMeta = uploadedFilesByArtifactId?.get(art.id) ?? null;
+          const isDownloadingThis = downloadingArtifactId === art.id;
           const statusPillClass =
             parsed.statusTone === "ok"
               ? "bg-[var(--ok-bg)] text-[var(--ok-ink)]"
@@ -150,9 +228,18 @@ export const ArtifactStream = React.memo(function ArtifactStream({
               ? "bg-[var(--warn-bg)] text-[var(--warn-ink)]"
               : "bg-[var(--danger-bg)] text-[var(--danger-ink)]";
 
+          const senderDisplay = fileMeta
+            ? fileMeta.uploadedByRole === "seller"
+              ? "From Seller"
+              : fileMeta.uploadedByRole === "buyer"
+              ? "From Buyer"
+              : "From Broker"
+            : getPlainSenderLabel(art.sender);
+
           return (
             <article
               key={art.id}
+              data-testid={`artifact-card-${art.id}`}
               className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] p-3.5 space-y-2.5"
             >
               {/* Part 1: Top Row — 28px Type Badge + Title / Fixed Line-2 Metadata (Left) + Status Pill (Right) */}
@@ -163,8 +250,22 @@ export const ArtifactStream = React.memo(function ArtifactStream({
                     <h3 className="text-[14px] font-semibold text-[var(--ink-primary)] leading-snug">
                       {formatCleanArtifactTitle(art.label)}
                     </h3>
-                    <div className="text-[11.5px] text-[var(--ink-muted)] leading-tight mt-0.5">
-                      {getPlainSenderLabel(art.sender)} · {getShortLanguageCode(art.language)}
+                    <div className="text-[11.5px] text-[var(--ink-muted)] leading-tight mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span>{senderDisplay}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{getShortLanguageCode(art.language)}</span>
+                      {fileMeta && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums">
+                            {getShortFileKindLabel(fileMeta.mimeType, fileMeta.filename)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums">
+                            {formatFileSizeBytes(fileMeta.sizeBytes)}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -199,19 +300,55 @@ export const ArtifactStream = React.memo(function ArtifactStream({
                 ))}
               </dl>
 
-              {/* Part 3: Collapsible Raw OCR / Transcript Toggle (collapsed by default) */}
-              <details className="group">
-                <summary className="list-none cursor-pointer inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-muted)] gc-hover-ink select-none [&::-webkit-details-marker]:hidden">
-                  <span>Show full text</span>
-                  <ChevronDown
-                    className="w-3.5 h-3.5 transition-transform duration-150 group-open:rotate-180"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <p className="mt-2 pt-2 border-t border-[var(--border)] font-mono text-[11.5px] text-[var(--ink-secondary)] leading-relaxed break-words">
-                  {art.rawContent}
-                </p>
-              </details>
+              {/* Part 3: Footer Actions — Preview & Download (when original file exists) + Collapsible Full Text */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <details className="group flex-1 min-w-[140px]">
+                    <summary className="list-none cursor-pointer inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--ink-muted)] gc-hover-ink select-none [&::-webkit-details-marker]:hidden">
+                      <span>Show full text</span>
+                      <ChevronDown
+                        className="w-3.5 h-3.5 transition-transform duration-150 group-open:rotate-180"
+                        aria-hidden="true"
+                      />
+                    </summary>
+                    <p className="mt-2 pt-2 border-t border-[var(--border)] font-mono text-[11.5px] text-[var(--ink-secondary)] leading-relaxed break-words">
+                      {art.rawContent}
+                    </p>
+                  </details>
+
+                  {fileMeta && (onPreviewDocument || onDownloadDocument) && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onPreviewDocument && (
+                        <button
+                          type="button"
+                          onClick={() => onPreviewDocument(art, fileMeta)}
+                          data-testid={`preview-doc-btn-${art.id}`}
+                          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[12px] font-medium text-[var(--accent)] hover:border-[var(--accent)] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Preview</span>
+                        </button>
+                      )}
+                      {onDownloadDocument && (
+                        <button
+                          type="button"
+                          disabled={isDownloadingThis}
+                          onClick={() => onDownloadDocument(art, fileMeta)}
+                          data-testid={`download-doc-btn-${art.id}`}
+                          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] text-[12px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-strong)] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {isDownloadingThis ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>Download</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             </article>
           );
         })}

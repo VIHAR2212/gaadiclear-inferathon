@@ -36,6 +36,8 @@ import { getPresetById } from "@/lib/data/presets";
 import { buildEvidenceScope, getSandboxId } from "@/lib/security/sandbox";
 import { signCaseRecord } from "@/lib/security/case-record-signature";
 import { rateLimitOrNull } from "@/lib/security/rate-limit";
+import { clearStoredDocumentsForScope } from "@/lib/documents/storage";
+import { stripInternalStorageKeys } from "@/lib/documents/types";
 
 const BUILTIN_CASE_ID_PATTERN = /^case-[1-5]$/i;
 
@@ -63,7 +65,17 @@ const SERVER_OWNED_FIELDS = [
   "sold_at",
   "caseReceipts",
   "case_receipts",
+  "uploadedFiles",
+  "uploaded_files",
 ];
+
+function sanitizeCaseForClient(record: CustomCaseRecord): CustomCaseRecord {
+  if (!record.uploadedFiles) return record;
+  return {
+    ...record,
+    uploadedFiles: stripInternalStorageKeys(record.uploadedFiles),
+  };
+}
 
 function resetDemoSandbox(sandboxId: string, caseIds: readonly string[]): void {
   for (const demoId of caseIds) {
@@ -78,11 +90,17 @@ function resetDemoSandbox(sandboxId: string, caseIds: readonly string[]): void {
     });
     clearUploadedArtifactsForCase(scope);
     clearEscrowReleaseMarker(scope);
+    clearStoredDocumentsForScope(scope);
   }
 }
 
 export async function GET(req: NextRequest) {
   const queryUserId = req.nextUrl.searchParams.get("userId") ?? "";
+  const requestedCaseId = (
+    req.nextUrl.searchParams.get("caseId") ??
+    req.nextUrl.searchParams.get("id") ??
+    ""
+  ).trim();
   const actor = await resolveRequestActor(req, queryUserId);
   if (actor.rejectedUnsignedIdentity) {
     return NextResponse.json(
@@ -91,13 +109,104 @@ export async function GET(req: NextRequest) {
     );
   }
   const actorId = actor.userId;
-  const demoStates = getAllServerDemoCaseStates(getSandboxId(req));
+  const sandboxId = getSandboxId(req);
+
+  // Lightweight single-deal sync (used by live auto-sync & Step 2 Refresh button)
+  if (requestedCaseId) {
+    if (isBuiltInDemoCaseId(requestedCaseId)) {
+      const demoState = getServerDemoCaseState(requestedCaseId, sandboxId);
+      const publicDemoState = demoState
+        ? {
+            ...demoState,
+            ...(demoState.uploadedFiles
+              ? { uploadedFiles: stripInternalStorageKeys(demoState.uploadedFiles) }
+              : {}),
+          }
+        : null;
+      return NextResponse.json({
+        ok: true,
+        supabaseConnected: isSupabaseConfigured(),
+        caseId: requestedCaseId,
+        demoState: publicDemoState,
+      });
+    }
+
+    if (!isCustomCaseId(requestedCaseId)) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid caseId parameter." },
+        { status: 400 }
+      );
+    }
+
+    const supabaseForSingle = getSupabaseAdminClient();
+    if (!supabaseForSingle) {
+      const found = getFallbackCasesStore().find((item) => item.id === requestedCaseId) ?? null;
+      if (!found) {
+        return NextResponse.json({ ok: false, error: "Deal case not found." }, { status: 404 });
+      }
+      if (!canUserAccessDeal(found, actorId || null)) {
+        return NextResponse.json(
+          { ok: false, error: "You do not have permission to view this private deal." },
+          { status: 403 }
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        supabaseConnected: false,
+        case: sanitizeCaseForClient(signCaseRecord(found)),
+      });
+    }
+
+    if (!actorId) {
+      return NextResponse.json(
+        { ok: false, error: "Please sign in to sync this deal." },
+        { status: 401 }
+      );
+    }
+
+    try {
+      const { data, error } = await supabaseForSingle
+        .from("deal_cases")
+        .select("*")
+        .eq("id", requestedCaseId)
+        .maybeSingle();
+      if (error) {
+        return NextResponse.json(
+          { ok: false, supabaseConnected: false, error: "Could not sync deal right now." },
+          { status: 502 }
+        );
+      }
+      const parsed = data ? mapDbRowToCustomCase(data) : null;
+      if (!parsed) {
+        return NextResponse.json({ ok: false, error: "Deal case not found." }, { status: 404 });
+      }
+      if (!canUserAccessDeal(parsed, actorId)) {
+        return NextResponse.json(
+          { ok: false, error: "You do not have permission to view this private deal." },
+          { status: 403 }
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        supabaseConnected: true,
+        case: sanitizeCaseForClient(parsed),
+      });
+    } catch (err) {
+      console.error("Unexpected error in single-case GET /api/cases:", err);
+      return NextResponse.json(
+        { ok: false, supabaseConnected: false, error: "Could not sync deal right now." },
+        { status: 502 }
+      );
+    }
+  }
+
+  const demoStates = getAllServerDemoCaseStates(sandboxId);
 
   const supabase = getSupabaseAdminClient();
   if (!supabase) {
     const visible = getFallbackCasesStore()
       .filter((item) => canUserAccessDeal(item, actorId || null))
-      .map((item) => signCaseRecord(item));
+      .map((item) => sanitizeCaseForClient(signCaseRecord(item)));
     return NextResponse.json({
       ok: true,
       supabaseConnected: false,
@@ -118,19 +227,10 @@ export async function GET(req: NextRequest) {
   try {
     // actorId is either a Supabase-verified UUID or a strict demo-<hex> id, so it is safe
     // to embed in the PostgREST filter expression.
-    const availableCols = await getDealCasesTableColumns();
-    const orFilters = [
-      `user_id.eq.${actorId}`,
-      `buyer_user_id.eq.${actorId}`,
-      `seller_user_id.eq.${actorId}`,
-    ];
-    if (availableCols?.has("broker_user_id")) {
-      orFilters.push(`broker_user_id.eq.${actorId}`);
-    }
     const { data, error } = await supabase
       .from("deal_cases")
       .select("*")
-      .or(orFilters.join(","))
+      .or(`user_id.eq.${actorId},buyer_user_id.eq.${actorId},seller_user_id.eq.${actorId}`)
       .order("created_at", { ascending: true });
 
     if (error) {
@@ -147,7 +247,7 @@ export async function GET(req: NextRequest) {
       const parsed = mapDbRowToCustomCase(row);
       if (parsed && !seen.has(parsed.id) && canUserAccessDeal(parsed, actorId)) {
         seen.add(parsed.id);
-        cases.push(parsed);
+        cases.push(sanitizeCaseForClient(parsed));
       }
     }
 
@@ -312,24 +412,21 @@ export async function POST(req: NextRequest) {
       sellerName: boundSellerName,
       buyerName: boundBuyerName,
       brokerName: boundBrokerName,
-      sellerEmail:
-        typeof (body?.sellerEmail ?? body?.seller_email) === "string"
-          ? String(body?.sellerEmail ?? body?.seller_email)
-          : creatorRole === "seller"
-          ? actor.userEmail
-          : undefined,
-      buyerEmail:
-        typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
-          ? String(body?.buyerEmail ?? body?.buyer_email)
-          : creatorRole === "buyer"
-          ? actor.userEmail
-          : undefined,
-      brokerEmail:
-        typeof (body?.brokerEmail ?? body?.broker_email) === "string"
-          ? String(body?.brokerEmail ?? body?.broker_email)
-          : creatorRole === "broker"
-          ? actor.userEmail
-          : undefined,
+      sellerEmail: typeof (body?.sellerEmail ?? body?.seller_email) === "string"
+        ? String(body?.sellerEmail ?? body?.seller_email)
+        : creatorRole === "seller"
+        ? actor.userEmail
+        : "",
+      buyerEmail: typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
+        ? String(body?.buyerEmail ?? body?.buyer_email)
+        : creatorRole === "buyer"
+        ? actor.userEmail
+        : "",
+      brokerEmail: typeof (body?.brokerEmail ?? body?.broker_email) === "string"
+        ? String(body?.brokerEmail ?? body?.broker_email)
+        : creatorRole === "broker"
+        ? actor.userEmail
+        : "",
       agreedPriceInr: Number(body?.agreedPriceInr),
       tokenPaidInr: Number(body?.tokenPaidInr ?? 0),
       sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : "",
@@ -531,10 +628,6 @@ export async function PATCH(req: NextRequest) {
   const isCreator = existing.userId
     ? Boolean(actor.userId) && existing.userId === actor.userId
     : !supabase;
-  const isJoinedBroker = Boolean(
-    actor.userId && existing.brokerUserId && existing.brokerUserId === actor.userId
-  );
-  const canManagePermissions = isCreator || isJoinedBroker;
   const wantsPermissionToggle =
     typeof body?.buyerCanEdit === "boolean" ||
     typeof body?.sellerCanEdit === "boolean" ||
@@ -548,9 +641,9 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  if (wantsPermissionToggle && !canManagePermissions) {
+  if (wantsPermissionToggle && !isCreator) {
     return NextResponse.json(
-      { ok: false, error: "Only the deal creator or verified broker can change edit permissions." },
+      { ok: false, error: "Only the deal creator can change edit permissions." },
       { status: 403 }
     );
   }

@@ -117,7 +117,6 @@ import {
   generateShareCode,
   isValidShareCode,
   resolveActiveDealRole,
-  resolveServerDealRole,
   resolveUserDealRole,
 } from "./cases/custom-cases";
 import {
@@ -164,17 +163,6 @@ import {
 } from "./escrow/razorpay";
 import { evaluateDealClearance } from "./security/document-firewall";
 import { clearServerDemoCaseState } from "./cases/case-persistence";
-import { applyRoleSwitchEmailDefaults } from "../components/AddCaseModal";
-import {
-  buildAnalyzeCacheKey,
-  clearAllAnalyzeCache,
-  clearRtoLookupCache,
-  getCachedAnalyzeResult,
-  getCachedRtoLookup,
-  invalidateAnalyzeCacheForCase,
-  setCachedAnalyzeResult,
-  setCachedRtoLookup,
-} from "./cache/client-cache";
 
 process.env.GAADICLEAR_DISABLE_RATE_LIMIT = "true";
 
@@ -4267,253 +4255,260 @@ test("One Case Per Vehicle (HTTP 409) & Auto-Bound Logged-In Display Names Acros
   }
 });
 
-test("Editable Role Emails, Broker Share-Code Join, Participant Join Audit Logs & Client Cache Invalidation", async () => {
+test("Seller-uploaded documents: buyer can sync, preview inline, and download while unauthorized users and invalid paths are blocked", async () => {
   const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevMockSie = process.env.USE_MOCK_SIE;
   delete process.env.NEXT_PUBLIC_SUPABASE_URL;
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.USE_MOCK_SIE = "true";
 
-  const createdIds: Array<{ id: string; userId: string }> = [];
+  const {
+    GET: casesGet,
+    POST: casesPost,
+    PATCH: casesPatch,
+    DELETE: casesDelete,
+  } = await import("@/app/api/cases/route");
+  const { POST: joinPost } = await import("@/app/api/cases/join/route");
+  const { POST: uploadPost } = await import("@/app/api/upload/route");
+  const { GET: documentsGet } = await import("@/app/api/documents/route");
+
+  const sellerId = "user-doc-seller-1";
+  const buyerId = "user-doc-buyer-2";
+  const outsiderId = "user-doc-outsider-3";
+  let createdCaseId: string | null = null;
 
   try {
-    // 1. Editable role-switch email defaults: pre-fills ONLY selected role when untouched, never overwrites edited/cleared fields
-    const openBroker = applyRoleSwitchEmailDefaults(
-      "broker",
-      "pranav@gaadiclear.in",
-      { broker: "", buyer: "", seller: "" },
-      { broker: false, buyer: false, seller: false }
-    );
-    assert.deepEqual(openBroker, {
-      broker: "pranav@gaadiclear.in",
-      buyer: "",
-      seller: "",
-    });
-
-    const switchBuyerUntouched = applyRoleSwitchEmailDefaults(
-      "buyer",
-      "pranav@gaadiclear.in",
-      openBroker,
-      { broker: false, buyer: false, seller: false }
-    );
-    assert.deepEqual(switchBuyerUntouched, {
-      broker: "",
-      buyer: "pranav@gaadiclear.in",
-      seller: "",
-    });
-
-    // User manually clears buyer email to "" and types a custom broker email -> both marked touched
-    const afterUserEdits = {
-      broker: "custom.broker@agency.in",
-      buyer: "",
-      seller: "",
-    };
-    const afterSwitchSeller = applyRoleSwitchEmailDefaults(
-      "seller",
-      "pranav@gaadiclear.in",
-      afterUserEdits,
-      { broker: true, buyer: true, seller: false }
-    );
-    assert.deepEqual(afterSwitchSeller, {
-      broker: "custom.broker@agency.in",
-      buyer: "",
-      seller: "pranav@gaadiclear.in",
-    });
-
-    const afterSwitchBackBroker = applyRoleSwitchEmailDefaults(
-      "broker",
-      "pranav@gaadiclear.in",
-      afterSwitchSeller,
-      { broker: true, buyer: true, seller: false }
-    );
-    assert.deepEqual(afterSwitchBackBroker, {
-      broker: "custom.broker@agency.in",
-      buyer: "",
-      seller: "",
-    });
-
-    // 2. POST /api/cases preserves explicitly cleared brokerEmail: "" when creating as Buyer (never forces creator email)
+    // 1. Seller creates a custom deal room
     const createRes = await casesPost(
       new NextRequest("http://localhost:3000/api/cases", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          vehicleNumber: "DL 04 CA 9123",
-          carName: "Volkswagen Virtus GT (2023)",
-          agreedPriceInr: 1480000,
+          vehicleNumber: "DL 04 CD 9012",
+          carName: "Maruti Brezza ZXi (2022)",
+          agreedPriceInr: 950000,
           tokenPaidInr: 50000,
-          creatorRole: "buyer",
-          userId: "user-buyer-owner-57",
-          userEmail: "buyer.owner@example.in",
-          userName: "Riya Deshpande",
-          buyerEmail: "buyer.owner@example.in",
-          brokerEmail: "",
-          sellerEmail: "",
+          creatorRole: "seller",
+          userId: sellerId,
+          userEmail: "seller.docs@example.in",
+          userName: "Rohan Sharma",
         }),
       })
     );
     assert.equal(createRes.status, 201);
-    const createdData = await createRes.json();
-    assert.equal(createdData.ok, true);
-    createdIds.push({ id: createdData.case.id, userId: "user-buyer-owner-57" });
-    assert.equal(createdData.case.buyerEmail, "buyer.owner@example.in");
-    assert.equal(createdData.case.brokerEmail ?? "", "");
-    assert.equal(createdData.case.sellerEmail ?? "", "");
+    const created = await createRes.json();
+    createdCaseId = created.case.id as string;
+    const shareCode = created.case.shareCode as string;
 
-    // 3. Another user joins via 10-char Share Code as Broker -> binds brokerUserId/Name/Email & creates immutable audit log
-    const brokerJoinRes = await casesJoinPost(
+    // 2. Buyer joins the same deal room via Share Code
+    const joinRes = await joinPost(
       new NextRequest("http://localhost:3000/api/cases/join", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          shareCode: createdData.case.shareCode,
-          role: "broker",
-          userId: "user-joined-broker-57",
-          userEmail: "rohan.broker@dealdesk.in",
-          userName: "Rohan Kulkarni",
+          shareCode,
+          role: "buyer",
+          userId: buyerId,
+          userEmail: "buyer.docs@example.in",
+          userName: "Ananya Verma",
         }),
       })
     );
-    assert.equal(brokerJoinRes.status, 200);
-    const brokerJoinData = await brokerJoinRes.json();
-    assert.equal(brokerJoinData.ok, true);
-    assert.equal(brokerJoinData.role, "broker");
-    assert.equal(brokerJoinData.joinedAs, "broker");
-    assert.equal(brokerJoinData.case.brokerUserId, "user-joined-broker-57");
-    assert.equal(brokerJoinData.case.brokerName, "Rohan Kulkarni");
-    assert.equal(brokerJoinData.case.brokerEmail, "rohan.broker@dealdesk.in");
-    assert.equal(resolveServerDealRole(brokerJoinData.case, "user-joined-broker-57"), "broker");
+    assert.equal(joinRes.status, 200);
 
-    // Verify immediate returned joinLog payload matches required audit format
-    assert.ok(brokerJoinData.joinLog);
-    assert.equal(brokerJoinData.joinLog.action, "Participant Joined as Broker");
-    assert.equal(brokerJoinData.joinLog.actorRole, "BROKER");
-    assert.equal(brokerJoinData.joinLog.actorName, "Rohan Kulkarni");
-    assert.equal(brokerJoinData.joinLog.actorEmail, "rohan.broker@dealdesk.in");
-    assert.equal(brokerJoinData.joinLog.shareCode, createdData.case.shareCode);
-    assert.equal(
-      brokerJoinData.joinLog.details,
-      `Rohan Kulkarni (rohan.broker@dealdesk.in) joined Deal Room ${createdData.case.shareCode} as Broker.`
+    // 3. Seller uploads a genuine Form 35 NOC PDF document via multipart/form-data
+    const basePreset = buildCustomCasePreset(created.case);
+    const chassis5 = basePreset.expectedResult.vehicle_match.chassis_last_5;
+    const minimalPdf = Buffer.from(
+      `%PDF-1.4\nFORM 35 — NOTICE OF TERMINATION OF HYPOTHECATION (NOC)\nREG NO: DL04CD9012\nCHASSIS NO: MA3EJKD1S00${chassis5}\nREGISTERED OWNER: ROHAN SHARMA\nFINANCIER: HDFC BANK LTD — AUTO LOAN CLOSED, NO OBJECTION CERTIFICATE ISSUED FOR RTO TRANSFER\n%%EOF\n`,
+      "latin1"
     );
 
-    // 4. Joined Broker can toggle Seller edit permission via PATCH /api/cases, but CANNOT delete the deal (creator-only)
-    const brokerPatchRes = await casesPatch(
+    const formData = new FormData();
+    formData.append(
+      "file",
+      new File([minimalPdf], "Form35_NOC_DL04CD9012.pdf", { type: "application/pdf" })
+    );
+    formData.append("caseId", createdCaseId);
+    formData.append("docCategory", "form35_noc");
+    formData.append("expectedDocType", "FORM35_NOC");
+    formData.append("sender", "seller");
+    formData.append("userId", sellerId);
+    formData.append("actorRole", "seller");
+    formData.append("actorName", "Rohan Sharma");
+
+    const uploadRes = await uploadPost(
+      new NextRequest("http://localhost:3000/api/upload", {
+        method: "POST",
+        body: formData,
+      })
+    );
+    const uploadJson = await uploadRes.json();
+    assert.equal(uploadRes.status, 200, JSON.stringify(uploadJson));
+    assert.equal(uploadJson.ok, true);
+    assert.ok(uploadJson.uploadedFile, "upload response must include uploadedFile metadata");
+    assert.equal(
+      uploadJson.uploadedFile.storageKey,
+      undefined,
+      "internal storageKey must never be leaked to client"
+    );
+    assert.equal(uploadJson.uploadedFile.mimeType, "application/pdf");
+    assert.equal(uploadJson.uploadedFile.uploadedByRole, "seller");
+    const artifactId = uploadJson.uploadedFile.artifactId as string;
+    assert.ok(artifactId);
+
+    // 4. Buyer polls GET /api/cases?caseId=<id> (live auto-sync / manual Refresh)
+    const syncRes = await casesGet(
+      new NextRequest(
+        `http://localhost:3000/api/cases?caseId=${encodeURIComponent(createdCaseId)}&userId=${encodeURIComponent(buyerId)}`,
+        { method: "GET" }
+      )
+    );
+    assert.equal(syncRes.status, 200);
+    const syncJson = await syncRes.json();
+    assert.equal(syncJson.ok, true);
+    assert.ok(Array.isArray(syncJson.case?.uploadedFiles));
+    assert.equal(syncJson.case.uploadedFiles.length, 1);
+    assert.equal(syncJson.case.uploadedFiles[0].artifactId, artifactId);
+    assert.equal(syncJson.case.uploadedFiles[0].storageKey, undefined);
+
+    // 5. Buyer previews inline via GET /api/documents
+    const previewRes = await documentsGet(
+      new NextRequest(
+        `http://localhost:3000/api/documents?caseId=${encodeURIComponent(createdCaseId)}&artifactId=${encodeURIComponent(artifactId)}&userId=${encodeURIComponent(buyerId)}`,
+        { method: "GET" }
+      )
+    );
+    assert.equal(previewRes.status, 200);
+    assert.equal(previewRes.headers.get("content-type"), "application/pdf");
+    assert.equal(previewRes.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(previewRes.headers.get("cache-control"), "private, no-store, max-age=0");
+    assert.match(previewRes.headers.get("content-disposition") ?? "", /^inline;/i);
+    const previewBytes = Buffer.from(await previewRes.arrayBuffer());
+    assert.deepEqual(previewBytes, minimalPdf);
+
+    // 6. Buyer downloads with download=1 -> Content-Disposition: attachment
+    const downloadRes = await documentsGet(
+      new NextRequest(
+        `http://localhost:3000/api/documents?caseId=${encodeURIComponent(createdCaseId)}&artifactId=${encodeURIComponent(artifactId)}&download=1&userId=${encodeURIComponent(buyerId)}`,
+        { method: "GET" }
+      )
+    );
+    assert.equal(downloadRes.status, 200);
+    assert.match(downloadRes.headers.get("content-disposition") ?? "", /^attachment;/i);
+    assert.match(
+      downloadRes.headers.get("content-disposition") ?? "",
+      /Form35_NOC_DL04CD9012\.pdf/i
+    );
+
+    // 7. Unauthorized outsider is blocked (HTTP 403) on both /api/documents and /api/cases?caseId=...
+    const outsiderDocRes = await documentsGet(
+      new NextRequest(
+        `http://localhost:3000/api/documents?caseId=${encodeURIComponent(createdCaseId)}&artifactId=${encodeURIComponent(artifactId)}&userId=${encodeURIComponent(outsiderId)}`,
+        { method: "GET" }
+      )
+    );
+    assert.equal(outsiderDocRes.status, 403);
+
+    const outsiderSyncRes = await casesGet(
+      new NextRequest(
+        `http://localhost:3000/api/cases?caseId=${encodeURIComponent(createdCaseId)}&userId=${encodeURIComponent(outsiderId)}`,
+        { method: "GET" }
+      )
+    );
+    assert.equal(outsiderSyncRes.status, 403);
+
+    // 8. Path traversal / unsafe artifactId is rejected with HTTP 400
+    const traversalRes = await documentsGet(
+      new NextRequest(
+        `http://localhost:3000/api/documents?caseId=${encodeURIComponent(createdCaseId)}&artifactId=${encodeURIComponent("../../etc/passwd")}&userId=${encodeURIComponent(buyerId)}`,
+        { method: "GET" }
+      )
+    );
+    assert.equal(traversalRes.status, 400);
+
+    // 9. Client attempting to forge uploadedFiles via PATCH /api/cases is ignored (SERVER_OWNED_FIELDS)
+    const forgeRes = await casesPatch(
       new NextRequest("http://localhost:3000/api/cases", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id: createdData.case.id,
-          userId: "user-joined-broker-57",
-          sellerCanEdit: true,
+          id: createdCaseId,
+          userId: sellerId,
+          uploadedFiles: [
+            {
+              artifactId: "forged-art",
+              fileName: "forged.pdf",
+              mimeType: "application/pdf",
+              sizeBytes: 99,
+              uploadedAt: new Date().toISOString(),
+            },
+          ],
         }),
       })
     );
-    assert.equal(brokerPatchRes.status, 200);
-    const brokerPatched = await brokerPatchRes.json();
-    assert.equal(brokerPatched.case.sellerCanEdit, true);
-
-    const brokerDeleteRes = await casesDelete(
+    assert.equal(forgeRes.status, 200);
+    const afterForgeSync = await casesGet(
       new NextRequest(
-        `http://localhost:3000/api/cases?id=${encodeURIComponent(createdData.case.id)}&userId=user-joined-broker-57`,
-        { method: "DELETE" }
+        `http://localhost:3000/api/cases?caseId=${encodeURIComponent(createdCaseId)}&userId=${encodeURIComponent(buyerId)}`,
+        { method: "GET" }
       )
     );
-    assert.equal(brokerDeleteRes.status, 403);
+    const afterForgeJson = await afterForgeSync.json();
+    assert.equal(afterForgeJson.case.uploadedFiles.length, 1);
+    assert.equal(afterForgeJson.case.uploadedFiles[0].artifactId, artifactId);
 
-    // 5. A second stranger attempting to steal the claimed Broker slot is blocked with HTTP 409 Conflict
-    const hijackBrokerRes = await casesJoinPost(
-      new NextRequest("http://localhost:3000/api/cases/join", {
+    // 10. Demo sample upload generates a real previewable PDF isolated to that demo sandbox
+    const demoSandboxA = "11111111111141118111111111111111";
+    const demoSandboxB = "22222222222242228222222222222222";
+    const sampleFormData = new FormData();
+    sampleFormData.append("caseId", "case-1");
+    sampleFormData.append("demoSample", "form35_noc_pdf");
+    const sampleRes = await uploadPost(
+      new NextRequest("http://localhost:3000/api/upload", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          shareCode: createdData.case.shareCode,
-          role: "broker",
-          userId: "user-hijack-broker-57",
-          userEmail: "intruder@example.in",
-          userName: "Intruder Broker",
-        }),
+        headers: {
+          "x-gc-sandbox": demoSandboxA,
+        },
+        body: sampleFormData,
       })
     );
-    assert.equal(hijackBrokerRes.status, 409);
+    assert.equal(sampleRes.status, 200);
+    const sampleJson = await sampleRes.json();
+    assert.ok(sampleJson.uploadedFile?.artifactId);
+    const sampleArtifactId = sampleJson.uploadedFile.artifactId as string;
 
-    // 6. Seller joins the same Deal Room -> logs Participant Joined as Seller with SELLER badge
-    const sellerJoinRes = await casesJoinPost(
-      new NextRequest("http://localhost:3000/api/cases/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          shareCode: createdData.case.shareCode,
-          role: "seller",
-          userId: "user-joined-seller-57",
-          userEmail: "amit.seller@example.in",
-          userName: "Amit Verma",
-        }),
-      })
-    );
-    assert.equal(sellerJoinRes.status, 200);
-    const sellerJoinData = await sellerJoinRes.json();
-    assert.equal(sellerJoinData.joinLog.action, "Participant Joined as Seller");
-    assert.equal(sellerJoinData.joinLog.actorRole, "SELLER");
-    assert.equal(
-      sellerJoinData.joinLog.details,
-      `Amit Verma (amit.seller@example.in) joined Deal Room ${createdData.case.shareCode} as Seller.`
-    );
-
-    // 7. GET /api/case-logs returns both persisted immutable join entries for the case
-    const logsRes = await caseLogsGet(
+    // Same sandbox can fetch real PDF bytes
+    const sampleDocRes = await documentsGet(
       new NextRequest(
-        `http://localhost:3000/api/case-logs?caseId=${encodeURIComponent(createdData.case.id)}&userId=user-joined-broker-57`
+        `http://localhost:3000/api/documents?caseId=case-1&artifactId=${encodeURIComponent(sampleArtifactId)}`,
+        {
+          method: "GET",
+          headers: { "x-gc-sandbox": demoSandboxA },
+        }
       )
     );
-    assert.equal(logsRes.status, 200);
-    const logsBody = await logsRes.json();
-    assert.equal(logsBody.ok, true);
-    const actions: string[] = logsBody.logs.map((entry: { action: string }) => entry.action);
-    assert.ok(actions.includes("Participant Joined as Broker"));
-    assert.ok(actions.includes("Participant Joined as Seller"));
+    assert.equal(sampleDocRes.status, 200);
+    const sampleBytes = Buffer.from(await sampleDocRes.arrayBuffer());
+    assert.equal(sampleBytes.subarray(0, 5).toString("utf-8"), "%PDF-");
 
-    // 8. Client cache deduplication & invalidation (RTO lookup by normalized plate + /api/analyze signature)
-    clearRtoLookupCache();
-    clearAllAnalyzeCache();
-    const fakeKundliRes = generateVahanCarKundli("MH12AB4589");
-    assert.ok(fakeKundliRes.kundli);
-    setCachedRtoLookup("MH 12 AB 4589", fakeKundliRes.kundli);
-    const hitNormalized = getCachedRtoLookup("mh12ab4589");
-    assert.ok(hitNormalized);
-    assert.equal(hitNormalized.registrationNumber, "MH12AB4589");
-
-    const keyA = buildAnalyzeCacheKey({
-      caseId: "case-1",
-      artifacts: ALL_PRESETS[0].artifacts,
-      dealPrice: 700000,
-      tokenAmount: 50000,
-      challanAmount: 0,
-    });
-    const keyB = buildAnalyzeCacheKey({
-      caseId: "case-1",
-      artifacts: ALL_PRESETS[0].artifacts,
-      dealPrice: 750000,
-      tokenAmount: 50000,
-      challanAmount: 0,
-    });
-    assert.notEqual(keyA, keyB);
-
-    setCachedAnalyzeResult(keyA, {
-      result: ALL_PRESETS[0].expectedResult,
-      dealStateToken: "tok-1",
-      aiTrace: [],
-      sieMode: "fallback",
-      clarificationState: null,
-    });
-    assert.equal(getCachedAnalyzeResult(keyA)?.dealStateToken, "tok-1");
-    invalidateAnalyzeCacheForCase("case-1");
-    assert.equal(getCachedAnalyzeResult(keyA), null);
+    // Different sandbox cannot see Sandbox A's uploaded sample document
+    const crossSandboxDocRes = await documentsGet(
+      new NextRequest(
+        `http://localhost:3000/api/documents?caseId=case-1&artifactId=${encodeURIComponent(sampleArtifactId)}`,
+        {
+          method: "GET",
+          headers: { "x-gc-sandbox": demoSandboxB },
+        }
+      )
+    );
+    assert.equal(crossSandboxDocRes.status, 404);
   } finally {
-    clearRtoLookupCache();
-    clearAllAnalyzeCache();
-    for (const item of createdIds) {
+    if (createdCaseId) {
       await casesDelete(
         new NextRequest(
-          `http://localhost:3000/api/cases?id=${encodeURIComponent(item.id)}&userId=${encodeURIComponent(item.userId)}`,
+          `http://localhost:3000/api/cases?id=${encodeURIComponent(createdCaseId)}&userId=${encodeURIComponent(sellerId)}`,
           { method: "DELETE" }
         )
       );
@@ -4522,6 +4517,8 @@ test("Editable Role Emails, Broker Share-Code Join, Participant Join Audit Logs 
     else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
     else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (prevMockSie !== undefined) process.env.USE_MOCK_SIE = prevMockSie;
+    else delete process.env.USE_MOCK_SIE;
   }
 });
 

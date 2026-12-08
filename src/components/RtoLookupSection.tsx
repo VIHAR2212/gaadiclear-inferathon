@@ -15,7 +15,6 @@ import {
 import { getDictionary, UiLanguage } from "@/lib/i18n/translations";
 import { useToast } from "@/components/ToastProvider";
 import { CarBrandLogo } from "@/components/CarBrandLogo";
-import { getCachedRtoLookup, setCachedRtoLookup } from "@/lib/cache/client-cache";
 
 interface RtoFinderDockControlsProps {
   language: UiLanguage;
@@ -59,13 +58,6 @@ export function RtoFinderDockControls({
       return;
     }
 
-    const cached = getCachedRtoLookup(trimmed);
-    if (cached) {
-      onKundliChange(cached);
-      setQuery(formatIndianPlate(cached.registrationNumber));
-      return;
-    }
-
     setLoading(true);
     try {
       const res = await fetch(`/api/rto-lookup?reg=${encodeURIComponent(trimmed)}`);
@@ -76,7 +68,6 @@ export function RtoFinderDockControls({
         return;
       }
       const nextKundli = data.kundli as VahanCarKundli;
-      setCachedRtoLookup(trimmed, nextKundli);
       onKundliChange(nextKundli);
       setQuery(formatIndianPlate(nextKundli.registrationNumber));
     } catch {

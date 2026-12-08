@@ -27,7 +27,6 @@ function coreFields(record: CustomCaseRecord): unknown[] {
     record.userEmail,
     record.creatorRole,
     record.shareCode,
-    record.brokerUserId || "",
     record.buyerUserId || "",
     record.sellerUserId || "",
     record.buyerCanEdit,

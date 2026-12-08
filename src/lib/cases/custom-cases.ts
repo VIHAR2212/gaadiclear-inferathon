@@ -15,6 +15,10 @@ import {
 import { SIE_MODELS } from "@/lib/sie/client";
 import type { OfficialReceiptRecord } from "@/lib/receipts/email-receipts";
 import {
+  parseUploadedDocumentsList,
+  UploadedDocumentMeta,
+} from "@/lib/documents/types";
+import {
   formatIndianPlate,
   hasVerifiedInsuranceArtifact,
   hasVerifiedPucArtifact,
@@ -64,9 +68,9 @@ export const DEMO_CASE_PARTIES: Record<string, CasePartySummary> = {
 };
 
 export type CreatorRole = "broker" | "buyer" | "seller";
-export type JoinRole = "broker" | "buyer" | "seller";
+export type JoinRole = "buyer" | "seller";
 export type ActiveDealRole = "broker" | "buyer" | "seller";
-export type DealParticipantRole = "creator" | "broker" | "buyer" | "seller" | "viewer";
+export type DealParticipantRole = "creator" | "buyer" | "seller" | "viewer";
 export type DealCompletionStatus = "ACTIVE" | "SOLD";
 
 /**
@@ -150,7 +154,6 @@ export interface CustomCaseRecord {
   userEmail: string;
   creatorRole: CreatorRole;
   shareCode: string;
-  brokerUserId?: string | null;
   buyerUserId: string | null;
   sellerUserId: string | null;
   buyerCanEdit: boolean;
@@ -169,6 +172,7 @@ export interface CustomCaseRecord {
   caseReceipts?: OfficialReceiptRecord[];
   analysisJson?: DealAnalysisResult | null;
   uploadedArtifacts?: IncomingArtifact[];
+  uploadedFiles?: UploadedDocumentMeta[];
   /** Server HMAC over the record's core terms & participants (offline cross-instance sync). */
   serverSignature?: string;
 }
@@ -272,7 +276,7 @@ export function isCustomCaseId(caseId?: string | null): boolean {
 }
 
 export function resolveUserDealRole(
-  record: Pick<CustomCaseRecord, "userId" | "brokerUserId" | "buyerUserId" | "sellerUserId">,
+  record: Pick<CustomCaseRecord, "userId" | "buyerUserId" | "sellerUserId">,
   userId?: string | null
 ): DealParticipantRole {
   const uid = userId?.trim();
@@ -280,7 +284,6 @@ export function resolveUserDealRole(
     return record.userId ? "viewer" : "creator";
   }
   if (record.userId && record.userId === uid) return "creator";
-  if (record.brokerUserId && record.brokerUserId === uid) return "broker";
   if (record.buyerUserId && record.buyerUserId === uid) return "buyer";
   if (record.sellerUserId && record.sellerUserId === uid) return "seller";
   if (!record.userId) return "creator";
@@ -288,14 +291,13 @@ export function resolveUserDealRole(
 }
 
 export function canUserAccessDeal(
-  record: Pick<CustomCaseRecord, "userId" | "brokerUserId" | "buyerUserId" | "sellerUserId">,
+  record: Pick<CustomCaseRecord, "userId" | "buyerUserId" | "sellerUserId">,
   userId?: string | null
 ): boolean {
   const uid = userId?.trim();
   if (!uid) return !record.userId;
   return (
     record.userId === uid ||
-    record.brokerUserId === uid ||
     record.buyerUserId === uid ||
     record.sellerUserId === uid
   );
@@ -304,13 +306,13 @@ export function canUserAccessDeal(
 export function canUserEditDealTerms(
   record: Pick<
     CustomCaseRecord,
-    "userId" | "brokerUserId" | "buyerUserId" | "sellerUserId" | "buyerCanEdit" | "sellerCanEdit" | "dealStatus"
+    "userId" | "buyerUserId" | "sellerUserId" | "buyerCanEdit" | "sellerCanEdit" | "dealStatus"
   >,
   userId?: string | null
 ): boolean {
   if (record.dealStatus === "SOLD") return false;
   const role = resolveUserDealRole(record, userId);
-  if (role === "creator" || role === "broker") return true;
+  if (role === "creator") return true;
   if (role === "buyer") return record.buyerCanEdit;
   if (role === "seller") return record.sellerCanEdit;
   return false;
@@ -478,10 +480,7 @@ export function normalizeActiveDealRole(raw?: string | null): ActiveDealRole | n
  * code as "seller") so a Seller NEVER defaults back to "broker" or "buyer".
  */
 export function resolveActiveDealRole(
-  record: Pick<
-    CustomCaseRecord,
-    "userId" | "creatorRole" | "brokerUserId" | "buyerUserId" | "sellerUserId"
-  > | null,
+  record: Pick<CustomCaseRecord, "userId" | "creatorRole" | "buyerUserId" | "sellerUserId"> | null,
   userId?: string | null,
   joinedRoleOverride?: ActiveDealRole | null
 ): ActiveDealRole {
@@ -492,9 +491,6 @@ export function resolveActiveDealRole(
   if (!record) return "broker";
   const uid = userId?.trim();
   if (!uid) return "broker";
-  if (record.brokerUserId && record.brokerUserId === uid && record.userId !== uid) {
-    return "broker";
-  }
   // Check explicit seller assignment before creator when user joined as seller
   if (record.sellerUserId && record.sellerUserId === uid && record.userId !== uid) {
     return "seller";
@@ -509,7 +505,6 @@ export function resolveActiveDealRole(
       ? "seller"
       : "broker";
   }
-  if (record.brokerUserId && record.brokerUserId === uid) return "broker";
   if (record.sellerUserId && record.sellerUserId === uid) return "seller";
   if (record.buyerUserId && record.buyerUserId === uid) return "buyer";
   return "broker";
@@ -521,10 +516,7 @@ export function resolveActiveDealRole(
  * any client-declared role. Returns null when the caller is not a participant.
  */
 export function resolveServerDealRole(
-  record: Pick<
-    CustomCaseRecord,
-    "userId" | "creatorRole" | "brokerUserId" | "buyerUserId" | "sellerUserId"
-  >,
+  record: Pick<CustomCaseRecord, "userId" | "creatorRole" | "buyerUserId" | "sellerUserId">,
   userId?: string | null
 ): ActiveDealRole | null {
   const uid = userId?.trim() || "";
@@ -537,7 +529,6 @@ export function resolveServerDealRole(
       ? "seller"
       : "broker";
   }
-  if (record.brokerUserId === uid) return "broker";
   if (record.buyerUserId === uid) return "buyer";
   if (record.sellerUserId === uid) return "seller";
   return null;
@@ -666,10 +657,8 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     ? normalizedCode
     : deterministicShareCode(`${id}#${vehicleNumber}#${createdAt}`);
 
-  const rawBrokerUserId = sanitizeShortText(obj.brokerUserId ?? obj.broker_user_id, 120);
   const rawBuyerUserId = sanitizeShortText(obj.buyerUserId ?? obj.buyer_user_id, 120);
   const rawSellerUserId = sanitizeShortText(obj.sellerUserId ?? obj.seller_user_id, 120);
-  const brokerUserId = rawBrokerUserId || (creatorRole === "broker" && userId ? userId : null);
   const buyerUserId = rawBuyerUserId || (creatorRole === "buyer" && userId ? userId : null);
   const sellerUserId = rawSellerUserId || (creatorRole === "seller" && userId ? userId : null);
 
@@ -678,33 +667,14 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
   const buyerCanEdit = typeof rawBuyerCanEdit === "boolean" ? rawBuyerCanEdit : true;
   const sellerCanEdit = typeof rawSellerCanEdit === "boolean" ? rawSellerCanEdit : false;
 
-  const hasExplicitSellerEmail =
-    obj.sellerEmail !== undefined || obj.seller_email !== undefined;
-  const hasExplicitBuyerEmail =
-    obj.buyerEmail !== undefined || obj.buyer_email !== undefined;
-  const hasExplicitBrokerEmail =
-    obj.brokerEmail !== undefined || obj.broker_email !== undefined;
-
   const sellerEmail = sanitizeOptionalEmail(
-    hasExplicitSellerEmail
-      ? obj.sellerEmail ?? obj.seller_email ?? ""
-      : creatorRole === "seller"
-      ? userEmail
-      : ""
+    obj.sellerEmail ?? obj.seller_email ?? (creatorRole === "seller" ? userEmail : "")
   );
   const buyerEmail = sanitizeOptionalEmail(
-    hasExplicitBuyerEmail
-      ? obj.buyerEmail ?? obj.buyer_email ?? ""
-      : creatorRole === "buyer"
-      ? userEmail
-      : ""
+    obj.buyerEmail ?? obj.buyer_email ?? (creatorRole === "buyer" ? userEmail : "")
   );
   const brokerEmail = sanitizeOptionalEmail(
-    hasExplicitBrokerEmail
-      ? obj.brokerEmail ?? obj.broker_email ?? ""
-      : creatorRole === "broker"
-      ? userEmail
-      : ""
+    obj.brokerEmail ?? obj.broker_email ?? (creatorRole === "broker" ? userEmail : "")
   );
 
   const loanCleared =
@@ -785,6 +755,7 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
       : null;
 
   const caseReceipts = parseCaseReceiptsList(obj.caseReceipts ?? obj.case_receipts);
+  const uploadedFiles = parseUploadedDocumentsList(obj.uploadedFiles ?? obj.uploaded_files);
 
   return {
     id,
@@ -806,7 +777,6 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     userEmail,
     creatorRole,
     shareCode,
-    brokerUserId,
     buyerUserId,
     sellerUserId,
     buyerCanEdit,
@@ -819,6 +789,7 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     ...(caseReceipts ? { caseReceipts } : {}),
     ...(analysisJson ? { analysisJson } : {}),
     ...(uploadedArtifacts && uploadedArtifacts.length > 0 ? { uploadedArtifacts } : {}),
+    ...(uploadedFiles && uploadedFiles.length > 0 ? { uploadedFiles } : {}),
     ...(typeof obj.serverSignature === "string" && /^[a-f0-9]{64}$/i.test(obj.serverSignature)
       ? { serverSignature: obj.serverSignature.toLowerCase() }
       : {}),
@@ -868,25 +839,13 @@ export function createCustomCaseRecord(
       : sanitizeShortText(input.brokerName, 80);
 
   const sellerEmail = sanitizeOptionalEmail(
-    input.sellerEmail !== undefined
-      ? input.sellerEmail
-      : creatorRole === "seller"
-      ? userEmail
-      : ""
+    input.sellerEmail || (creatorRole === "seller" ? userEmail : "")
   );
   const buyerEmail = sanitizeOptionalEmail(
-    input.buyerEmail !== undefined
-      ? input.buyerEmail
-      : creatorRole === "buyer"
-      ? userEmail
-      : ""
+    input.buyerEmail || (creatorRole === "buyer" ? userEmail : "")
   );
   const brokerEmail = sanitizeOptionalEmail(
-    input.brokerEmail !== undefined
-      ? input.brokerEmail
-      : creatorRole === "broker"
-      ? userEmail
-      : ""
+    input.brokerEmail || (creatorRole === "broker" ? userEmail : "")
   );
   const existingCodes = new Set(existing.map((c) => c.shareCode));
   let shareCode = generateShareCode();
@@ -903,9 +862,9 @@ export function createCustomCaseRecord(
     sellerName,
     buyerName,
     ...(brokerName ? { brokerName } : {}),
-    ...(sellerEmail ? { sellerEmail } : { sellerEmail: "" }),
-    ...(buyerEmail ? { buyerEmail } : { buyerEmail: "" }),
-    ...(brokerEmail ? { brokerEmail } : { brokerEmail: "" }),
+    ...(sellerEmail ? { sellerEmail } : {}),
+    ...(buyerEmail ? { buyerEmail } : {}),
+    ...(brokerEmail ? { brokerEmail } : {}),
     agreedPriceInr: input.agreedPriceInr,
     tokenPaidInr: input.tokenPaidInr,
     sellerNote: input.sellerNote?.trim() || "",
@@ -914,7 +873,6 @@ export function createCustomCaseRecord(
     userEmail,
     creatorRole,
     shareCode,
-    brokerUserId: creatorRole === "broker" && userId ? userId : null,
     buyerUserId: creatorRole === "buyer" && userId ? userId : null,
     sellerUserId: creatorRole === "seller" && userId ? userId : null,
     buyerCanEdit: input.buyerCanEdit ?? true,

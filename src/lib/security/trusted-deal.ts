@@ -48,6 +48,11 @@ import {
   signCaseRecord,
 } from "@/lib/security/case-record-signature";
 import type { OfficialReceiptRecord } from "@/lib/receipts/email-receipts";
+import {
+  mergeUploadedDocuments,
+  UploadedDocumentMeta,
+} from "@/lib/documents/types";
+import { getStoredDocumentsMetaForScope } from "@/lib/documents/storage";
 
 /**
  * Server-side view of a deal, assembled ONLY from server-owned data:
@@ -273,13 +278,22 @@ export async function persistContextState(
     dealStatus?: "SOLD";
     soldAt?: string;
     caseReceipts?: OfficialReceiptRecord[];
+    uploadedFile?: UploadedDocumentMeta | null;
   }
 ): Promise<CustomCaseRecord | null> {
+  const scopeFiles = getStoredDocumentsMetaForScope(ctx.scope);
+
   if (!ctx.isCustom) {
+    const mergedFiles = mergeUploadedDocuments(
+      ctx.demoState?.uploadedFiles,
+      scopeFiles,
+      extra?.uploadedFile ? [extra.uploadedFile] : undefined
+    );
     const merged = mergePersistedCaseStates(ctx.demoState, {
       caseId: ctx.caseId,
       verifiedDocs: ctx.trusted.verifiedDocs,
       uploadedArtifacts: ctx.trusted.uploadedArtifacts,
+      ...(mergedFiles.length > 0 ? { uploadedFiles: mergedFiles } : {}),
       ...(ctx.trusted.clarification ? { clarificationState: ctx.trusted.clarification } : {}),
       ...(extra?.analysis ? { updatedAnalysis: extra.analysis } : {}),
       ...(extra?.dealStatus ? { dealStatus: extra.dealStatus, soldAt: extra.soldAt ?? null } : {}),
@@ -295,10 +309,16 @@ export async function persistContextState(
   const mergedReceipts = extra?.caseReceipts
     ? parseCaseReceiptsList([...(latest.caseReceipts ?? []), ...extra.caseReceipts])
     : latest.caseReceipts;
+  const mergedFiles = mergeUploadedDocuments(
+    latest.uploadedFiles,
+    scopeFiles,
+    extra?.uploadedFile ? [extra.uploadedFile] : undefined
+  );
   const updated: CustomCaseRecord = {
     ...latest,
     verifiedDocs: ctx.trusted.verifiedDocs,
     uploadedArtifacts: ctx.trusted.uploadedArtifacts,
+    ...(mergedFiles.length > 0 ? { uploadedFiles: mergedFiles } : {}),
     loanCleared: ctx.trusted.verifiedDocs.nocVerified,
     ...(ctx.trusted.clarification ? { clarificationState: ctx.trusted.clarification } : {}),
     ...(extra?.analysis ? { analysisJson: extra.analysis } : {}),

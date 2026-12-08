@@ -19,6 +19,8 @@ import {
   OfficialReceiptRecord,
 } from "@/lib/receipts/email-receipts";
 import { formatInrInWords } from "@/lib/receipts/inr-words";
+import { downloadReceiptPng } from "@/lib/receipts/receipt-canvas";
+import { downloadOfficialReceiptPdf } from "@/lib/pdf/official-receipt-pdf";
 import { formatIstTimestamp } from "@/lib/logs/case-logs";
 import { formatIndianPlate } from "@/lib/ui/plain-labels";
 import { CarBrandLogo } from "@/components/CarBrandLogo";
@@ -88,7 +90,6 @@ export function OfficialReceiptModal({ receipt, onClose }: OfficialReceiptModalP
   const handleDownloadPdf = async () => {
     setDownloadingPdf(true);
     try {
-      const { downloadOfficialReceiptPdf } = await import("@/lib/pdf/official-receipt-pdf");
       await downloadOfficialReceiptPdf(receipt);
     } finally {
       setDownloadingPdf(false);
@@ -98,7 +99,6 @@ export function OfficialReceiptModal({ receipt, onClose }: OfficialReceiptModalP
   const handleDownloadPng = async () => {
     setDownloadingPng(true);
     try {
-      const { downloadReceiptPng } = await import("@/lib/receipts/receipt-canvas");
       await downloadReceiptPng(receipt);
     } finally {
       setDownloadingPng(false);
@@ -111,7 +111,7 @@ export function OfficialReceiptModal({ receipt, onClose }: OfficialReceiptModalP
       aria-modal="true"
       aria-labelledby="official-receipt-modal-title"
       data-testid="official-receipt-modal"
-      className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/75"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/70 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

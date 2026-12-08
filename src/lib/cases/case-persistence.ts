@@ -14,6 +14,11 @@ import {
   parseVerifiedDocsSnapshot,
 } from "@/lib/cases/custom-cases";
 import type { OfficialReceiptRecord } from "@/lib/receipts/email-receipts";
+import {
+  mergeUploadedDocuments,
+  parseUploadedDocumentsList,
+  UploadedDocumentMeta,
+} from "@/lib/documents/types";
 import type { ChallanSplitOption } from "@/lib/sie/pipeline";
 import { enforceDealInvariants } from "@/lib/rules/rto-engine";
 import { SIE_MODELS } from "@/lib/sie/client";
@@ -48,6 +53,7 @@ export interface PersistedCaseState {
   caseId: string;
   verifiedDocs?: VerifiedDocsSnapshot;
   uploadedArtifacts?: IncomingArtifact[];
+  uploadedFiles?: UploadedDocumentMeta[];
   clarificationState?: ClarificationState | null;
   updatedAnalysis?: DealAnalysisResult | null;
   dealStatus?: DealCompletionStatus;
@@ -153,6 +159,7 @@ export function parsePersistedCaseState(
       : null;
 
   const caseReceipts = parseCaseReceiptsList(obj.caseReceipts ?? obj.case_receipts);
+  const uploadedFiles = parseUploadedDocumentsList(obj.uploadedFiles ?? obj.uploaded_files);
   const updatedAt =
     typeof (obj.updatedAt ?? obj.updated_at) === "string" &&
     String(obj.updatedAt ?? obj.updated_at).trim()
@@ -163,6 +170,7 @@ export function parsePersistedCaseState(
     caseId,
     ...(verifiedDocs ? { verifiedDocs } : {}),
     ...(uploadedArtifacts && uploadedArtifacts.length > 0 ? { uploadedArtifacts } : {}),
+    ...(uploadedFiles && uploadedFiles.length > 0 ? { uploadedFiles } : {}),
     ...(clarificationState ? { clarificationState } : {}),
     ...(updatedAnalysis ? { updatedAnalysis } : {}),
     ...(dealStatus ? { dealStatus } : {}),
@@ -180,6 +188,10 @@ export function mergePersistedCaseStates(
     existing?.uploadedArtifacts,
     incoming.uploadedArtifacts
   ).slice(-16);
+  const mergedFiles = mergeUploadedDocuments(
+    existing?.uploadedFiles,
+    incoming.uploadedFiles
+  );
 
   const mergedVerified: VerifiedDocsSnapshot | undefined =
     existing?.verifiedDocs || incoming.verifiedDocs
@@ -229,6 +241,7 @@ export function mergePersistedCaseStates(
     caseId: incoming.caseId,
     ...(mergedVerified ? { verifiedDocs: mergedVerified } : {}),
     ...(mergedUploaded.length > 0 ? { uploadedArtifacts: mergedUploaded } : {}),
+    ...(mergedFiles.length > 0 ? { uploadedFiles: mergedFiles } : {}),
     ...(clarificationState ? { clarificationState } : {}),
     ...(incoming.updatedAnalysis !== undefined
       ? { updatedAnalysis: incoming.updatedAnalysis }

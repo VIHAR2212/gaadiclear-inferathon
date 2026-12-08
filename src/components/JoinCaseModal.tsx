@@ -83,7 +83,7 @@ export function JoinCaseModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="join-case-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
@@ -211,24 +211,11 @@ export function JoinCaseModal({
               <span className="block text-[12px] font-medium text-[var(--ink-secondary)]">
                 Join this Deal As
               </span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  aria-pressed={role === "broker"}
-                  onClick={() => setRole("broker")}
-                  className={`h-10 rounded-lg border text-[13px] font-medium transition-colors duration-150 ${
-                    role === "broker"
-                      ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
-                      : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  Broker
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={role === "buyer"}
                   onClick={() => setRole("buyer")}
-                  className={`h-10 rounded-lg border text-[13px] font-medium transition-colors duration-150 ${
+                  className={`h-10 rounded-lg border text-[13px] font-medium transition-colors ${
                     role === "buyer"
                       ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
                       : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -238,9 +225,8 @@ export function JoinCaseModal({
                 </button>
                 <button
                   type="button"
-                  aria-pressed={role === "seller"}
                   onClick={() => setRole("seller")}
-                  className={`h-10 rounded-lg border text-[13px] font-medium transition-colors duration-150 ${
+                  className={`h-10 rounded-lg border text-[13px] font-medium transition-colors ${
                     role === "seller"
                       ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
                       : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -249,18 +235,9 @@ export function JoinCaseModal({
                   Seller
                 </button>
               </div>
-              <p
-                data-testid="join-role-helper-caption"
-                className="text-[11.5px] text-[var(--ink-muted)] flex items-start gap-1.5 pt-0.5 leading-snug"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-[var(--ok-ink)] shrink-0 mt-0.5" aria-hidden="true" />
-                <span>
-                  {role === "broker"
-                    ? "Broker Portal · Monitor RTO checks, toggle Seller edit permissions, and coordinate escrow."
-                    : role === "buyer"
-                    ? "Buyer Portal · Review verified RTO checks, lock escrow funds, and release or refund."
-                    : "Seller Portal · Upload RC, Form 35 NOC, Insurance & PUC papers and track payout."}
-                </span>
+              <p className="text-[11.5px] text-[var(--ink-muted)] flex items-center gap-1.5 pt-0.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--ok-ink)] shrink-0" aria-hidden="true" />
+                <span>Edit access follows the creator&apos;s Buyer/Seller permissions.</span>
               </p>
             </div>
 
