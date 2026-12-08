@@ -5,6 +5,38 @@ import { Check, Loader2, Search, ShieldCheck, UserCheck, X } from "lucide-react"
 import { CreatorRole, NewCustomCaseInput } from "@/lib/cases/custom-cases";
 import { parseFlexibleIndianPlate } from "@/lib/rto/kundli";
 import { formatIndianPlate } from "@/lib/ui/plain-labels";
+import { getCachedRtoLookup, setCachedRtoLookup } from "@/lib/cache/client-cache";
+
+export interface RoleEmailValues {
+  broker: string;
+  buyer: string;
+  seller: string;
+}
+
+export interface RoleEmailTouched {
+  broker: boolean;
+  buyer: boolean;
+  seller: boolean;
+}
+
+/**
+ * Pure helper for New Deal Request role-based email prefill:
+ * Only fills the newly selected role's email when that field has NOT been manually edited/cleared,
+ * and clears other untouched role emails so only the active role starts pre-filled.
+ */
+export function applyRoleSwitchEmailDefaults(
+  nextRole: CreatorRole,
+  loggedInEmail: string,
+  current: RoleEmailValues,
+  touched: RoleEmailTouched
+): RoleEmailValues {
+  const cleanEmail = loggedInEmail.trim();
+  return {
+    broker: touched.broker ? current.broker : nextRole === "broker" ? cleanEmail : "",
+    buyer: touched.buyer ? current.buyer : nextRole === "buyer" ? cleanEmail : "",
+    seller: touched.seller ? current.seller : nextRole === "seller" ? cleanEmail : "",
+  };
+}
 
 interface AddCaseModalProps {
   open: boolean;
@@ -37,7 +69,12 @@ export function AddCaseModal({
   const [fetchedRtoOwnerName, setFetchedRtoOwnerName] = useState("");
   const [sellerEmail, setSellerEmail] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
-  const [brokerEmail, setBrokerEmail] = useState(defaultBrokerEmail);
+  const [brokerEmail, setBrokerEmail] = useState("");
+  const [emailTouched, setEmailTouched] = useState<RoleEmailTouched>({
+    broker: false,
+    buyer: false,
+    seller: false,
+  });
   const [agreedPriceInr, setAgreedPriceInr] = useState("");
   const [tokenPaidInr, setTokenPaidInr] = useState("50000");
   const [sellerNote, setSellerNote] = useState("");
@@ -57,6 +94,7 @@ export function AddCaseModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [creating, open, onClose]);
 
+  // Pre-fill ONLY the initial role's email once on modal open; never overwrite user edits/clears
   useEffect(() => {
     if (!open) {
       setCreating(false);
@@ -66,16 +104,39 @@ export function AddCaseModal({
     }
     setError(null);
     setRtoInfoNote(null);
-    if (defaultBrokerEmail && !brokerEmail) {
-      setBrokerEmail(defaultBrokerEmail);
-    }
-  }, [open, defaultBrokerEmail, brokerEmail]);
+    const freshTouched: RoleEmailTouched = { broker: false, buyer: false, seller: false };
+    setEmailTouched(freshTouched);
+    const initialEmails = applyRoleSwitchEmailDefaults(
+      creatorRole,
+      defaultBrokerEmail,
+      { broker: "", buyer: "", seller: "" },
+      freshTouched
+    );
+    setBrokerEmail(initialEmails.broker);
+    setBuyerEmail(initialEmails.buyer);
+    setSellerEmail(initialEmails.seller);
+    // Intentionally runs only when the modal opens (not on email state changes)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const handleSelectCreatorRole = (nextRole: CreatorRole) => {
+    setCreatorRole(nextRole);
+    const nextEmails = applyRoleSwitchEmailDefaults(
+      nextRole,
+      defaultBrokerEmail,
+      { broker: brokerEmail, buyer: buyerEmail, seller: sellerEmail },
+      emailTouched
+    );
+    setBrokerEmail(nextEmails.broker);
+    setBuyerEmail(nextEmails.buyer);
+    setSellerEmail(nextEmails.seller);
+  };
 
   useEffect(() => {
     if (!creating) return;
     setCreationStepIndex(0);
-    const t1 = window.setTimeout(() => setCreationStepIndex(1), 420);
-    const t2 = window.setTimeout(() => setCreationStepIndex(2), 920);
+    const t1 = window.setTimeout(() => setCreationStepIndex(1), 240);
+    const t2 = window.setTimeout(() => setCreationStepIndex(2), 520);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -94,6 +155,24 @@ export function AddCaseModal({
     }
 
     setError(null);
+    const cachedKundli = getCachedRtoLookup(parsed.canonical);
+    if (cachedKundli) {
+      setVehicleNumber(formatIndianPlate(cachedKundli.registrationNumber || parsed.canonical));
+      if (cachedKundli.carModel) {
+        setCarName(cachedKundli.carModel);
+      }
+      if (cachedKundli.ownerName) {
+        setFetchedRtoOwnerName(cachedKundli.ownerName);
+      }
+      const loanPart = cachedKundli.loanActive
+        ? `Active loan: ${cachedKundli.hypothecationBank}`
+        : "No active bank loan";
+      setRtoInfoNote(
+        `Auto-filled from ${cachedKundli.rtoOffice} · ${cachedKundli.ownershipSerial} · ${loanPart}`
+      );
+      return;
+    }
+
     setFetchingRto(true);
     setRtoInfoNote(null);
     try {
@@ -106,6 +185,7 @@ export function AddCaseModal({
         return;
       }
 
+      setCachedRtoLookup(parsed.canonical, data.kundli);
       setVehicleNumber(formatIndianPlate(data.kundli.registrationNumber || parsed.canonical));
       if (data.kundli.carModel) {
         setCarName(data.kundli.carModel);
@@ -170,18 +250,9 @@ export function AddCaseModal({
         buyerName: resolvedBuyerName,
         ...(resolvedBrokerName ? { brokerName: resolvedBrokerName } : {}),
         userName: cleanActorName || undefined,
-        sellerEmail:
-          sellerEmail.trim().toLowerCase() ||
-          (creatorRole === "seller" ? defaultBrokerEmail.trim().toLowerCase() : "") ||
-          undefined,
-        buyerEmail:
-          buyerEmail.trim().toLowerCase() ||
-          (creatorRole === "buyer" ? defaultBrokerEmail.trim().toLowerCase() : "") ||
-          undefined,
-        brokerEmail:
-          brokerEmail.trim().toLowerCase() ||
-          (creatorRole === "broker" ? defaultBrokerEmail.trim().toLowerCase() : "") ||
-          undefined,
+        sellerEmail: sellerEmail.trim().toLowerCase(),
+        buyerEmail: buyerEmail.trim().toLowerCase(),
+        brokerEmail: brokerEmail.trim().toLowerCase(),
         agreedPriceInr: Math.round(price),
         tokenPaidInr: Math.round(token),
         sellerNote: sellerNote.trim(),
@@ -200,7 +271,8 @@ export function AddCaseModal({
       setFetchedRtoOwnerName("");
       setSellerEmail("");
       setBuyerEmail("");
-      setBrokerEmail(defaultBrokerEmail);
+      setBrokerEmail("");
+      setEmailTouched({ broker: false, buyer: false, seller: false });
       setAgreedPriceInr("");
       setTokenPaidInr("50000");
       setSellerNote("");
@@ -347,8 +419,8 @@ export function AddCaseModal({
               <button
                 type="button"
                 aria-pressed={creatorRole === "broker"}
-                onClick={() => setCreatorRole("broker")}
-                className={`h-9 px-2.5 rounded-lg border text-[12.5px] font-medium transition-colors ${
+                onClick={() => handleSelectCreatorRole("broker")}
+                className={`h-9 px-2.5 rounded-lg border text-[12.5px] font-medium transition-colors duration-150 ${
                   creatorRole === "broker"
                     ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
                     : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -359,8 +431,8 @@ export function AddCaseModal({
               <button
                 type="button"
                 aria-pressed={creatorRole === "buyer"}
-                onClick={() => setCreatorRole("buyer")}
-                className={`h-9 px-2.5 rounded-lg border text-[12.5px] font-medium transition-colors ${
+                onClick={() => handleSelectCreatorRole("buyer")}
+                className={`h-9 px-2.5 rounded-lg border text-[12.5px] font-medium transition-colors duration-150 ${
                   creatorRole === "buyer"
                     ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
                     : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -371,8 +443,8 @@ export function AddCaseModal({
               <button
                 type="button"
                 aria-pressed={creatorRole === "seller"}
-                onClick={() => setCreatorRole("seller")}
-                className={`h-9 px-2.5 rounded-lg border text-[12.5px] font-medium transition-colors ${
+                onClick={() => handleSelectCreatorRole("seller")}
+                className={`h-9 px-2.5 rounded-lg border text-[12.5px] font-medium transition-colors duration-150 ${
                   creatorRole === "seller"
                     ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)]"
                     : "bg-[var(--bg-subtle)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -508,7 +580,10 @@ export function AddCaseModal({
                   id="new-case-broker-email"
                   type="email"
                   value={brokerEmail}
-                  onChange={(e) => setBrokerEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmailTouched((prev) => ({ ...prev, broker: true }));
+                    setBrokerEmail(e.target.value);
+                  }}
                   placeholder="broker@domain.com"
                   className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
                 />
@@ -524,7 +599,10 @@ export function AddCaseModal({
                   id="new-case-buyer-email"
                   type="email"
                   value={buyerEmail}
-                  onChange={(e) => setBuyerEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmailTouched((prev) => ({ ...prev, buyer: true }));
+                    setBuyerEmail(e.target.value);
+                  }}
                   placeholder="buyer@domain.com"
                   className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
                 />
@@ -540,7 +618,10 @@ export function AddCaseModal({
                   id="new-case-seller-email"
                   type="email"
                   value={sellerEmail}
-                  onChange={(e) => setSellerEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmailTouched((prev) => ({ ...prev, seller: true }));
+                    setSellerEmail(e.target.value);
+                  }}
                   placeholder="seller@domain.com"
                   className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
                 />

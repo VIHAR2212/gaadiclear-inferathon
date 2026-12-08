@@ -118,10 +118,19 @@ export async function GET(req: NextRequest) {
   try {
     // actorId is either a Supabase-verified UUID or a strict demo-<hex> id, so it is safe
     // to embed in the PostgREST filter expression.
+    const availableCols = await getDealCasesTableColumns();
+    const orFilters = [
+      `user_id.eq.${actorId}`,
+      `buyer_user_id.eq.${actorId}`,
+      `seller_user_id.eq.${actorId}`,
+    ];
+    if (availableCols?.has("broker_user_id")) {
+      orFilters.push(`broker_user_id.eq.${actorId}`);
+    }
     const { data, error } = await supabase
       .from("deal_cases")
       .select("*")
-      .or(`user_id.eq.${actorId},buyer_user_id.eq.${actorId},seller_user_id.eq.${actorId}`)
+      .or(orFilters.join(","))
       .order("created_at", { ascending: true });
 
     if (error) {
@@ -303,21 +312,24 @@ export async function POST(req: NextRequest) {
       sellerName: boundSellerName,
       buyerName: boundBuyerName,
       brokerName: boundBrokerName,
-      sellerEmail: typeof (body?.sellerEmail ?? body?.seller_email) === "string"
-        ? String(body?.sellerEmail ?? body?.seller_email)
-        : creatorRole === "seller"
-        ? actor.userEmail
-        : "",
-      buyerEmail: typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
-        ? String(body?.buyerEmail ?? body?.buyer_email)
-        : creatorRole === "buyer"
-        ? actor.userEmail
-        : "",
-      brokerEmail: typeof (body?.brokerEmail ?? body?.broker_email) === "string"
-        ? String(body?.brokerEmail ?? body?.broker_email)
-        : creatorRole === "broker"
-        ? actor.userEmail
-        : "",
+      sellerEmail:
+        typeof (body?.sellerEmail ?? body?.seller_email) === "string"
+          ? String(body?.sellerEmail ?? body?.seller_email)
+          : creatorRole === "seller"
+          ? actor.userEmail
+          : undefined,
+      buyerEmail:
+        typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
+          ? String(body?.buyerEmail ?? body?.buyer_email)
+          : creatorRole === "buyer"
+          ? actor.userEmail
+          : undefined,
+      brokerEmail:
+        typeof (body?.brokerEmail ?? body?.broker_email) === "string"
+          ? String(body?.brokerEmail ?? body?.broker_email)
+          : creatorRole === "broker"
+          ? actor.userEmail
+          : undefined,
       agreedPriceInr: Number(body?.agreedPriceInr),
       tokenPaidInr: Number(body?.tokenPaidInr ?? 0),
       sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : "",
@@ -519,6 +531,10 @@ export async function PATCH(req: NextRequest) {
   const isCreator = existing.userId
     ? Boolean(actor.userId) && existing.userId === actor.userId
     : !supabase;
+  const isJoinedBroker = Boolean(
+    actor.userId && existing.brokerUserId && existing.brokerUserId === actor.userId
+  );
+  const canManagePermissions = isCreator || isJoinedBroker;
   const wantsPermissionToggle =
     typeof body?.buyerCanEdit === "boolean" ||
     typeof body?.sellerCanEdit === "boolean" ||
@@ -532,9 +548,9 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  if (wantsPermissionToggle && !isCreator) {
+  if (wantsPermissionToggle && !canManagePermissions) {
     return NextResponse.json(
-      { ok: false, error: "Only the deal creator can change edit permissions." },
+      { ok: false, error: "Only the deal creator or verified broker can change edit permissions." },
       { status: 403 }
     );
   }

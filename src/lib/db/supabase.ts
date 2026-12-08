@@ -26,6 +26,7 @@ export interface DealCaseDbRow {
   user_email: string | null;
   creator_role: string;
   share_code: string;
+  broker_user_id?: string | null;
   buyer_user_id: string | null;
   seller_user_id: string | null;
   buyer_can_edit: boolean;
@@ -396,6 +397,7 @@ export function mapCustomCaseToDbRow(record: CustomCaseRecord): DealCaseDbRow {
     user_email: record.userEmail || null,
     creator_role: record.creatorRole,
     share_code: record.shareCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10),
+    broker_user_id: record.brokerUserId || null,
     buyer_user_id: record.buyerUserId || null,
     seller_user_id: record.sellerUserId || null,
     buyer_can_edit: record.buyerCanEdit,
@@ -458,6 +460,7 @@ export function buildAdaptiveDealCaseDbRow(
   assignFirstMatch(["creator_role"], canonical.creator_role);
   // Always include share_code (uppercase trimmed 10 chars)
   out.share_code = canonical.share_code;
+  assignFirstMatch(["broker_user_id"], canonical.broker_user_id ?? null);
   assignFirstMatch(["buyer_user_id"], canonical.buyer_user_id);
   assignFirstMatch(["seller_user_id"], canonical.seller_user_id);
   assignFirstMatch(["buyer_can_edit"], canonical.buyer_can_edit);
@@ -491,7 +494,9 @@ export function buildAdaptiveDealCaseDbRow(
       (record.caseReceipts && record.caseReceipts.length > 0) ||
       (record.uploadedArtifacts && record.uploadedArtifacts.length > 0) ||
       record.loanCleared ||
-      record.brokerName
+      record.brokerName ||
+      record.brokerUserId ||
+      record.brokerEmail
   );
   if (record.analysisJson || hasSyncMeta) {
     const analysisEnvelope = {
@@ -507,6 +512,8 @@ export function buildAdaptiveDealCaseDbRow(
               uploadedArtifacts: record.uploadedArtifacts ?? [],
               loanCleared: Boolean(record.loanCleared),
               ...(record.brokerName ? { brokerName: record.brokerName } : {}),
+              ...(record.brokerUserId ? { brokerUserId: record.brokerUserId } : {}),
+              ...(record.brokerEmail ? { brokerEmail: record.brokerEmail } : {}),
             },
           }
         : {}),
@@ -573,7 +580,12 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
       "",
     sellerEmail: row.seller_email ?? row.sellerEmail ?? nested?.sellerEmail ?? "",
     buyerEmail: row.buyer_email ?? row.buyerEmail ?? nested?.buyerEmail ?? "",
-    brokerEmail: row.broker_email ?? row.brokerEmail ?? nested?.brokerEmail ?? "",
+    brokerEmail:
+      row.broker_email ??
+      row.brokerEmail ??
+      nested?.brokerEmail ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.brokerEmail ??
+      "",
     agreedPriceInr: Number(
       row.agreed_price_inr ??
         row.agreed_price ??
@@ -597,6 +609,12 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
     userEmail: row.user_email ?? row.creator_email ?? row.userEmail ?? nested?.userEmail ?? "",
     creatorRole: row.creator_role ?? row.creatorRole ?? nested?.creatorRole ?? "broker",
     shareCode: row.share_code ?? row.shareCode ?? nested?.shareCode ?? "",
+    brokerUserId:
+      row.broker_user_id ??
+      row.brokerUserId ??
+      nested?.brokerUserId ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.brokerUserId ??
+      null,
     buyerUserId: row.buyer_user_id ?? row.buyerUserId ?? nested?.buyerUserId ?? null,
     sellerUserId: row.seller_user_id ?? row.sellerUserId ?? nested?.sellerUserId ?? null,
     buyerCanEdit:

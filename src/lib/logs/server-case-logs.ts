@@ -6,6 +6,7 @@ import {
   evaluateCaseLogVerdict,
   getSeededCaseLogs,
   mergeAndSortCaseLogs,
+  toUpperActorRole,
 } from "@/lib/logs/case-logs";
 import crypto from "crypto";
 import { getSupabaseAdminClient } from "@/lib/db/supabase";
@@ -64,13 +65,17 @@ function mapSupabaseRowToLog(row: Record<string, unknown>): CaseAuditLogEntry | 
   if (!id || !caseId || !action) return null;
 
   const verdict = sanitizeCaseLogVerdict(row.verdict) ?? "VERIFIED_MATCH";
+  const role = sanitizeCaseLogRole(row.role);
+  const shareCode = sanitizeCaseLogText(row.share_code ?? row.shareCode, 16).toUpperCase() || undefined;
   return {
     id,
     caseId,
     createdAt: sanitizeCaseLogText(row.created_at, 40) || new Date().toISOString(),
-    role: sanitizeCaseLogRole(row.role),
+    role,
+    actorRole: toUpperActorRole(role),
     actorEmail: sanitizeCaseLogText(row.actor_email, 160) || "user@gaadiclear.in",
     actorName: sanitizeCaseLogText(row.actor_name, 100) || "Deal Participant",
+    ...(shareCode ? { shareCode } : {}),
     action,
     details: sanitizeCaseLogText(row.details, 600),
     verdict,
@@ -164,13 +169,17 @@ export async function recordCaseAuditLogServer(
     details,
   });
 
+  const shareCode = sanitizeCaseLogText(input.shareCode, 16).toUpperCase() || undefined;
+
   const entry: CaseAuditLogEntry = {
     id: `log-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
     caseId: cleanCaseId,
     createdAt: new Date().toISOString(),
     role,
+    actorRole: input.actorRole ?? toUpperActorRole(role),
     actorEmail,
     actorName,
+    ...(shareCode ? { shareCode } : {}),
     action,
     details,
     verdict,

@@ -1,6 +1,7 @@
 import { ActiveDealRole } from "@/lib/cases/custom-cases";
 
 export type CaseLogRole = ActiveDealRole;
+export type CaseLogActorRoleUpper = "BROKER" | "BUYER" | "SELLER";
 export type CaseLogVerdict = "VERIFIED_MATCH" | "FRAUD_ALERT" | "DEAL_MISMATCH";
 
 export interface CaseAuditLogEntry {
@@ -8,8 +9,10 @@ export interface CaseAuditLogEntry {
   caseId: string;
   createdAt: string;
   role: CaseLogRole;
+  actorRole?: CaseLogActorRoleUpper;
   actorEmail: string;
   actorName: string;
+  shareCode?: string;
   action: string;
   details: string;
   verdict: CaseLogVerdict;
@@ -19,8 +22,10 @@ export interface CaseAuditLogEntry {
 export interface CreateCaseLogInput {
   caseId: string;
   role: CaseLogRole;
+  actorRole?: CaseLogActorRoleUpper;
   actorEmail?: string;
   actorName?: string;
+  shareCode?: string;
   action: string;
   details: string;
   verdict?: CaseLogVerdict;
@@ -79,6 +84,41 @@ export function getRoleDisplayLabel(role: CaseLogRole): string {
     case "seller":
       return "Seller";
   }
+}
+
+export function toUpperActorRole(role: CaseLogRole): CaseLogActorRoleUpper {
+  switch (role) {
+    case "buyer":
+      return "BUYER";
+    case "seller":
+      return "SELLER";
+    default:
+      return "BROKER";
+  }
+}
+
+export function buildParticipantJoinedLogInput(params: {
+  caseId: string;
+  shareCode: string;
+  role: CaseLogRole;
+  actorName: string;
+  actorEmail: string;
+}): CreateCaseLogInput {
+  const roleLabel = getRoleDisplayLabel(params.role);
+  const cleanName = params.actorName.trim() || roleLabel;
+  const cleanEmail = params.actorEmail.trim().toLowerCase() || "participant@gaadiclear.in";
+  const cleanCode = params.shareCode.trim().toUpperCase();
+  return {
+    caseId: params.caseId,
+    role: params.role,
+    actorRole: toUpperActorRole(params.role),
+    actorName: cleanName,
+    actorEmail: cleanEmail,
+    shareCode: cleanCode,
+    action: `Participant Joined as ${roleLabel}`,
+    details: `${cleanName} (${cleanEmail}) joined Deal Room ${cleanCode} as ${roleLabel}.`,
+    verdictReason: `Authenticated ${roleLabel} verified via 10-character Share Code ${cleanCode}.`,
+  };
 }
 
 /**

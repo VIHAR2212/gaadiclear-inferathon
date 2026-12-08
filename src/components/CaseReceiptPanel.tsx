@@ -18,8 +18,6 @@ import {
   OfficialReceiptRecord,
 } from "@/lib/receipts/email-receipts";
 import { formatInrInWords } from "@/lib/receipts/inr-words";
-import { downloadReceiptPng } from "@/lib/receipts/receipt-canvas";
-import { downloadOfficialReceiptPdf } from "@/lib/pdf/official-receipt-pdf";
 import { formatIstTimestamp } from "@/lib/logs/case-logs";
 import { formatIndianPlate } from "@/lib/ui/plain-labels";
 import { CarBrandLogo } from "@/components/CarBrandLogo";
@@ -152,6 +150,7 @@ export function CaseReceiptPanel({
   const handleDownloadPng = async () => {
     setDownloadingPng(true);
     try {
+      const { downloadReceiptPng } = await import("@/lib/receipts/receipt-canvas");
       const ok = await downloadReceiptPng(enrichedReceipt);
       if (ok) {
         toast.success("Receipt PNG Downloaded", `${activeReceipt.receiptId}.png`);
@@ -166,6 +165,7 @@ export function CaseReceiptPanel({
   const handleDownloadPdf = async () => {
     setDownloadingPdf(true);
     try {
+      const { downloadOfficialReceiptPdf } = await import("@/lib/pdf/official-receipt-pdf");
       const result = await downloadOfficialReceiptPdf(enrichedReceipt, {
         hypothecationStatus: hypothecationStatusLabel,
       });
