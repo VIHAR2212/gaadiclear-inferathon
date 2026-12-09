@@ -5007,6 +5007,159 @@ test("Active GaadiClear User Email Verification & Escrow-First Full-Balance Adva
   }
 });
 
+test("Auto Demo Guided Walkthrough Engine: isolated 6-stage MH 06 AK 4723 workflow, 4-paper sequential AI checks, advance escrow hold, UTR release & audit trail", async () => {
+  const {
+    AUTO_DEMO_BEATS,
+    AUTO_DEMO_BUYER_NAME,
+    AUTO_DEMO_CAR_NAME,
+    AUTO_DEMO_CASE_ID,
+    AUTO_DEMO_CHASSIS_LAST_5,
+    AUTO_DEMO_DEAL_PRICE_INR,
+    AUTO_DEMO_FINES_INR,
+    AUTO_DEMO_NET_PAYABLE_INR,
+    AUTO_DEMO_SELLER_NAME,
+    AUTO_DEMO_SHARE_CODE,
+    AUTO_DEMO_TOKEN_PAID_INR,
+    AUTO_DEMO_UTR,
+    AUTO_DEMO_VEHICLE_PLATE,
+    buildAutoDemoSnapshot,
+    getFirstBeatIndexForStage,
+    getNextStageBeatIndex,
+    getPrevStageBeatIndex,
+    getScaledBeatDurationMs,
+  } = await import("@/lib/demo/auto-demo-engine");
+  const { buildFiveMandatoryChecks } = await import("@/lib/ui/plain-labels");
+
+  // 1. All 6 stages exist in order with valid stage jump & speed helpers
+  const stagesCovered = Array.from(new Set(AUTO_DEMO_BEATS.map((b) => b.stage)));
+  assert.deepEqual(stagesCovered, [1, 2, 3, 4, 5, 6]);
+
+  const stage1Idx = getFirstBeatIndexForStage(1);
+  const stage2Idx = getFirstBeatIndexForStage(2);
+  const stage3Idx = getFirstBeatIndexForStage(3);
+  const stage4Idx = getFirstBeatIndexForStage(4);
+  const stage5Idx = getFirstBeatIndexForStage(5);
+  const stage6Idx = getFirstBeatIndexForStage(6);
+
+  assert.equal(stage1Idx, 0);
+  assert.equal(getPrevStageBeatIndex(stage1Idx), 0);
+  assert.equal(getNextStageBeatIndex(stage1Idx), stage2Idx);
+  assert.equal(getPrevStageBeatIndex(stage4Idx), stage3Idx);
+  assert.equal(getNextStageBeatIndex(stage5Idx), stage6Idx);
+  assert.equal(getNextStageBeatIndex(stage6Idx), null);
+
+  const beat0 = AUTO_DEMO_BEATS[0];
+  assert.equal(getScaledBeatDurationMs(beat0, 1), beat0.durationMs);
+  assert.ok(getScaledBeatDurationMs(beat0, 1.5) < beat0.durationMs);
+
+  // 2. Stage 1: Exact Kia Seltos demo identity, ledger math, unverified papers (1/5 checks green)
+  const snap1 = buildAutoDemoSnapshot(stage1Idx);
+  assert.equal(snap1.customCase.id, AUTO_DEMO_CASE_ID);
+  assert.equal(snap1.customCase.vehicleNumber, AUTO_DEMO_VEHICLE_PLATE);
+  assert.equal(snap1.customCase.carName, AUTO_DEMO_CAR_NAME);
+  assert.equal(snap1.customCase.shareCode, AUTO_DEMO_SHARE_CODE);
+  assert.equal(snap1.customCase.sellerName, AUTO_DEMO_SELLER_NAME);
+  assert.equal(snap1.customCase.buyerName, AUTO_DEMO_BUYER_NAME);
+  assert.equal(snap1.analysis.vehicle_match.chassis_last_5, AUTO_DEMO_CHASSIS_LAST_5);
+  assert.equal(snap1.analysis.extracted_records.agreed_price_inr, AUTO_DEMO_DEAL_PRICE_INR);
+  assert.equal(snap1.analysis.extracted_records.token_paid_upi_inr, AUTO_DEMO_TOKEN_PAID_INR);
+  assert.equal(snap1.analysis.escrow_calculation.deductions_inr, AUTO_DEMO_FINES_INR);
+  assert.equal(snap1.analysis.escrow_calculation.net_payable_on_clearance_inr, AUTO_DEMO_NET_PAYABLE_INR);
+  assert.equal(
+    AUTO_DEMO_DEAL_PRICE_INR - AUTO_DEMO_TOKEN_PAID_INR - AUTO_DEMO_FINES_INR,
+    AUTO_DEMO_NET_PAYABLE_INR
+  );
+  assert.equal(snap1.analysis.escrow_calculation.payout_unlocked, false);
+  assert.equal(snap1.escrowFunding, null);
+  assert.equal(snap1.isSold, false);
+
+  const checksStage1 = buildFiveMandatoryChecks(snap1.analysis, snap1.artifacts, "en", {
+    verifiedDocs: snap1.verifiedDocs,
+    isCustomCase: true,
+  });
+  assert.equal(checksStage1.filter((c) => c.state === "passed").length, 1);
+
+  // 3. Stage 2: Advance Escrow Lock BEFORE papers are verified (Pay Directly disabled, ₹6,49,500 HELD_IN_ESCROW)
+  const stage2Beats = AUTO_DEMO_BEATS.map((beat, idx) => ({ beat, idx })).filter((x) => x.beat.stage === 2);
+  assert.ok(stage2Beats.length >= 2, "Stage 2 should show both pending state and HELD_IN_ESCROW state");
+  const snap2BeforeLock = buildAutoDemoSnapshot(stage2Beats[0].idx);
+  assert.equal(snap2BeforeLock.beat.activeTab, "payment");
+  assert.equal(snap2BeforeLock.analysis.escrow_calculation.payout_unlocked, false);
+  assert.equal(snap2BeforeLock.escrowFunding, null);
+
+  const snap2Locked = buildAutoDemoSnapshot(stage2Beats[stage2Beats.length - 1].idx);
+  assert.equal(snap2Locked.customCase.escrowStatus, "HELD_IN_ESCROW");
+  assert.equal(snap2Locked.customCase.escrowLockedAmount, AUTO_DEMO_NET_PAYABLE_INR);
+  assert.equal(snap2Locked.escrowFunding?.escrowStatus, "HELD_IN_ESCROW");
+  assert.equal(snap2Locked.escrowFunding?.escrowLockedAmount, AUTO_DEMO_NET_PAYABLE_INR);
+  assert.equal(snap2Locked.analysis.escrow_calculation.payout_unlocked, false);
+
+  // 4. Stage 3: Seller Rajesh Sharma joins via Share Code, Logs spotlight + Seller view switch
+  const stage3Beats = AUTO_DEMO_BEATS.map((beat, idx) => ({ beat, idx })).filter((x) => x.beat.stage === 3);
+  const snap3First = buildAutoDemoSnapshot(stage3Beats[0].idx);
+  assert.equal(snap3First.beat.showCaseLogs, true);
+  assert.equal(
+    snap3First.logs.some(
+      (log) =>
+        log.action === "Participant Joined as Seller" &&
+        log.actorName === AUTO_DEMO_SELLER_NAME &&
+        log.shareCode === AUTO_DEMO_SHARE_CODE
+    ),
+    true,
+    "Stage 3 must record Seller join event in Activity Logs"
+  );
+  const snap3Last = buildAutoDemoSnapshot(stage3Beats[stage3Beats.length - 1].idx);
+  assert.equal(snap3Last.activeRole, "seller");
+  assert.equal(snap3Last.customCase.sellerUserId !== null, true);
+
+  // 5. Stage 4: Sequential 4-paper AI verification (1 -> 2 -> 3 -> 4) flipping to 5/5 Green Checks OK
+  const stage4Beats = AUTO_DEMO_BEATS.map((beat, idx) => ({ beat, idx })).filter((x) => x.beat.stage === 4);
+  const paperCounts = stage4Beats.map((x) => x.beat.verifiedPapersCount);
+  assert.ok(paperCounts.includes(1));
+  assert.ok(paperCounts.includes(2));
+  assert.ok(paperCounts.includes(3));
+  assert.ok(paperCounts.includes(4));
+
+  const snap4Final = buildAutoDemoSnapshot(stage4Beats[stage4Beats.length - 1].idx);
+  assert.equal(snap4Final.verifiedDocs.rcVerified, true);
+  assert.equal(snap4Final.verifiedDocs.nocVerified, true);
+  assert.equal(snap4Final.verifiedDocs.insuranceVerified, true);
+  assert.equal(snap4Final.verifiedDocs.pucVerified, true);
+  assert.equal(snap4Final.greenChecksCount, 5);
+
+  const checksStage4 = buildFiveMandatoryChecks(snap4Final.analysis, snap4Final.artifacts, "en", {
+    verifiedDocs: snap4Final.verifiedDocs,
+    isCustomCase: true,
+  });
+  assert.equal(checksStage4.filter((c) => c.state === "passed").length, 5);
+  assert.equal(snap4Final.analysis.escrow_calculation.payout_unlocked, true);
+
+  // 6. Stage 5: Autonomous Escrow Payout & UTR Receipt (RELEASED_TO_SELLER + SOLD stamp)
+  const snap5 = buildAutoDemoSnapshot(stage5Idx);
+  assert.equal(snap5.beat.activeTab, "receipt");
+  assert.equal(snap5.customCase.escrowStatus, "RELEASED_TO_SELLER");
+  assert.equal(snap5.isSold, true);
+  assert.equal(snap5.customCase.dealStatus, "SOLD");
+  assert.equal(snap5.payoutReceipt?.receipt_id, AUTO_DEMO_UTR);
+  assert.equal(snap5.payoutReceipt?.net_payable_inr, AUTO_DEMO_NET_PAYABLE_INR);
+  assert.equal(snap5.payoutOfficialReceipt?.transactionRef, AUTO_DEMO_UTR);
+  assert.equal(snap5.receipts.length, 2);
+
+  // 7. Stage 6: Complete chronological tamper-proof audit trail in Logs tab
+  const snap6 = buildAutoDemoSnapshot(stage6Idx);
+  assert.equal(snap6.beat.showCaseLogs, true);
+  assert.equal(snap6.logs.length, 8);
+  const logActions = snap6.logs.map((l) => l.action);
+  assert.ok(logActions.some((a) => /Deal Room Created/i.test(a)));
+  assert.ok(logActions.some((a) => /Locked in Escrow/i.test(a)));
+  assert.ok(logActions.some((a) => /Participant Joined as Seller/i.test(a)));
+  assert.ok(logActions.some((a) => /RC Smart Card/i.test(a)));
+  assert.ok(logActions.some((a) => /Form 35 Bank NOC/i.test(a)));
+  assert.ok(logActions.some((a) => /Insurance Policy/i.test(a)));
+  assert.ok(logActions.some((a) => /PUC Certificate/i.test(a)));
+  assert.ok(logActions.some((a) => /Auto-Released to Seller/i.test(a)));
+});
+
 
 
 

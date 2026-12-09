@@ -32,6 +32,7 @@ import type {
 } from "@/lib/cases/custom-cases";
 import { computeNetEscrowPayable } from "@/lib/escrow/razorpay";
 import { EscrowUpiQrPanel } from "@/components/EscrowUpiQrPanel";
+import type { AutoDemoSpotlightTarget } from "@/lib/demo/auto-demo-engine";
 
 /** Plain names for the checks that still block payment. */
 const PLAIN_CHECK_NAMES: Record<string, string> = {
@@ -143,6 +144,8 @@ interface ApprovalGateProps {
   onApproveWhatsApp: () => void;
   onReleaseEscrowToSeller: () => void;
   onApprovePayout: () => void;
+  isAutoDemo?: boolean;
+  demoSpotlightTarget?: AutoDemoSpotlightTarget | null;
 }
 
 export const ApprovalGate = React.memo(function ApprovalGate({
@@ -178,6 +181,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   onApproveWhatsApp,
   onReleaseEscrowToSeller,
   onApprovePayout,
+  isAutoDemo = false,
+  demoSpotlightTarget = null,
 }: ApprovalGateProps) {
   const dict = getDictionary(language);
   const toast = useToast();
@@ -376,6 +381,13 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         isSold
           ? "This deal is already marked SOLD."
           : "Only the Buyer or Broker can lock funds in escrow."
+      );
+      return;
+    }
+    if (isAutoDemo) {
+      toast.info(
+        "Auto Demo Active",
+        "Press Resume or Next in the Presenter HUD to advance the simulated escrow lock."
       );
       return;
     }
@@ -632,7 +644,12 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                 <div
                   role="status"
                   data-testid="escrow-funded-banner"
-                  className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  data-demo-spotlight={
+                    demoSpotlightTarget === "escrow-held-banner" ? "active" : undefined
+                  }
+                  className={`rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    demoSpotlightTarget === "escrow-held-banner" ? "gc-demo-spotlight" : ""
+                  }`}
                 >
                   <div className="space-y-1 min-w-0">
                     <p className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-400">
@@ -731,7 +748,12 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                       }
                       onClick={handleLockEscrowFunds}
                       data-testid="lock-escrow-funds-btn"
-                      className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] px-4 py-2 text-xs shrink-0"
+                      data-demo-spotlight={
+                        demoSpotlightTarget === "lock-escrow-btn" ? "active" : undefined
+                      }
+                      className={`w-full sm:w-auto min-h-[42px] sm:min-h-[38px] px-4 py-2 text-xs shrink-0 ${
+                        demoSpotlightTarget === "lock-escrow-btn" ? "gc-demo-spotlight" : ""
+                      }`}
                     >
                       <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span className="tabular-nums">
@@ -816,16 +838,24 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               </AstryxButton>
 
               {!activeEscrowHold && (
-                <AstryxButton
-                  variant="secondary"
-                  disabled={
-                    sellerReadOnly || !canPay || Boolean(payoutReceipt) || submittingAction !== null
+                <div
+                  data-demo-spotlight={
+                    demoSpotlightTarget === "direct-pay-btn" ? "active" : undefined
                   }
-                  onClick={onApprovePayout}
-                  data-testid="direct-pay-payout-btn"
-                  title={!canPay ? "Verify all papers first before direct instant payout" : undefined}
-                  className="flex-1 h-12"
+                  className={`flex-1 flex ${
+                    demoSpotlightTarget === "direct-pay-btn" ? "gc-demo-spotlight" : ""
+                  }`}
                 >
+                  <AstryxButton
+                    variant="secondary"
+                    disabled={
+                      sellerReadOnly || !canPay || Boolean(payoutReceipt) || submittingAction !== null
+                    }
+                    onClick={onApprovePayout}
+                    data-testid="direct-pay-payout-btn"
+                    title={!canPay ? "Verify all papers first before direct instant payout" : undefined}
+                    className="flex-1 h-12"
+                  >
                   {payoutReceipt ? (
                     <>
                       <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -849,7 +879,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                       </span>
                     </>
                   )}
-                </AstryxButton>
+                  </AstryxButton>
+                </div>
               )}
             </div>
           </>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, KeyRound, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowRight, KeyRound, Play, Plus, Search, Trash2, X } from "lucide-react";
 import { DemoCasePreset } from "@/types/deal";
 import { UiLanguage } from "@/lib/i18n/translations";
 import {
@@ -29,6 +29,7 @@ interface CasesOverviewGridProps {
   onOpenAddModal: () => void;
   onOpenJoinModal: () => void;
   onDeleteCustomCase: (caseId: string) => void;
+  onStartAutoDemo?: () => void;
 }
 
 interface CaseOverviewMeta {
@@ -144,6 +145,7 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
   onOpenAddModal,
   onOpenJoinModal,
   onDeleteCustomCase,
+  onStartAutoDemo,
 }: CasesOverviewGridProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -264,6 +266,19 @@ export const CasesOverviewGrid = React.memo(function CasesOverviewGrid({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onStartAutoDemo && (
+            <button
+              type="button"
+              onClick={onStartAutoDemo}
+              data-demo-trigger="true"
+              data-testid="dashboard-auto-demo-btn"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] border border-[#EA580C]/70 text-[var(--ink-primary)] hover:bg-[#EA580C]/10 hover:border-[#EA580C] text-[12.5px] font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+            >
+              <Play className="w-3.5 h-3.5 text-[#EA580C] fill-current shrink-0" aria-hidden="true" />
+              <span>Auto Demo</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenJoinModal}
