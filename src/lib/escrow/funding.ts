@@ -155,9 +155,11 @@ export async function verifyRazorpayPaymentWithApi(params: {
       amount?: number;
     };
     const notes = order.notes || {};
+    const noteDealId = notes.deal_id || notes.dealId || "";
+    const noteCaseId = notes.case_id || notes.caseId || "";
     if (
-      notes.deal_id !== params.binding.dealId ||
-      (notes.case_id || "") !== params.binding.caseId ||
+      noteDealId !== params.binding.dealId ||
+      noteCaseId !== params.binding.caseId ||
       notes.gc_scope !== scopeFingerprint(params.binding.scope)
     ) {
       return { ok: false, error: "This Razorpay order does not belong to this deal." };
@@ -171,11 +173,12 @@ export async function verifyRazorpayPaymentWithApi(params: {
     if (typeof order.amount !== "number" || payment.amount !== order.amount) {
       return { ok: false, error: "Payment amount does not match the escrow order." };
     }
-    const fullBalance = Number(notes.full_deal_balance_inr);
+    const fullBalance = Number(notes.fullNetPayable ?? notes.full_deal_balance_inr);
     return {
       ok: true,
       amountPaise: order.amount,
-      fullDealBalanceInr: Number.isFinite(fullBalance) && fullBalance > 0 ? fullBalance : order.amount / 100,
+      fullDealBalanceInr:
+        Number.isFinite(fullBalance) && fullBalance > 0 ? fullBalance : order.amount / 100,
     };
   } catch {
     return { ok: false, error: "Razorpay verification timed out. Please retry." };

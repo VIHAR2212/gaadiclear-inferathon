@@ -159,17 +159,17 @@ export default function AuthCallbackPage() {
   useEffect(() => {
     if (status !== "verified" || autoRedirectCancelled) return;
     if (countdown <= 0) {
-      router.push("/");
+      window.location.assign("/");
       return;
     }
     const timer = window.setTimeout(() => {
       setCountdown((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [autoRedirectCancelled, countdown, router, status]);
+  }, [autoRedirectCancelled, countdown, status]);
 
   const handleGoBack = () => {
-    router.push("/");
+    window.location.assign("/");
   };
 
   return (
@@ -312,14 +312,14 @@ export default function AuthCallbackPage() {
               </p>
 
               <div className="mt-6">
-                <Link
+                <a
                   href="/"
                   data-testid="callback-go-back-link"
                   className="w-full py-3.5 px-5 rounded-xl bg-white text-black hover:bg-zinc-200 font-semibold text-[14.5px] inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <span>Go Back to GaadiClear</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </Link>
+                </a>
               </div>
             </div>
           )}

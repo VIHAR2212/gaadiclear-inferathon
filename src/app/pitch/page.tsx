@@ -933,13 +933,13 @@ export default function PitchDeckPage() {
       {/* Top Presenter Toolbar (hidden when printing) */}
       <header className="print:hidden border-b border-[#2C2B28] bg-[#161614] px-4 sm:px-6 h-14 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <Link
+          <a
             href="/"
             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#2C2B28] bg-[#1A1A19] text-[12px] font-medium text-[#F5F4F0] hover:border-[#EA580C] transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to App</span>
-          </Link>
+          </a>
           <span className="hidden md:inline font-mono text-[11px] text-[#8E8B82] truncate">
             GaadiClear Pitch Deck · 7 Slides (16:9)
           </span>

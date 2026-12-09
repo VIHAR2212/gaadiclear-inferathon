@@ -2,10 +2,27 @@ import crypto from "crypto";
 
 export const MIN_ESCROW_AMOUNT_INR = 100;
 export const MAX_ESCROW_AMOUNT_INR = 50_000_000;
+export const RAZORPAY_STANDARD_ORDER_CAP_INR = 500_000;
 export const ESCROW_HOLD_TEST_CAP_INR = 50_000;
 export const RAZORPAY_TEST_FALLBACK_AMOUNT_INR = 50_000;
 
-export type RazorpayOrderMode = "escrow_hold" | "direct";
+export type RazorpayOrderMode = "escrow_hold" | "escrow" | "direct" | "ESCROW" | "DIRECT";
+
+export function computeGatewayOrderCap(netPayableInr: number): {
+  fullNetPayable: number;
+  gatewayRupees: number;
+  gatewayPaise: number;
+  cappedAtGatewayLimit: boolean;
+} {
+  const fullNetPayable = Math.max(MIN_ESCROW_AMOUNT_INR, Math.round(Number(netPayableInr)));
+  const gatewayRupees = Math.min(fullNetPayable, RAZORPAY_STANDARD_ORDER_CAP_INR);
+  return {
+    fullNetPayable,
+    gatewayRupees,
+    gatewayPaise: Math.round(gatewayRupees * 100),
+    cappedAtGatewayLimit: fullNetPayable > RAZORPAY_STANDARD_ORDER_CAP_INR,
+  };
+}
 
 export function getRazorpayServerConfig(): {
   keyId: string | null;
