@@ -347,6 +347,8 @@ export async function POST(req: NextRequest) {
       analysis: enforcedDeal,
       dealStatus: "SOLD",
       soldAt: approvedAt,
+      escrowStatus: "RELEASED_TO_SELLER",
+      escrowLockedAmount: netPayable,
     });
 
     return NextResponse.json({
@@ -354,6 +356,8 @@ export async function POST(req: NextRequest) {
       receipt: toPublicAuditReceipt(receipt),
       deal: enforcedDeal,
       flowType,
+      escrowStatus: "RELEASED_TO_SELLER",
+      escrowLockedAmount: netPayable,
       persisted: inserted === "inserted" ? "supabase" : "local",
       receiptToken: issueReceiptToken(receiptCore),
       ...(updatedCase ? { case: updatedCase } : {}),

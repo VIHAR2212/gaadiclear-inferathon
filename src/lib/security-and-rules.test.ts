@@ -79,8 +79,12 @@ import {
   PUT as caseLogsPut,
 } from "../app/api/case-logs/route";
 import { POST as razorpayOrderPost } from "../app/api/razorpay/order/route";
+import { POST as razorpayCreateOrderPost } from "../app/api/razorpay/create-order/route";
+import { POST as verifyEmailPost } from "../app/api/users/verify-email/route";
 import { POST as receiptsSendPost } from "../app/api/receipts/send/route";
+import { verifyRegisteredUserEmail } from "./auth/verify-registered-email";
 import {
+  computeNetEscrowPayable,
   computeRazorpayOrderAmount,
   extractRazorpayErrorDescription,
   isRazorpayMaxAmountError,
@@ -4771,6 +4775,238 @@ test("Merged 4 Upgrades: clearable role emails, Broker share-code join + RBAC + 
     else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   }
 });
+
+test("Active GaadiClear User Email Verification & Escrow-First Full-Balance Advance Hold", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevRzpId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  const prevRzpSecret = process.env.RAZORPAY_KEY_SECRET;
+
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  delete process.env.RAZORPAY_KEY_SECRET;
+
+  let createdCaseId = "";
+  const creatorId = "user-escrow-first-59";
+
+  try {
+    // 1. Registered user email lookup with paginated Supabase Auth listUsers mock
+    const pageLookupHit = await verifyRegisteredUserEmail("Aarav.Patel@Example.COM", {
+      listUsersPage: async (page) => {
+        if (page === 1) {
+          return {
+            users: [{ email: "other@example.com", user_metadata: { full_name: "Other User" } }],
+            nextPage: 2,
+          };
+        }
+        return {
+          users: [
+            { email: "aarav.patel@example.com", user_metadata: { full_name: "Aarav Patel" } },
+          ],
+          nextPage: null,
+        };
+      },
+    });
+    assert.equal(pageLookupHit.exists, true);
+    assert.equal(pageLookupHit.email, "aarav.patel@example.com");
+    assert.equal(pageLookupHit.displayName, "Aarav Patel");
+
+    const pageLookupMiss = await verifyRegisteredUserEmail("ghost.user@fake-domain.xyz", {
+      listUsersPage: async () => ({
+        users: [{ email: "aarav.patel@example.com", user_metadata: { full_name: "Aarav Patel" } }],
+        nextPage: null,
+      }),
+    });
+    assert.equal(pageLookupMiss.exists, false);
+
+    // 2. POST /api/users/verify-email requires authenticated caller (401 when missing) and returns exists/displayName
+    const unauthRes = await verifyEmailPost(
+      new NextRequest("http://localhost:3000/api/users/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "buyer@gaadiclear.in" }),
+      })
+    );
+    assert.equal(unauthRes.status, 401);
+
+    const validEmailRes = await verifyEmailPost(
+      new NextRequest("http://localhost:3000/api/users/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "aditya.buyer@gaadiclear.in", userId: creatorId }),
+      })
+    );
+    assert.equal(validEmailRes.status, 200);
+    const validEmailData = await validEmailRes.json();
+    assert.equal(validEmailData.exists, true);
+    assert.equal(validEmailData.email, "aditya.buyer@gaadiclear.in");
+
+    const fakeEmailRes = await verifyEmailPost(
+      new NextRequest("http://localhost:3000/api/users/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "not.registered@fakegmail.com", userId: creatorId }),
+      })
+    );
+    assert.equal(fakeEmailRes.status, 200);
+    const fakeEmailData = await fakeEmailRes.json();
+    assert.equal(fakeEmailData.exists, false);
+
+    // 3. POST /api/cases rejects unregistered non-empty email with HTTP 422, allows empty "", and accepts verified email
+    const rejectCaseRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "MH12EF5901",
+          carName: "Hyundai Creta SX 2023",
+          agreedPriceInr: 700000,
+          tokenPaidInr: 50000,
+          creatorRole: "broker",
+          userId: creatorId,
+          userEmail: "broker59@gaadiclear.in",
+          brokerEmail: "broker59@gaadiclear.in",
+          buyerEmail: "unregistered.typo@fakegmail.com",
+          sellerEmail: "",
+        }),
+      })
+    );
+    assert.equal(rejectCaseRes.status, 422);
+    const rejectCaseData = await rejectCaseRes.json();
+    assert.match(
+      rejectCaseData.error,
+      /unregistered\.typo@fakegmail\.com is not a registered GaadiClear user/i
+    );
+
+    const okCaseRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "MH12EF5902",
+          carName: "Hyundai Creta SX 2023",
+          agreedPriceInr: 700000,
+          tokenPaidInr: 50000,
+          creatorRole: "broker",
+          userId: creatorId,
+          userEmail: "broker59@gaadiclear.in",
+          brokerEmail: "broker59@gaadiclear.in",
+          buyerEmail: "aditya.buyer@gaadiclear.in",
+          sellerEmail: "",
+        }),
+      })
+    );
+    assert.equal(okCaseRes.status, 201);
+    const okCaseData = await okCaseRes.json();
+    createdCaseId = okCaseData.case.id;
+    assert.equal(okCaseData.case.buyerEmail, "aditya.buyer@gaadiclear.in");
+    assert.equal(okCaseData.case.sellerEmail ?? "", "");
+
+    // 4. Exact netEscrowPayable formula: Deal Price - Token Paid - Traffic Fines (never just ₹50,000 token)
+    const calc1 = computeNetEscrowPayable({ dealPrice: 700_000, tokenPaid: 50_000, fines: 500 });
+    assert.equal(calc1.netEscrowPayable, 649_500);
+    assert.equal(calc1.amountPaise, 64_950_000);
+    assert.equal(
+      computeNetEscrowPayable({ dealPrice: 700_000, tokenPaid: 0, fines: 0 }).netEscrowPayable,
+      700_000
+    );
+    assert.equal(
+      computeNetEscrowPayable({ dealPrice: 50_000, tokenPaid: 60_000, fines: 500 }).netEscrowPayable,
+      0
+    );
+
+    // 5. Escrow-First Advance Lock BEFORE verification:
+    // Case 4 (Tata Nexon, ₹6,50,000 - ₹2,30,000 token - ₹0 fines = ₹4,20,000 net balance) has active bank loan (docs unverified).
+    // a) Direct/non-escrow order MUST still be blocked with 403 before 5/5 checks pass.
+    const sbx = newSandboxHeaders();
+    const directBlockedRes = await razorpayOrderPost(
+      new NextRequest("http://localhost:3000/api/escrow/order", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({
+          dealId: "GC-2026-MH02-9012",
+          caseId: "case-4",
+          amountInr: 420000,
+          mode: "direct",
+        }),
+      })
+    );
+    assert.equal(directBlockedRes.status, 403, "Direct payout order must stay locked before 5/5 checks");
+
+    // b) Advance Escrow Hold (mode: "escrow_hold") via /api/razorpay/create-order MUST succeed BEFORE verification
+    //    and charge the EXACT full balance ₹4,20,000 (42,000,000 paise), NOT the token!
+    const advanceEscrowOrderRes = await razorpayCreateOrderPost(
+      new NextRequest("http://localhost:3000/api/razorpay/create-order", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({
+          dealId: "GC-2026-MH02-9012",
+          caseId: "case-4",
+          amountInr: 50000, // Even if client mistakenly sent ₹50,000, server computes exact ₹4,20,000!
+          mode: "escrow_hold",
+        }),
+      })
+    );
+    assert.equal(advanceEscrowOrderRes.status, 200, "Advance escrow lock must be allowed before verification");
+    const orderData = await advanceEscrowOrderRes.json();
+    assert.equal(orderData.ok, true);
+    assert.equal(orderData.escrowStatus, "HELD_IN_ESCROW");
+    assert.equal(orderData.fullDealBalanceInr, 420000);
+    assert.equal(orderData.escrowLockedAmount, 420000);
+    assert.equal(orderData.gatewayAmountInr, 420000);
+    assert.equal(orderData.amountPaise, 42_000_000);
+    assert.equal(orderData.cappedForTestUpi, false);
+    assert.deepEqual(orderData.breakdown, {
+      dealPrice: 650000,
+      tokenPaid: 230000,
+      fines: 0,
+      netEscrowPayable: 420000,
+      amountPaise: 42_000_000,
+    });
+
+    // c) Verifying the advance escrow order locks ₹4,20,000 with HELD_IN_ESCROW status
+    const verifyRes = await escrowVerifyPost(
+      new NextRequest("http://localhost:3000/api/escrow/verify", {
+        method: "POST",
+        headers: sbx,
+        body: JSON.stringify({
+          dealId: "GC-2026-MH02-9012",
+          caseId: "case-4",
+          razorpay_order_id: orderData.orderId,
+          razorpay_payment_id: "pay_demo_ADVHOLD59",
+          razorpay_signature: "",
+          mockMode: true,
+        }),
+      })
+    );
+    assert.equal(verifyRes.status, 200);
+    const verifyData = await verifyRes.json();
+    assert.equal(verifyData.verified, true);
+    assert.equal(verifyData.paymentStatus, "HELD_IN_ESCROW");
+    assert.equal(verifyData.escrowLockedAmount, 420000);
+    assert.equal(verifyData.fullDealBalanceInr, 420000);
+    assert.equal(typeof verifyData.fundingToken, "string");
+  } finally {
+    if (createdCaseId) {
+      await casesDelete(
+        new NextRequest(
+          `http://localhost:3000/api/cases?id=${encodeURIComponent(createdCaseId)}&userId=${encodeURIComponent(creatorId)}`,
+          { method: "DELETE" }
+        )
+      );
+    }
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (prevRzpId !== undefined) process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = prevRzpId;
+    else delete process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    if (prevRzpSecret !== undefined) process.env.RAZORPAY_KEY_SECRET = prevRzpSecret;
+    else delete process.env.RAZORPAY_KEY_SECRET;
+  }
+});
+
 
 
 

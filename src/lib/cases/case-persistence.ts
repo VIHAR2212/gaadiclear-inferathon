@@ -5,6 +5,7 @@ import type {
 } from "@/types/deal";
 import type {
   DealCompletionStatus,
+  EscrowPaymentStatus,
   VerifiedDocsSnapshot,
 } from "@/lib/cases/custom-cases";
 import {
@@ -58,6 +59,8 @@ export interface PersistedCaseState {
   updatedAnalysis?: DealAnalysisResult | null;
   dealStatus?: DealCompletionStatus;
   soldAt?: string | null;
+  escrowStatus?: EscrowPaymentStatus;
+  escrowLockedAmount?: number;
   caseReceipts?: OfficialReceiptRecord[];
   updatedAt: string;
 }
@@ -158,6 +161,24 @@ export function parsePersistedCaseState(
       ? new Date().toISOString()
       : null;
 
+  const rawEscrowStatus = String(obj.escrowStatus ?? obj.escrow_status ?? "")
+    .trim()
+    .toUpperCase();
+  const escrowStatus: EscrowPaymentStatus | undefined =
+    rawEscrowStatus === "HELD_IN_ESCROW" ||
+    rawEscrowStatus === "RELEASED_TO_SELLER" ||
+    rawEscrowStatus === "REFUNDED_TO_BUYER"
+      ? rawEscrowStatus
+      : undefined;
+
+  const rawEscrowLockedAmount = Number(
+    obj.escrowLockedAmount ?? obj.escrow_locked_amount
+  );
+  const escrowLockedAmount =
+    Number.isFinite(rawEscrowLockedAmount) && rawEscrowLockedAmount > 0
+      ? Math.round(rawEscrowLockedAmount)
+      : undefined;
+
   const caseReceipts = parseCaseReceiptsList(obj.caseReceipts ?? obj.case_receipts);
   const uploadedFiles = parseUploadedDocumentsList(obj.uploadedFiles ?? obj.uploaded_files);
   const updatedAt =
@@ -175,6 +196,8 @@ export function parsePersistedCaseState(
     ...(updatedAnalysis ? { updatedAnalysis } : {}),
     ...(dealStatus ? { dealStatus } : {}),
     ...(soldAt ? { soldAt } : {}),
+    ...(escrowStatus ? { escrowStatus } : {}),
+    ...(escrowLockedAmount !== undefined ? { escrowLockedAmount } : {}),
     ...(caseReceipts ? { caseReceipts } : {}),
     updatedAt,
   };
@@ -237,6 +260,12 @@ export function mergePersistedCaseStates(
   const clarificationState =
     incoming.clarificationState ?? existing?.clarificationState ?? undefined;
 
+  const escrowStatus = incoming.escrowStatus ?? existing?.escrowStatus;
+  const escrowLockedAmount =
+    incoming.escrowLockedAmount !== undefined
+      ? incoming.escrowLockedAmount
+      : existing?.escrowLockedAmount;
+
   return {
     caseId: incoming.caseId,
     ...(mergedVerified ? { verifiedDocs: mergedVerified } : {}),
@@ -250,6 +279,8 @@ export function mergePersistedCaseStates(
       : {}),
     ...(dealStatus ? { dealStatus } : {}),
     ...(soldAt ? { soldAt } : {}),
+    ...(escrowStatus ? { escrowStatus } : {}),
+    ...(escrowLockedAmount !== undefined ? { escrowLockedAmount } : {}),
     ...(mergedReceipts ? { caseReceipts: mergedReceipts } : {}),
     updatedAt: new Date().toISOString(),
   };

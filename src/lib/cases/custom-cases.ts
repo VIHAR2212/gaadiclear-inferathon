@@ -72,6 +72,10 @@ export type JoinRole = "broker" | "buyer" | "seller";
 export type ActiveDealRole = "broker" | "buyer" | "seller";
 export type DealParticipantRole = "creator" | "broker" | "buyer" | "seller" | "viewer";
 export type DealCompletionStatus = "ACTIVE" | "SOLD";
+export type EscrowPaymentStatus =
+  | "HELD_IN_ESCROW"
+  | "RELEASED_TO_SELLER"
+  | "REFUNDED_TO_BUYER";
 
 /**
  * Normalizes any Indian vehicle registration plate by uppercasing and stripping all
@@ -162,6 +166,8 @@ export interface CustomCaseRecord {
   loanCleared?: boolean;
   dealStatus?: DealCompletionStatus;
   soldAt?: string | null;
+  escrowStatus?: EscrowPaymentStatus;
+  escrowLockedAmount?: number;
   verifiedDocs?: VerifiedDocsSnapshot;
   clarificationState?: {
     clarificationResolved: boolean;
@@ -792,6 +798,24 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
       ? createdAt
       : null;
 
+  const rawEscrowStatus = String(obj.escrowStatus ?? obj.escrow_status ?? "")
+    .trim()
+    .toUpperCase();
+  const escrowStatus: EscrowPaymentStatus | undefined =
+    rawEscrowStatus === "HELD_IN_ESCROW" ||
+    rawEscrowStatus === "RELEASED_TO_SELLER" ||
+    rawEscrowStatus === "REFUNDED_TO_BUYER"
+      ? rawEscrowStatus
+      : undefined;
+
+  const rawEscrowLockedAmount = Number(
+    obj.escrowLockedAmount ?? obj.escrow_locked_amount
+  );
+  const escrowLockedAmount =
+    Number.isFinite(rawEscrowLockedAmount) && rawEscrowLockedAmount > 0
+      ? Math.round(rawEscrowLockedAmount)
+      : undefined;
+
   const caseReceipts = parseCaseReceiptsList(obj.caseReceipts ?? obj.case_receipts);
   const uploadedFiles = parseUploadedDocumentsList(obj.uploadedFiles ?? obj.uploaded_files);
 
@@ -823,6 +847,8 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     ...(loanCleared !== undefined ? { loanCleared } : {}),
     dealStatus,
     ...(soldAt ? { soldAt } : { soldAt: null }),
+    ...(escrowStatus ? { escrowStatus } : {}),
+    ...(escrowLockedAmount !== undefined ? { escrowLockedAmount } : {}),
     ...(verifiedDocs ? { verifiedDocs } : {}),
     ...(clarificationState ? { clarificationState } : {}),
     ...(caseReceipts ? { caseReceipts } : {}),

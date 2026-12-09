@@ -38,6 +38,11 @@ import { signCaseRecord } from "@/lib/security/case-record-signature";
 import { rateLimitOrNull } from "@/lib/security/rate-limit";
 import { clearStoredDocumentsForScope } from "@/lib/documents/storage";
 import { stripInternalStorageKeys } from "@/lib/documents/types";
+import {
+  buildUnregisteredEmailError,
+  verifyRegisteredUserEmail,
+} from "@/lib/auth/verify-registered-email";
+import { isGenericPartyPlaceholder } from "@/lib/auth/display-name";
 
 const BUILTIN_CASE_ID_PATTERN = /^case-[1-5]$/i;
 
@@ -395,18 +400,97 @@ export async function POST(req: NextRequest) {
       ? String(body?.brokerName ?? body?.broker_name).trim()
       : "";
 
-  const boundSellerName =
+  const rawSellerEmail =
+    typeof (body?.sellerEmail ?? body?.seller_email) === "string"
+      ? String(body?.sellerEmail ?? body?.seller_email).trim().toLowerCase()
+      : creatorRole === "seller"
+      ? actor.userEmail.trim().toLowerCase()
+      : "";
+  const rawBuyerEmail =
+    typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
+      ? String(body?.buyerEmail ?? body?.buyer_email).trim().toLowerCase()
+      : creatorRole === "buyer"
+      ? actor.userEmail.trim().toLowerCase()
+      : "";
+  const rawBrokerEmail =
+    typeof (body?.brokerEmail ?? body?.broker_email) === "string"
+      ? String(body?.brokerEmail ?? body?.broker_email).trim().toLowerCase()
+      : creatorRole === "broker"
+      ? actor.userEmail.trim().toLowerCase()
+      : "";
+
+  // Verify every non-empty party email belongs to a registered GaadiClear user (empty "" stays allowed)
+  const emailChecks = await Promise.all([
+    rawBrokerEmail
+      ? verifyRegisteredUserEmail(rawBrokerEmail, {
+          callerEmail: actor.userEmail,
+          callerDisplayName: actor.displayName,
+        })
+      : Promise.resolve(null),
+    rawBuyerEmail
+      ? verifyRegisteredUserEmail(rawBuyerEmail, {
+          callerEmail: actor.userEmail,
+          callerDisplayName: actor.displayName,
+        })
+      : Promise.resolve(null),
+    rawSellerEmail
+      ? verifyRegisteredUserEmail(rawSellerEmail, {
+          callerEmail: actor.userEmail,
+          callerDisplayName: actor.displayName,
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const [brokerEmailCheck, buyerEmailCheck, sellerEmailCheck] = emailChecks;
+  for (const check of emailChecks) {
+    if (check && !check.exists) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "UNREGISTERED_EMAIL",
+          email: check.email,
+          error: buildUnregisteredEmailError(check.email),
+        },
+        { status: 422 }
+      );
+    }
+  }
+
+  let boundSellerName =
     creatorRole === "seller" && resolvedCreatorName
       ? resolvedCreatorName
       : explicitSellerName || (creatorRole === "seller" ? actor.displayName : "");
-  const boundBuyerName =
+  let boundBuyerName =
     creatorRole === "buyer" && resolvedCreatorName
       ? resolvedCreatorName
       : explicitBuyerName || (creatorRole === "buyer" ? actor.displayName : "");
-  const boundBrokerName =
+  let boundBrokerName =
     creatorRole === "broker" && resolvedCreatorName
       ? resolvedCreatorName
       : explicitBrokerName || (creatorRole === "broker" ? actor.displayName : "");
+
+  // Auto-populate party names from verified Supabase Auth display names when not already set
+  if (
+    sellerEmailCheck?.exists &&
+    sellerEmailCheck.displayName &&
+    (!boundSellerName || isGenericPartyPlaceholder(boundSellerName))
+  ) {
+    boundSellerName = sellerEmailCheck.displayName;
+  }
+  if (
+    buyerEmailCheck?.exists &&
+    buyerEmailCheck.displayName &&
+    (!boundBuyerName || isGenericPartyPlaceholder(boundBuyerName))
+  ) {
+    boundBuyerName = buyerEmailCheck.displayName;
+  }
+  if (
+    brokerEmailCheck?.exists &&
+    brokerEmailCheck.displayName &&
+    (!boundBrokerName || isGenericPartyPlaceholder(boundBrokerName))
+  ) {
+    boundBrokerName = brokerEmailCheck.displayName;
+  }
 
   // Only user-entered terms are accepted. Participants, ids, share codes, verification
   // state and status are always assigned by the server.
@@ -417,21 +501,9 @@ export async function POST(req: NextRequest) {
       sellerName: boundSellerName,
       buyerName: boundBuyerName,
       brokerName: boundBrokerName,
-      sellerEmail: typeof (body?.sellerEmail ?? body?.seller_email) === "string"
-        ? String(body?.sellerEmail ?? body?.seller_email)
-        : creatorRole === "seller"
-        ? actor.userEmail
-        : "",
-      buyerEmail: typeof (body?.buyerEmail ?? body?.buyer_email) === "string"
-        ? String(body?.buyerEmail ?? body?.buyer_email)
-        : creatorRole === "buyer"
-        ? actor.userEmail
-        : "",
-      brokerEmail: typeof (body?.brokerEmail ?? body?.broker_email) === "string"
-        ? String(body?.brokerEmail ?? body?.broker_email)
-        : creatorRole === "broker"
-        ? actor.userEmail
-        : "",
+      sellerEmail: rawSellerEmail,
+      buyerEmail: rawBuyerEmail,
+      brokerEmail: rawBrokerEmail,
       agreedPriceInr: Number(body?.agreedPriceInr),
       tokenPaidInr: Number(body?.tokenPaidInr ?? 0),
       sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : "",

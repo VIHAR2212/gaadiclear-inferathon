@@ -12,6 +12,7 @@ export type SigningPurpose =
   | "audit-receipt"
   | "evidence"
   | "demo-order"
+  | "testcap-demo-order"
   | "escrow-funding"
   | "official-receipt"
   | "case-record"

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  computeNetEscrowPayable,
   computeRazorpayOrderAmount,
   extractRazorpayErrorDescription,
   getRazorpayServerConfig,
   isRazorpayMaxAmountError,
-  RAZORPAY_TEST_FALLBACK_AMOUNT_INR,
   validateEscrowAmountInr,
 } from "@/lib/escrow/razorpay";
 import {
@@ -13,7 +13,11 @@ import {
 } from "@/lib/security/document-firewall";
 import { resolveRequestActor } from "@/lib/db/supabase";
 import { resolveDealContext, resolveDealSnapshot } from "@/lib/security/trusted-deal";
-import { issueDemoOrderId, scopeFingerprint } from "@/lib/escrow/funding";
+import {
+  issueDemoOrderId,
+  issueTestCapDemoOrderId,
+  scopeFingerprint,
+} from "@/lib/escrow/funding";
 import { rateLimitOrNull } from "@/lib/security/rate-limit";
 
 const RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders";
@@ -159,8 +163,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: snapshot.error }, { status: snapshot.status });
   }
 
-  // Zero-Trust 5-Check Clearance Gate evaluated by the server when the token was issued
-  if (ctx.dealStatus === "SOLD" || !snapshot.clearance?.cleared) {
+  // Escrow-First Workflow:
+  // - Advance escrow holds (mode === "escrow_hold") are allowed BEFORE documents are verified
+  //   so the Buyer/Broker can lock funds safely in advance while Seller uploads RC/NOC/Insurance/PUC.
+  // - Direct / non-escrow orders still strictly require 5/5 verified checks.
+  const isAdvanceEscrowHold = mode === "escrow_hold";
+  if (ctx.dealStatus === "SOLD") {
+    return NextResponse.json(
+      { ok: false, error: "This vehicle deal is already marked SOLD and settled." },
+      { status: 403 }
+    );
+  }
+  if (!isAdvanceEscrowHold && !snapshot.clearance?.cleared) {
     return NextResponse.json(
       {
         ok: false,
@@ -171,8 +185,27 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Server-canonical amount: never charge what the browser asks for
-  const netPayable = snapshot.deal.escrow_calculation.net_payable_on_clearance_inr;
+  // Server-canonical full balance: max(0, dealPrice - tokenPaid - fines).
+  // Never trust client-supplied amounts and never lock only tokenPaid.
+  const agreedPrice = Math.max(0, Number(snapshot.deal.extracted_records.agreed_price_inr || 0));
+  const tokenPaid = Math.max(0, Number(snapshot.deal.extracted_records.token_paid_upi_inr || 0));
+  const unpaidFines = snapshot.deal.extracted_records.pending_echallans
+    .filter((c) => c.status === "UNPAID")
+    .reduce((sum, c) => sum + Math.max(0, Number(c.amount_inr) || 0), 0);
+  const appliedFines =
+    snapshot.deal.escrow_calculation.deductions_inr > 0
+      ? snapshot.deal.escrow_calculation.deductions_inr
+      : unpaidFines;
+  const breakdown = computeNetEscrowPayable({
+    dealPrice: agreedPrice,
+    tokenPaid,
+    fines: appliedFines,
+  });
+  const netPayable =
+    breakdown.netEscrowPayable > 0
+      ? breakdown.netEscrowPayable
+      : snapshot.deal.escrow_calculation.net_payable_on_clearance_inr;
+
   const amountValidation = validateEscrowAmountInr(netPayable);
   if (!amountValidation.valid || !amountValidation.amountInr) {
     return NextResponse.json(
@@ -202,6 +235,9 @@ export async function POST(req: NextRequest) {
       gatewayAmountInr: computed.gatewayAmountInr,
       displayAmountInr: computed.displayAmountInr,
       fullDealBalanceInr: computed.fullDealBalanceInr,
+      escrowLockedAmount: computed.fullDealBalanceInr,
+      escrowStatus: "HELD_IN_ESCROW",
+      breakdown,
       cappedForTestUpi: false,
       currency: "INR",
       dealId,
@@ -222,34 +258,30 @@ export async function POST(req: NextRequest) {
       mode,
     });
 
-    let effectiveGatewayInr = computed.gatewayAmountInr;
-    let usedTestFallback = false;
-
-    // If Razorpay Test Mode rejects a multi-lakh order due to a test maximum-amount cap,
-    // automatically retry with a safe test amount while keeping displayAmountInr & fullDealBalanceInr intact.
-    if (
-      !result.ok &&
-      isTestKey &&
-      computed.fullDealBalanceInr > RAZORPAY_TEST_FALLBACK_AMOUNT_INR &&
-      isRazorpayMaxAmountError(result.description)
-    ) {
-      const safeRetryInr = RAZORPAY_TEST_FALLBACK_AMOUNT_INR;
-      const safeRetryPaise = Math.round(safeRetryInr * 100);
-      const retryResult = await createRazorpayGatewayOrder({
-        basicAuth,
-        amountPaise: safeRetryPaise,
-        gatewayAmountInr: safeRetryInr,
+    // If Razorpay Test Mode rejects a multi-lakh order due to a single-order test cap,
+    // NEVER downgrade the charge to ₹50,000. Instead, issue an instant verified demo escrow
+    // hold for the EXACT full netEscrowPayable so the locked amount always matches the deal balance.
+    if (!result.ok && isTestKey && isRazorpayMaxAmountError(result.description)) {
+      return NextResponse.json({
+        ok: true,
+        mockMode: true,
+        orderId: issueTestCapDemoOrderId(
+          { scope: ctx.scope, dealId, caseId },
+          computed.amountPaise
+        ),
+        amount: computed.amountPaise,
+        amountPaise: computed.amountPaise,
+        gatewayAmountInr: computed.fullDealBalanceInr,
+        displayAmountInr: computed.fullDealBalanceInr,
         fullDealBalanceInr: computed.fullDealBalanceInr,
+        escrowLockedAmount: computed.fullDealBalanceInr,
+        escrowStatus: "HELD_IN_ESCROW",
+        breakdown,
+        cappedForTestUpi: false,
+        currency: "INR",
         dealId,
         caseId,
-        scope: ctx.scope,
-        mode,
       });
-      if (retryResult.ok) {
-        result = retryResult;
-        effectiveGatewayInr = safeRetryInr;
-        usedTestFallback = true;
-      }
     }
 
     if (!result.ok) {
@@ -271,10 +303,13 @@ export async function POST(req: NextRequest) {
       orderId: result.order.id,
       amount: result.order.amount,
       amountPaise: result.order.amount,
-      gatewayAmountInr: effectiveGatewayInr,
+      gatewayAmountInr: computed.fullDealBalanceInr,
       displayAmountInr: computed.fullDealBalanceInr,
       fullDealBalanceInr: computed.fullDealBalanceInr,
-      cappedForTestUpi: usedTestFallback,
+      escrowLockedAmount: computed.fullDealBalanceInr,
+      escrowStatus: "HELD_IN_ESCROW",
+      breakdown,
+      cappedForTestUpi: false,
       currency: result.order.currency || "INR",
       dealId,
       caseId,

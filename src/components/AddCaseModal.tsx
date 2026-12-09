@@ -12,11 +12,27 @@ interface AddCaseModalProps {
   nextCaseNumber: number;
   loggedInDisplayName: string;
   defaultBrokerEmail?: string;
+  authUserId?: string | null;
+  authAccessToken?: string | null;
   onClose: () => void;
   onSubmit: (
     input: NewCustomCaseInput
   ) => Promise<{ ok: boolean; error?: string } | void> | void;
 }
+
+type EmailFieldKey = "broker" | "buyer" | "seller";
+
+interface EmailVerificationState {
+  status: "idle" | "checking" | "valid" | "invalid";
+  email: string;
+  displayName?: string;
+}
+
+const INITIAL_EMAIL_CHECKS: Record<EmailFieldKey, EmailVerificationState> = {
+  broker: { status: "idle", email: "" },
+  buyer: { status: "idle", email: "" },
+  seller: { status: "idle", email: "" },
+};
 
 const CREATION_PROGRESS_STEPS = [
   "Fetching Official Vahan Car Kundli...",
@@ -29,6 +45,8 @@ export function AddCaseModal({
   nextCaseNumber,
   loggedInDisplayName,
   defaultBrokerEmail = "",
+  authUserId = null,
+  authAccessToken = null,
   onClose,
   onSubmit,
 }: AddCaseModalProps) {
@@ -44,9 +62,20 @@ export function AddCaseModal({
     buyer: boolean;
     seller: boolean;
   }>({ broker: false, buyer: false, seller: false });
+  const [emailChecks, setEmailChecks] = useState<Record<EmailFieldKey, EmailVerificationState>>(
+    INITIAL_EMAIL_CHECKS
+  );
+  const debounceTimersRef = useRef<Record<EmailFieldKey, ReturnType<typeof setTimeout> | null>>({
+    broker: null,
+    buyer: null,
+    seller: null,
+  });
+  const verifySeqRef = useRef<Record<EmailFieldKey, number>>({ broker: 0, buyer: 0, seller: 0 });
   const prevOpenRef = useRef<boolean>(false);
   const defaultEmailRef = useRef<string>(defaultBrokerEmail);
   defaultEmailRef.current = defaultBrokerEmail;
+  const loggedInNameRef = useRef<string>(loggedInDisplayName);
+  loggedInNameRef.current = loggedInDisplayName;
   const [agreedPriceInr, setAgreedPriceInr] = useState("");
   const [tokenPaidInr, setTokenPaidInr] = useState("50000");
   const [sellerNote, setSellerNote] = useState("");
@@ -57,6 +86,115 @@ export function AddCaseModal({
   const [creatingCaseNumber, setCreatingCaseNumber] = useState<number | null>(null);
   const [creationStepIndex, setCreationStepIndex] = useState(0);
 
+  const clearFieldTimer = (field: EmailFieldKey) => {
+    const existing = debounceTimersRef.current[field];
+    if (existing) {
+      clearTimeout(existing);
+      debounceTimersRef.current[field] = null;
+    }
+  };
+
+  const verifyEmailFieldNow = async (
+    field: EmailFieldKey,
+    rawValue: string
+  ): Promise<EmailVerificationState> => {
+    clearFieldTimer(field);
+    const trimmed = rawValue.trim().toLowerCase();
+    const seq = ++verifySeqRef.current[field];
+
+    if (!trimmed) {
+      const idle: EmailVerificationState = { status: "idle", email: "" };
+      setEmailChecks((prev) => ({ ...prev, [field]: idle }));
+      return idle;
+    }
+
+    const ownEmail = defaultEmailRef.current.trim().toLowerCase();
+    if (ownEmail && trimmed === ownEmail) {
+      const ownValid: EmailVerificationState = {
+        status: "valid",
+        email: trimmed,
+        displayName: loggedInNameRef.current.trim() || undefined,
+      };
+      setEmailChecks((prev) => ({ ...prev, [field]: ownValid }));
+      return ownValid;
+    }
+
+    setEmailChecks((prev) => ({
+      ...prev,
+      [field]: { status: "checking", email: trimmed },
+    }));
+
+    try {
+      const headers: HeadersInit = { "Content-Type": "application/json" };
+      if (authAccessToken) {
+        headers.Authorization = `Bearer ${authAccessToken}`;
+      }
+      const res = await fetch("/api/users/verify-email", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          email: trimmed,
+          ...(authUserId ? { userId: authUserId } : {}),
+          ...(ownEmail ? { userEmail: ownEmail } : {}),
+          ...(loggedInNameRef.current.trim() ? { userName: loggedInNameRef.current.trim() } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (verifySeqRef.current[field] !== seq) {
+        return { status: "checking", email: trimmed };
+      }
+      if (res.ok && data?.exists === true) {
+        const validState: EmailVerificationState = {
+          status: "valid",
+          email: trimmed,
+          displayName: typeof data.displayName === "string" ? data.displayName : undefined,
+        };
+        setEmailChecks((prev) => ({ ...prev, [field]: validState }));
+        return validState;
+      }
+      const invalidState: EmailVerificationState = { status: "invalid", email: trimmed };
+      setEmailChecks((prev) => ({ ...prev, [field]: invalidState }));
+      return invalidState;
+    } catch {
+      if (verifySeqRef.current[field] !== seq) {
+        return { status: "checking", email: trimmed };
+      }
+      const invalidState: EmailVerificationState = { status: "invalid", email: trimmed };
+      setEmailChecks((prev) => ({ ...prev, [field]: invalidState }));
+      return invalidState;
+    }
+  };
+
+  const scheduleEmailFieldCheck = (field: EmailFieldKey, rawValue: string) => {
+    clearFieldTimer(field);
+    const trimmed = rawValue.trim().toLowerCase();
+    if (!trimmed) {
+      verifySeqRef.current[field] += 1;
+      setEmailChecks((prev) => ({ ...prev, [field]: { status: "idle", email: "" } }));
+      return;
+    }
+    const ownEmail = defaultEmailRef.current.trim().toLowerCase();
+    if (ownEmail && trimmed === ownEmail) {
+      verifySeqRef.current[field] += 1;
+      setEmailChecks((prev) => ({
+        ...prev,
+        [field]: {
+          status: "valid",
+          email: trimmed,
+          displayName: loggedInNameRef.current.trim() || undefined,
+        },
+      }));
+      return;
+    }
+    setEmailChecks((prev) => ({
+      ...prev,
+      [field]: { status: "checking", email: trimmed },
+    }));
+    debounceTimersRef.current[field] = setTimeout(() => {
+      void verifyEmailFieldNow(field, trimmed);
+    }, 450);
+  };
+
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -66,16 +204,28 @@ export function AddCaseModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [creating, open, onClose]);
 
+  useEffect(() => {
+    return () => {
+      clearFieldTimer("broker");
+      clearFieldTimer("buyer");
+      clearFieldTimer("seller");
+    };
+  }, []);
+
   // Only sync the initial default role email when the modal transitions closed -> open.
   // Never re-run on email edits, clears, or role switches so manualEdits stay 100% intact.
   useEffect(() => {
     const wasOpen = prevOpenRef.current;
     prevOpenRef.current = open;
     if (!open) {
+      clearFieldTimer("broker");
+      clearFieldTimer("buyer");
+      clearFieldTimer("seller");
       setCreating(false);
       setCreatingCaseNumber(null);
       setCreationStepIndex(0);
       setManualEdits({ broker: false, buyer: false, seller: false });
+      setEmailChecks(INITIAL_EMAIL_CHECKS);
       return;
     }
     if (!wasOpen) {
@@ -87,20 +237,49 @@ export function AddCaseModal({
       setBrokerEmail(cleanDefault);
       setBuyerEmail("");
       setSellerEmail("");
+      setEmailChecks({
+        broker: cleanDefault
+          ? {
+              status: "valid",
+              email: cleanDefault,
+              displayName: loggedInNameRef.current.trim() || undefined,
+            }
+          : { status: "idle", email: "" },
+        buyer: { status: "idle", email: "" },
+        seller: { status: "idle", email: "" },
+      });
     }
   }, [open]);
 
   const handleCreatorRoleChange = (nextRole: CreatorRole) => {
     setCreatorRole(nextRole);
     const cleanDefault = defaultEmailRef.current.trim().toLowerCase();
+    const ownValidState: EmailVerificationState = cleanDefault
+      ? {
+          status: "valid",
+          email: cleanDefault,
+          displayName: loggedInNameRef.current.trim() || undefined,
+        }
+      : { status: "idle", email: "" };
+    const idleState: EmailVerificationState = { status: "idle", email: "" };
+
     if (!manualEdits.broker) {
-      setBrokerEmail(nextRole === "broker" ? cleanDefault : "");
+      const nextVal = nextRole === "broker" ? cleanDefault : "";
+      setBrokerEmail(nextVal);
+      clearFieldTimer("broker");
+      setEmailChecks((prev) => ({ ...prev, broker: nextVal ? ownValidState : idleState }));
     }
     if (!manualEdits.buyer) {
-      setBuyerEmail(nextRole === "buyer" ? cleanDefault : "");
+      const nextVal = nextRole === "buyer" ? cleanDefault : "";
+      setBuyerEmail(nextVal);
+      clearFieldTimer("buyer");
+      setEmailChecks((prev) => ({ ...prev, buyer: nextVal ? ownValidState : idleState }));
     }
     if (!manualEdits.seller) {
-      setSellerEmail(nextRole === "seller" ? cleanDefault : "");
+      const nextVal = nextRole === "seller" ? cleanDefault : "";
+      setSellerEmail(nextVal);
+      clearFieldTimer("seller");
+      setEmailChecks((prev) => ({ ...prev, seller: nextVal ? ownValidState : idleState }));
     }
   };
 
@@ -202,14 +381,50 @@ export function AddCaseModal({
       return;
     }
 
+    // Block submission if any non-empty email is still checking or not registered in GaadiClear
+    const fieldValues: Array<{ key: EmailFieldKey; label: string; value: string }> = [
+      { key: "broker", label: "Broker / Creator Email", value: brokerEmail.trim().toLowerCase() },
+      { key: "buyer", label: "Buyer Email", value: buyerEmail.trim().toLowerCase() },
+      { key: "seller", label: "Seller Email", value: sellerEmail.trim().toLowerCase() },
+    ];
+
+    for (const item of fieldValues) {
+      if (!item.value) continue;
+      let check = emailChecks[item.key];
+      if (check.status === "checking") {
+        setError(`Still verifying ${item.value} on GaadiClear. Please wait a moment.`);
+        return;
+      }
+      if (check.email !== item.value || check.status === "idle") {
+        check = await verifyEmailFieldNow(item.key, item.value);
+      }
+      if (check.status !== "valid") {
+        setError(
+          `Email ${item.value} is not a registered GaadiClear user. Only active GaadiClear accounts can be added to a deal.`
+        );
+        return;
+      }
+    }
+
     const cleanActorName = loggedInDisplayName.trim();
     const resolvedSellerName =
       creatorRole === "seller"
         ? cleanActorName
+        : emailChecks.seller.status === "valid" && emailChecks.seller.displayName
+        ? emailChecks.seller.displayName
         : fetchedRtoOwnerName.trim() || "Pending Seller (Share Code)";
     const resolvedBuyerName =
-      creatorRole === "buyer" ? cleanActorName : "Pending Buyer (Share Code)";
-    const resolvedBrokerName = creatorRole === "broker" ? cleanActorName : undefined;
+      creatorRole === "buyer"
+        ? cleanActorName
+        : emailChecks.buyer.status === "valid" && emailChecks.buyer.displayName
+        ? emailChecks.buyer.displayName
+        : "Pending Buyer (Share Code)";
+    const resolvedBrokerName =
+      creatorRole === "broker"
+        ? cleanActorName
+        : emailChecks.broker.status === "valid" && emailChecks.broker.displayName
+        ? emailChecks.broker.displayName
+        : undefined;
 
     setError(null);
     setCreatingCaseNumber(nextCaseNumber);
@@ -245,6 +460,7 @@ export function AddCaseModal({
       setBuyerEmail("");
       setBrokerEmail("");
       setManualEdits({ broker: false, buyer: false, seller: false });
+      setEmailChecks(INITIAL_EMAIL_CHECKS);
       setAgreedPriceInr("");
       setTokenPaidInr("50000");
       setSellerNote("");
@@ -253,6 +469,51 @@ export function AddCaseModal({
       setCreating(false);
       setError("Network error while creating Deal Room. Your form details are preserved.");
     }
+  };
+
+  const hasInvalidEmail = (["broker", "buyer", "seller"] as EmailFieldKey[]).some((key) => {
+    const val = (key === "broker" ? brokerEmail : key === "buyer" ? buyerEmail : sellerEmail).trim();
+    return Boolean(val) && emailChecks[key].status === "invalid";
+  });
+  const hasCheckingEmail = (["broker", "buyer", "seller"] as EmailFieldKey[]).some((key) => {
+    const val = (key === "broker" ? brokerEmail : key === "buyer" ? buyerEmail : sellerEmail).trim();
+    return Boolean(val) && emailChecks[key].status === "checking";
+  });
+
+  const renderEmailStatus = (field: EmailFieldKey, rawVal: string) => {
+    if (!rawVal.trim()) return null;
+    const state = emailChecks[field];
+    if (state.status === "checking") {
+      return (
+        <p
+          data-testid={`email-status-${field}`}
+          className="mt-1 text-[10.5px] text-slate-400 leading-tight"
+        >
+          Checking GaadiClear account...
+        </p>
+      );
+    }
+    if (state.status === "valid") {
+      return (
+        <p
+          data-testid={`email-status-${field}`}
+          className="mt-1 text-[10.5px] font-medium text-emerald-600 [html[data-ax-mode='dark']_&]:text-emerald-400 leading-tight"
+        >
+          ✓ Active GaadiClear user{state.displayName ? ` · ${state.displayName}` : ""}
+        </p>
+      );
+    }
+    if (state.status === "invalid") {
+      return (
+        <p
+          data-testid={`email-status-${field}`}
+          className="mt-1 text-[10.5px] font-medium text-rose-600 [html[data-ax-mode='dark']_&]:text-rose-400 leading-tight"
+        >
+          ✗ Email not registered on GaadiClear — ask them to sign up first
+        </p>
+      );
+    }
+    return null;
   };
 
   const inputClass =
@@ -553,12 +814,20 @@ export function AddCaseModal({
                   type="email"
                   value={brokerEmail}
                   onChange={(e) => {
+                    const next = e.target.value;
                     setManualEdits((prev) => ({ ...prev, broker: true }));
-                    setBrokerEmail(e.target.value);
+                    setBrokerEmail(next);
+                    scheduleEmailFieldCheck("broker", next);
+                  }}
+                  onBlur={() => {
+                    if (brokerEmail.trim()) {
+                      void verifyEmailFieldNow("broker", brokerEmail);
+                    }
                   }}
                   placeholder="broker@domain.com"
                   className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
                 />
+                {renderEmailStatus("broker", brokerEmail)}
               </div>
               <div>
                 <label
@@ -572,12 +841,20 @@ export function AddCaseModal({
                   type="email"
                   value={buyerEmail}
                   onChange={(e) => {
+                    const next = e.target.value;
                     setManualEdits((prev) => ({ ...prev, buyer: true }));
-                    setBuyerEmail(e.target.value);
+                    setBuyerEmail(next);
+                    scheduleEmailFieldCheck("buyer", next);
+                  }}
+                  onBlur={() => {
+                    if (buyerEmail.trim()) {
+                      void verifyEmailFieldNow("buyer", buyerEmail);
+                    }
                   }}
                   placeholder="buyer@domain.com"
                   className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
                 />
+                {renderEmailStatus("buyer", buyerEmail)}
               </div>
               <div>
                 <label
@@ -591,12 +868,20 @@ export function AddCaseModal({
                   type="email"
                   value={sellerEmail}
                   onChange={(e) => {
+                    const next = e.target.value;
                     setManualEdits((prev) => ({ ...prev, seller: true }));
-                    setSellerEmail(e.target.value);
+                    setSellerEmail(next);
+                    scheduleEmailFieldCheck("seller", next);
+                  }}
+                  onBlur={() => {
+                    if (sellerEmail.trim()) {
+                      void verifyEmailFieldNow("seller", sellerEmail);
+                    }
                   }}
                   placeholder="seller@domain.com"
                   className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent)]"
                 />
+                {renderEmailStatus("seller", sellerEmail)}
               </div>
             </div>
           </div>
@@ -640,10 +925,11 @@ export function AddCaseModal({
             </button>
             <button
               type="submit"
+              disabled={hasInvalidEmail || hasCheckingEmail}
               data-testid="create-deal-submit-btn"
-              className="h-10 px-4 rounded-lg bg-[#C84B11] hover:bg-[#D95516] text-white text-[13px] font-medium active:scale-[0.985] transition-all"
+              className="h-10 px-4 rounded-lg bg-[#C84B11] hover:bg-[#D95516] disabled:opacity-45 disabled:cursor-not-allowed text-white text-[13px] font-medium active:scale-[0.985] transition-all"
             >
-              Create &amp; Open Deal
+              {hasCheckingEmail ? "Verifying Email..." : "Create & Open Deal"}
             </button>
           </div>
         </form>

@@ -11,12 +11,13 @@ import {
   verifyDealStateToken,
 } from "@/lib/audit/store";
 import { resolveRequestActor } from "@/lib/db/supabase";
-import { resolveDealContext } from "@/lib/security/trusted-deal";
+import { persistContextState, resolveDealContext } from "@/lib/security/trusted-deal";
 import { isPaymentRoleAuthorized } from "@/lib/security/document-firewall";
 import {
   fundingReceiptId,
   issueFundingToken,
   parseDemoOrderId,
+  parseTestCapDemoOrderId,
   verifyRazorpayPaymentWithApi,
 } from "@/lib/escrow/funding";
 import { buildOfficialReceiptCore, issueReceiptToken } from "@/lib/receipts/server-receipts";
@@ -103,7 +104,24 @@ export async function POST(req: NextRequest) {
   let fullDealBalanceInr: number;
   let mockMode: boolean;
 
-  if (liveEnabled && keyId && keySecret) {
+  const isTestCapOrder =
+    liveEnabled &&
+    Boolean(keyId && keyId.startsWith("rzp_test_")) &&
+    orderId.startsWith("order_testcap_") &&
+    requestedMockMode;
+
+  if (isTestCapOrder) {
+    const testCapOrder = parseTestCapDemoOrderId(orderId, binding);
+    if (!testCapOrder || !/^pay_demo_[A-Z0-9]{4,24}$/i.test(paymentId)) {
+      return NextResponse.json(
+        { ok: false, verified: false, error: "Invalid test escrow fallback order ID." },
+        { status: 400 }
+      );
+    }
+    amountPaise = testCapOrder.amountPaise;
+    fullDealBalanceInr = Math.round(amountPaise / 100);
+    mockMode = true;
+  } else if (liveEnabled && keyId && keySecret) {
     if (!verifyRazorpaySignature(orderId, paymentId, signature, keySecret)) {
       return NextResponse.json(
         { ok: false, verified: false, error: "Razorpay payment signature verification failed." },
@@ -121,7 +139,8 @@ export async function POST(req: NextRequest) {
     fullDealBalanceInr = Math.round(check.fullDealBalanceInr ?? check.amountPaise / 100);
     mockMode = false;
   } else {
-    // Demo mode: the order id itself is an HMAC-bound proof of (deal, amount)
+    // Demo mode (no Razorpay keys): the order id itself is an HMAC-bound proof of (deal, amount)
+    // issued by POST /api/escrow/order.
     if (!requestedMockMode) {
       return NextResponse.json(
         { ok: false, verified: false, error: "Razorpay is not configured on this server." },
@@ -137,12 +156,6 @@ export async function POST(req: NextRequest) {
     }
     amountPaise = demoOrder.amountPaise;
     fullDealBalanceInr = Math.round(amountPaise / 100);
-    if (dealStateToken) {
-      const tokenCheck = verifyDealStateToken(dealStateToken, dealId, caseId);
-      if (tokenCheck.valid && tokenCheck.payload.scope === ctx.scope) {
-        fullDealBalanceInr = tokenCheck.deal.escrow_calculation.net_payable_on_clearance_inr;
-      }
-    }
     mockMode = true;
   }
 
@@ -219,11 +232,18 @@ export async function POST(req: NextRequest) {
     timestamp: verifiedAt,
   });
 
+  await persistContextState(ctx, {
+    escrowStatus: "HELD_IN_ESCROW",
+    escrowLockedAmount: fullDealBalanceInr,
+  });
+
   return NextResponse.json({
     ok: true,
     verified: true,
     mockMode,
     escrowStatus: "FUNDED_IN_ESCROW",
+    paymentStatus: "HELD_IN_ESCROW",
+    escrowLockedAmount: fullDealBalanceInr,
     dealId,
     paymentId,
     orderId,

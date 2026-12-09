@@ -25,7 +25,12 @@ import {
   OfficialReceiptRecord,
 } from "@/lib/receipts/email-receipts";
 import { evaluateDealClearance } from "@/lib/security/document-firewall";
-import type { ActiveDealRole, VerifiedDocsSnapshot } from "@/lib/cases/custom-cases";
+import type {
+  ActiveDealRole,
+  EscrowPaymentStatus,
+  VerifiedDocsSnapshot,
+} from "@/lib/cases/custom-cases";
+import { computeNetEscrowPayable } from "@/lib/escrow/razorpay";
 import { EscrowUpiQrPanel } from "@/components/EscrowUpiQrPanel";
 
 /** Plain names for the checks that still block payment. */
@@ -53,6 +58,8 @@ export interface EscrowFundingState {
   mockMode: boolean;
   gatewayAmountInr?: number;
   fullDealBalanceInr?: number;
+  escrowLockedAmount?: number;
+  escrowStatus?: EscrowPaymentStatus;
   cappedForTestUpi?: boolean;
   /** Server-signed proof that funds are held; required for an escrow (not direct) release. */
   fundingToken?: string;
@@ -130,6 +137,7 @@ interface ApprovalGateProps {
     funding: EscrowFundingState | null,
     receipt?: OfficialReceiptRecord | null
   ) => void;
+  onCancelAndRefundEscrow?: () => void;
   onViewReceipt: (receipt: OfficialReceiptRecord) => void;
   onJumpToReceipt?: () => void;
   onApproveWhatsApp: () => void;
@@ -164,6 +172,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   escrowOfficialReceipt,
   payoutOfficialReceipt,
   onEscrowFunded,
+  onCancelAndRefundEscrow,
   onViewReceipt,
   onJumpToReceipt,
   onApproveWhatsApp,
@@ -191,7 +200,36 @@ export const ApprovalGate = React.memo(function ApprovalGate({
     clearance.isDealFullyCleared &&
     analysis.escrow_calculation.payout_unlocked &&
     eligibility.eligible;
-  const formattedNet = formatInr(analysis.escrow_calculation.net_payable_on_clearance_inr);
+  const agreedPriceInr = Math.max(
+    0,
+    Math.round(Number(analysis.extracted_records.agreed_price_inr || 0))
+  );
+  const tokenPaidInr = Math.max(
+    0,
+    Math.round(Number(analysis.extracted_records.token_paid_upi_inr || 0))
+  );
+  const finesInr = Math.max(
+    0,
+    Math.round(Number(analysis.escrow_calculation.deductions_inr || 0))
+  );
+  const { netEscrowPayable } = computeNetEscrowPayable({
+    dealPrice: agreedPriceInr,
+    tokenPaid: tokenPaidInr,
+    fines: finesInr,
+  });
+  const escrowAmountInr =
+    netEscrowPayable > 0
+      ? netEscrowPayable
+      : analysis.escrow_calculation.net_payable_on_clearance_inr >= 100
+      ? analysis.escrow_calculation.net_payable_on_clearance_inr
+      : agreedPriceInr;
+  const formattedNet = formatInr(escrowAmountInr);
+  const activeEscrowHold =
+    escrowFunding && escrowFunding.escrowStatus !== "REFUNDED_TO_BUYER" ? escrowFunding : null;
+  const lockedEscrowDisplayInr =
+    activeEscrowHold?.escrowLockedAmount ??
+    activeEscrowHold?.fullDealBalanceInr ??
+    escrowAmountInr;
   const lockReason =
     !canPay && !isSold
       ? clearance.lockBannerText || eligibility.lockReason || dict.errors.lockedFallback
@@ -212,11 +250,6 @@ export const ApprovalGate = React.memo(function ApprovalGate({
     setBuyerEmailDraft(partyEmails.buyerEmail);
     setBrokerEmailDraft(partyEmails.brokerEmail);
   }, [partyEmails.sellerEmail, partyEmails.buyerEmail, partyEmails.brokerEmail]);
-
-  const escrowAmountInr =
-    analysis.escrow_calculation.net_payable_on_clearance_inr >= 100
-      ? analysis.escrow_calculation.net_payable_on_clearance_inr
-      : analysis.extracted_records.agreed_price_inr;
 
   const handleSaveEmailsSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -271,6 +304,13 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         return;
       }
 
+      const lockedAmount =
+        typeof verifyData.escrowLockedAmount === "number" && verifyData.escrowLockedAmount > 0
+          ? verifyData.escrowLockedAmount
+          : typeof verifyData.fullDealBalanceInr === "number" && verifyData.fullDealBalanceInr > 0
+          ? verifyData.fullDealBalanceInr
+          : payload.fullDealBalanceInr;
+
       const verifiedState: EscrowFundingState = {
         paymentId: String(verifyData.paymentId),
         orderId: String(verifyData.orderId),
@@ -278,10 +318,9 @@ export const ApprovalGate = React.memo(function ApprovalGate({
         mockMode: Boolean(verifyData.mockMode),
         gatewayAmountInr:
           typeof verifyData.amountInr === "number" ? verifyData.amountInr : payload.gatewayAmountInr,
-        fullDealBalanceInr:
-          typeof verifyData.fullDealBalanceInr === "number"
-            ? verifyData.fullDealBalanceInr
-            : payload.fullDealBalanceInr,
+        fullDealBalanceInr: lockedAmount,
+        escrowLockedAmount: lockedAmount,
+        escrowStatus: "HELD_IN_ESCROW",
         cappedForTestUpi: payload.cappedForTestUpi,
         ...(typeof verifyData.fundingToken === "string"
           ? { fundingToken: verifyData.fundingToken }
@@ -320,10 +359,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
       }
 
       toast.success(
-        "Escrow Funded · Receipt Ready",
-        `${formatInr(payload.gatewayAmountInr)} hold covering ${formatInr(
-          payload.fullDealBalanceInr
-        )} · Ref #${verifiedState.paymentId}`
+        "Funds Locked Safely in Escrow",
+        `${formatInr(lockedAmount)} held in escrow · Auto-releases to Seller upon 5/5 verified checks · Ref #${verifiedState.paymentId}`
       );
     } catch {
       toast.error(dict.toasts.escrowFundingFailedTitle, dict.escrowFunding.verifyFailed);
@@ -333,11 +370,19 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   };
 
   const handleLockEscrowFunds = async () => {
-    if (!canPay || isRoleBlocked) {
+    if (isRoleBlocked || isSold) {
       toast.error(
-        "Escrow & Payment Locked",
-        lockReason ||
-          "All 5 RTO & document checks must be verified green before Broker or Buyer can initiate payment."
+        "Escrow Lock Restricted",
+        isSold
+          ? "This deal is already marked SOLD."
+          : "Only the Buyer or Broker can lock funds in escrow."
+      );
+      return;
+    }
+    if (escrowAmountInr <= 0) {
+      toast.error(
+        "Invalid Escrow Amount",
+        "Net balance payable must be greater than ₹0 to lock funds in escrow."
       );
       return;
     }
@@ -495,19 +540,29 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] font-medium ${
               isSold
                 ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 font-semibold"
+                : activeEscrowHold
+                ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 font-semibold"
                 : canPay
                 ? "bg-[var(--ok-bg)] text-[var(--ok-ink)]"
                 : "bg-[var(--danger-bg)] text-[var(--danger-ink)]"
             }`}
           >
-            {isSold ? (
-              <Check className="w-3 h-3 shrink-0" strokeWidth={2.5} aria-hidden="true" />
+            {isSold || activeEscrowHold ? (
+              <ShieldCheck className="w-3 h-3 shrink-0" strokeWidth={2.25} aria-hidden="true" />
             ) : canPay ? (
               <Unlock className="w-3 h-3 shrink-0" aria-hidden="true" />
             ) : (
               <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
             )}
-            <span>{isSold ? "SOLD · Settled" : canPay ? dict.payoutUnlocked : dict.payoutLocked}</span>
+            <span>
+              {isSold
+                ? "SOLD · Settled"
+                : activeEscrowHold
+                ? "HELD IN ESCROW"
+                : canPay
+                ? dict.payoutUnlocked
+                : "Direct Payout Locked"}
+            </span>
           </span>
         </div>
 
@@ -544,7 +599,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           </div>
         ) : (
           <>
-            {/* Zero-Trust 5-Check Payment Lock Checklist Banner */}
+            {/* Zero-Trust 5-Check Checklist Banner (applies to Direct Instant Payout; Escrow Lock stays open) */}
             {!canPay && clearance.missingCheckNames.length > 0 && (
               <div
                 role="status"
@@ -553,7 +608,9 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               >
                 <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-amber-800 [html[data-ax-mode='dark']_&]:text-amber-300">
                   <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Payment is locked. Finish these checks first:</span>
+                  <span>
+                    Direct instant payout requires 5/5 verified checks — you can still lock funds safely in Escrow now:
+                  </span>
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {clearance.missingCheckNames.map((item) => (
@@ -569,88 +626,139 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               </div>
             )}
 
-            {/* STAGE 1 — Lock Full Deal Balance in Escrow */}
-            <div className="px-4 py-3 border-b border-[var(--border)]">
-              {escrowFunding ? (
+            {/* STAGE 1 — Escrow-First Advance Hold (Allowed BEFORE Documents Are Verified) */}
+            <div className="px-4 py-3.5 border-b border-[var(--border)] space-y-3">
+              {activeEscrowHold ? (
                 <div
                   role="status"
                   data-testid="escrow-funded-banner"
-                  className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+                  className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="space-y-0.5 min-w-0">
-                    <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-emerald-500">
+                  <div className="space-y-1 min-w-0">
+                    <p className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-400">
                       <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>
-                        Payment received (test mode)
+                      <span className="tabular-nums">
+                        {formatInr(lockedEscrowDisplayInr)} Locked Safely in Escrow · Auto-releases to Seller upon 5/5 verified checks
                       </span>
                     </p>
                     <p className="text-[11.5px] font-mono text-[var(--ink-secondary)]">
-                      Ref #{escrowFunding.paymentId} · Locked{" "}
-                      {formatInr(escrowFunding.fullDealBalanceInr ?? escrowAmountInr)}
+                      Status: HELD_IN_ESCROW · Ref #{activeEscrowHold.paymentId} · Order{" "}
+                      {activeEscrowHold.orderId}
                     </p>
                   </div>
 
-                  {escrowOfficialReceipt && (
-                    <button
-                      type="button"
-                      onClick={() => onViewReceipt(escrowOfficialReceipt)}
-                      data-testid="view-escrow-receipt-btn"
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-[12px] font-medium transition-colors shrink-0"
-                    >
-                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>View Receipt</span>
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {escrowOfficialReceipt && (
+                      <button
+                        type="button"
+                        onClick={() => onViewReceipt(escrowOfficialReceipt)}
+                        data-testid="view-escrow-receipt-btn"
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-700 [html[data-ax-mode='dark']_&]:text-emerald-300 hover:bg-emerald-500/25 text-[12px] font-medium transition-colors"
+                      >
+                        <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>View Receipt</span>
+                      </button>
+                    )}
+                    {!canPay && !isRoleBlocked && onCancelAndRefundEscrow && (
+                      <button
+                        type="button"
+                        onClick={onCancelAndRefundEscrow}
+                        data-testid="cancel-refund-escrow-btn"
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-rose-500/40 bg-rose-500/15 text-rose-700 [html[data-ax-mode='dark']_&]:text-rose-300 hover:bg-rose-500/25 text-[12px] font-medium transition-colors"
+                      >
+                        <span>Cancel &amp; Refund Buyer</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <>
+                  {/* Itemized Escrow Balance Breakdown (Full Net Balance Payable, NOT Token) */}
+                  <div
+                    data-testid="escrow-amount-breakdown"
+                    className="rounded-xl bg-[var(--bg-subtle)]/70 [html[data-ax-mode='dark']_&]:bg-[#0A0A0A] border border-[var(--border)] px-3.5 py-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-[12px] text-[var(--ink-secondary)]">
+                      <span>Agreed Deal Price</span>
+                      <span className="font-mono tabular-nums font-medium text-[var(--ink-primary)]">
+                        {formatInr(agreedPriceInr)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[12px] text-[var(--ink-secondary)]">
+                      <span>Less Token Paid</span>
+                      <span className="font-mono tabular-nums font-medium text-[var(--ink-secondary)]">
+                        -{formatInr(tokenPaidInr)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[12px] text-[var(--ink-secondary)]">
+                      <span>Less Traffic Fines</span>
+                      <span className="font-mono tabular-nums font-medium text-[var(--ink-secondary)]">
+                        -{formatInr(finesInr)}
+                      </span>
+                    </div>
+                    <div className="pt-1.5 mt-1 border-t border-[var(--border)] flex items-center justify-between text-[13px] font-semibold text-[var(--ink-primary)]">
+                      <span>Total Amount Locking in Escrow</span>
+                      <span
+                        data-testid="escrow-net-payable-value"
+                        className="font-mono tabular-nums text-[var(--accent)]"
+                      >
+                        {formatInr(escrowAmountInr)}
+                      </span>
+                    </div>
+                  </div>
+
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="space-y-0.5 min-w-0">
                       <p className="text-[12.5px] font-semibold text-[var(--ink-primary)] leading-snug">
-                        Pay online (Razorpay)
+                        Escrow Advance Hold (Lock Full Balance Now)
                       </p>
                       <p
                         data-testid="escrow-full-balance-caption"
                         className="text-[11.5px] text-[var(--ink-muted)] leading-snug"
                       >
-                        {process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.startsWith("rzp_live_")
-                          ? "Card, net banking or UPI (up to ₹1 lakh) through Razorpay."
-                          : "Test mode: no real money moves. Real deals need a licensed escrow partner to hold the money until handover."}
+                        {canPay
+                          ? "All 5 checks are green. Funds locked in escrow can release to Seller right away."
+                          : "Allowed before documents are verified. Money stays safely held in Escrow and auto-releases to Seller only after 5/5 checks pass."}
                       </p>
                     </div>
                     <AstryxButton
                       variant="primary"
-                      disabled={isRoleBlocked || !canPay || fundingLoading || submittingAction !== null}
+                      disabled={
+                        isRoleBlocked ||
+                        escrowAmountInr <= 0 ||
+                        fundingLoading ||
+                        submittingAction !== null
+                      }
                       onClick={handleLockEscrowFunds}
                       data-testid="lock-escrow-funds-btn"
-                      className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs shrink-0"
+                      className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] px-4 py-2 text-xs shrink-0"
                     >
                       <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span className="tabular-nums">
                         {fundingLoading
                           ? dict.escrowFunding.loadingLabel
-                          : `Pay ${formatInr(escrowAmountInr)} online`}
+                          : `Lock ${formatInr(escrowAmountInr)} in Escrow`}
                       </span>
                     </AstryxButton>
                   </div>
 
-                  {canPay && !isRoleBlocked && (
-                  <EscrowUpiQrPanel
-                    escrowAmountInr={escrowAmountInr}
-                    dealId={analysis.deal_id}
-                    registrationNumber={analysis.vehicle_match.registration_number}
-                    vehicleModel={analysis.vehicle_match.model_name}
-                    canPay={canPay}
-                    isRoleBlocked={isRoleBlocked}
-                    lockReason={lockReason}
-                  />
+                  {!isRoleBlocked && (
+                    <EscrowUpiQrPanel
+                      escrowAmountInr={escrowAmountInr}
+                      dealId={analysis.deal_id}
+                      registrationNumber={analysis.vehicle_match.registration_number}
+                      vehicleModel={analysis.vehicle_match.model_name}
+                      canPay={true}
+                      isRoleBlocked={isRoleBlocked}
+                      lockReason={null}
+                    />
                   )}
                 </>
               )}
             </div>
 
-            {/* STAGE 2 — Release Escrow to Seller (Visible once Escrow is funded AND all checks are Safe) */}
-            {escrowFunding && canPay && !payoutReceipt && !sellerReadOnly && (
+            {/* STAGE 2 — Release Escrow to Seller (Visible once Escrow is funded AND all 5 checks pass) */}
+            {activeEscrowHold && canPay && !payoutReceipt && !sellerReadOnly && (
               <div className="px-4 py-3 border-b border-[var(--border)] bg-emerald-500/5">
                 <button
                   type="button"
@@ -667,7 +775,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                   </span>
                 </button>
                 <p className="mt-1.5 text-[11px] text-center text-[var(--ink-muted)]">
-                  The car will be marked sold and everyone gets a receipt.
+                  All 5 checks are verified. Releasing marks the vehicle SOLD and generates the official UTR receipt.
                 </p>
               </div>
             )}
@@ -682,7 +790,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               </div>
             )}
 
-            {/* STAGE 3 — Approve WhatsApp + Direct Payment ("Pay ₹...") */}
+            {/* STAGE 3 — Approve WhatsApp + Direct Instant Payout (Locked until 5/5 checks pass) */}
             <div className="p-4 flex flex-col sm:flex-row gap-2.5">
               <AstryxButton
                 variant="secondary"
@@ -707,36 +815,41 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                 )}
               </AstryxButton>
 
-              {!escrowFunding && (
-              <AstryxButton
-                variant="secondary"
-                disabled={sellerReadOnly || !canPay || Boolean(payoutReceipt) || submittingAction !== null}
-                onClick={onApprovePayout}
-                data-testid="direct-pay-payout-btn"
-                className="flex-1 h-12"
-              >
-                {payoutReceipt ? (
-                  <>
-                    <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span className="font-mono tabular-nums">
-                      {dict.paidPrefix} {formattedNet}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    {canPay ? (
-                      <Banknote className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    )}
-                    <span className="tabular-nums">
-                      {submittingAction === "RELEASE_ESCROW"
-                        ? dict.processingPayout
-                        : "Paid seller directly"}
-                    </span>
-                  </>
-                )}
-              </AstryxButton>
+              {!activeEscrowHold && (
+                <AstryxButton
+                  variant="secondary"
+                  disabled={
+                    sellerReadOnly || !canPay || Boolean(payoutReceipt) || submittingAction !== null
+                  }
+                  onClick={onApprovePayout}
+                  data-testid="direct-pay-payout-btn"
+                  title={!canPay ? "Verify all papers first before direct instant payout" : undefined}
+                  className="flex-1 h-12"
+                >
+                  {payoutReceipt ? (
+                    <>
+                      <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="font-mono tabular-nums">
+                        {dict.paidPrefix} {formattedNet}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {canPay ? (
+                        <Banknote className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="tabular-nums">
+                        {submittingAction === "RELEASE_ESCROW"
+                          ? dict.processingPayout
+                          : canPay
+                          ? "Pay Directly (Instant Payout)"
+                          : "Pay Directly (Verify all papers first)"}
+                      </span>
+                    </>
+                  )}
+                </AstryxButton>
               )}
             </div>
           </>

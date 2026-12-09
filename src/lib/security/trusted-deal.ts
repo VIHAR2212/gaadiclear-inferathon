@@ -5,6 +5,7 @@ import {
   buildCustomCasePreset,
   canUserAccessDeal,
   CustomCaseRecord,
+  EscrowPaymentStatus,
   isCustomCaseId,
   parseCaseReceiptsList,
   parseCustomCaseRecord,
@@ -277,6 +278,8 @@ export async function persistContextState(
     analysis?: DealAnalysisResult;
     dealStatus?: "SOLD";
     soldAt?: string;
+    escrowStatus?: EscrowPaymentStatus;
+    escrowLockedAmount?: number;
     caseReceipts?: OfficialReceiptRecord[];
     uploadedFile?: UploadedDocumentMeta | null;
   }
@@ -297,6 +300,10 @@ export async function persistContextState(
       ...(ctx.trusted.clarification ? { clarificationState: ctx.trusted.clarification } : {}),
       ...(extra?.analysis ? { updatedAnalysis: extra.analysis } : {}),
       ...(extra?.dealStatus ? { dealStatus: extra.dealStatus, soldAt: extra.soldAt ?? null } : {}),
+      ...(extra?.escrowStatus ? { escrowStatus: extra.escrowStatus } : {}),
+      ...(extra?.escrowLockedAmount !== undefined
+        ? { escrowLockedAmount: extra.escrowLockedAmount }
+        : {}),
       ...(extra?.caseReceipts ? { caseReceipts: extra.caseReceipts } : {}),
     });
     setServerDemoCaseState(merged, ctx.sandboxId);
@@ -324,6 +331,10 @@ export async function persistContextState(
     ...(extra?.analysis ? { analysisJson: extra.analysis } : {}),
     ...(extra?.dealStatus === "SOLD"
       ? { dealStatus: "SOLD" as const, soldAt: latest.soldAt || extra.soldAt || new Date().toISOString() }
+      : {}),
+    ...(extra?.escrowStatus ? { escrowStatus: extra.escrowStatus } : {}),
+    ...(extra?.escrowLockedAmount !== undefined
+      ? { escrowLockedAmount: extra.escrowLockedAmount }
       : {}),
     ...(mergedReceipts ? { caseReceipts: mergedReceipts } : {}),
   };

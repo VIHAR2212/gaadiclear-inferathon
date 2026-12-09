@@ -50,6 +50,35 @@ export function validateEscrowAmountInr(amountInr: unknown): {
 }
 
 /**
+ * Exact full-balance escrow payable math:
+ * netEscrowPayable = max(0, dealPrice - tokenPaid - fines)
+ * Never substitutes tokenPaid as the escrow lock amount.
+ */
+export function computeNetEscrowPayable(params: {
+  dealPrice?: number | null;
+  tokenPaid?: number | null;
+  fines?: number | null;
+}): {
+  dealPrice: number;
+  tokenPaid: number;
+  fines: number;
+  netEscrowPayable: number;
+  amountPaise: number;
+} {
+  const dealPrice = Math.max(0, Math.round(Number(params.dealPrice || 0)));
+  const tokenPaid = Math.max(0, Math.round(Number(params.tokenPaid || 0)));
+  const fines = Math.max(0, Math.round(Number(params.fines || 0)));
+  const netEscrowPayable = Math.max(0, dealPrice - tokenPaid - fines);
+  return {
+    dealPrice,
+    tokenPaid,
+    fines,
+    netEscrowPayable,
+    amountPaise: Math.round(netEscrowPayable * 100),
+  };
+}
+
+/**
  * Computes the exact full gateway order amount in INR & paise for Razorpay orders.
  * Never clamps or caps the requested Balance to Pay amount so Razorpay Checkout displays
  * and charges the exact full deal balance (e.g., ₹15,98,500 -> 159850000 paise).

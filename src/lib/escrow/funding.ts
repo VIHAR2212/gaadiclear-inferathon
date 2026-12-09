@@ -45,6 +45,36 @@ export function parseDemoOrderId(
   return { amountPaise };
 }
 
+function testCapOrderSignature(binding: FundingBinding, amountPaise: number, ts: string): string {
+  return hmacHex(
+    "testcap-demo-order",
+    `${binding.scope}|${binding.dealId}|${binding.caseId}|${amountPaise}|${ts}`
+  ).slice(0, 24);
+}
+
+/**
+ * Issued exclusively when Razorpay Test Mode (rzp_test_*) rejects a multi-lakh order
+ * for exceeding Razorpay's test-account single-order cap. Distinct HMAC domain ensures
+ * offline `order_demo_*` IDs can never bypass live/test signature verification.
+ */
+export function issueTestCapDemoOrderId(binding: FundingBinding, amountPaise: number): string {
+  const ts = Date.now().toString(36);
+  return `order_testcap_${ts}_${amountPaise}_${testCapOrderSignature(binding, amountPaise, ts)}`;
+}
+
+export function parseTestCapDemoOrderId(
+  orderId: string,
+  binding: FundingBinding
+): { amountPaise: number } | null {
+  const match = /^order_testcap_([a-z0-9]{6,12})_(\d{3,12})_([a-f0-9]{24})$/.exec(orderId);
+  if (!match) return null;
+  const [, ts, paiseRaw, sig] = match;
+  const amountPaise = Number(paiseRaw);
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) return null;
+  if (!timingSafeHexEqual(testCapOrderSignature(binding, amountPaise, ts), sig)) return null;
+  return { amountPaise };
+}
+
 export interface FundingProof {
   v: 1;
   scope: string;
