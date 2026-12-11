@@ -58,6 +58,7 @@ import {
 } from "./audit/store";
 import { GET as approveGet, POST as approvePost } from "../app/api/approve/route";
 import { POST as analyzePost } from "../app/api/analyze/route";
+import { GET as benchmarkGet } from "../app/api/benchmark/route";
 import { POST as uploadPost } from "../app/api/upload/route";
 import { POST as receiptsVerifyPost } from "../app/api/receipts/verify/route";
 import {
@@ -5158,6 +5159,72 @@ test("Auto Demo Guided Walkthrough Engine: isolated 6-stage MH 06 AK 4723 workfl
   assert.ok(logActions.some((a) => /Insurance Policy/i.test(a)));
   assert.ok(logActions.some((a) => /PUC Certificate/i.test(a)));
   assert.ok(logActions.some((a) => /Auto-Released to Seller/i.test(a)));
+});
+
+test("SIE Held-Out Evaluation Benchmark: 40-case dataset, 3-tier ablation report, and /api/benchmark route", async () => {
+  const root = process.cwd();
+  const heldoutPath = path.join(root, "benchmarks", "heldout-cases.json");
+  const resultsJsonPath = path.join(root, "benchmarks", "results.json");
+  const resultsMdPath = path.join(root, "benchmarks", "RESULTS.md");
+
+  assert.equal(fs.existsSync(heldoutPath), true, "benchmarks/heldout-cases.json must exist");
+  assert.equal(fs.existsSync(resultsJsonPath), true, "benchmarks/results.json must exist");
+  assert.equal(fs.existsSync(resultsMdPath), true, "benchmarks/RESULTS.md must exist");
+
+  const dataset = JSON.parse(fs.readFileSync(heldoutPath, "utf8"));
+  assert.equal(dataset.cases.length, 40, "Held-out dataset must have exactly 40 cases");
+
+  const validDeals = dataset.cases.filter((c: { expectedVerdict: string }) => c.expectedVerdict === "SAFE");
+  const fraudDeals = dataset.cases.filter((c: { expectedVerdict: string }) => c.expectedVerdict === "BLOCK");
+  assert.equal(validDeals.length, 15, "Must include exactly 15 valid clean deals");
+  assert.equal(fraudDeals.length, 25, "Must include exactly 25 adversarial fraud cases");
+
+  const expectedCategories = [
+    "Chassis Mismatch",
+    "Hidden Open Bank Loan / Missing Form 35 NOC",
+    "WhatsApp Seller Contradiction",
+    "Expired/Tampered Insurance or PUC",
+    "Noisy/Skewed Mobile Scan",
+  ];
+  for (const cat of expectedCategories) {
+    const count = fraudDeals.filter((c: { category: string }) => c.category === cat).length;
+    assert.equal(count, 5, `Fraud category "${cat}" must have 5 held-out cases`);
+  }
+
+  for (const item of dataset.cases) {
+    assert.ok(item.id && item.category && item.vehiclePlate && item.rtoRecord && item.documents);
+    assert.ok(typeof item.sellerWhatsappNote === "string" && item.sellerWhatsappNote.length > 0);
+    assert.ok(typeof item.fraudExplanation === "string" && item.fraudExplanation.length > 0);
+    assert.ok(Array.isArray(item.expectedFailedChecks));
+    assert.ok(item.documents.rc && item.documents.form35Noc && item.documents.insurance && item.documents.puc);
+  }
+
+  // Verify GET /api/benchmark returns valid 3-tier ablation payload
+  const res = await benchmarkGet();
+  assert.equal(res.status, 200);
+  const report = await res.json();
+  assert.equal(report.datasetSummary.totalCases, 40);
+  assert.equal(report.tiers.length, 3);
+
+  const [tier1, tier2, tier3] = report.tiers;
+  assert.ok(tier3.overallAccuracyPct > tier2.overallAccuracyPct, "Tier 3 SIE must beat Tier 2 accuracy");
+  assert.ok(tier2.overallAccuracyPct > tier1.overallAccuracyPct, "Tier 2 must beat Tier 1 accuracy");
+  assert.equal(tier3.fraudRecallPct, 100, "Tier 3 SIE must catch 100% of held-out fraud cases");
+  assert.equal(tier3.falseReleaseRatePct, 0, "Tier 3 SIE must achieve 0.0% false-release rate");
+  assert.ok(tier2.falseReleaseRatePct > 0, "Single-model baseline must exhibit non-zero false releases");
+  assert.ok(report.failureExamples.length >= 3, "Must surface at least 3 side-by-side failure examples");
+  for (const ex of report.failureExamples) {
+    assert.equal(ex.tier1.verdict, "SAFE", `Featured example ${ex.id} must be missed by Tier 1`);
+    assert.equal(ex.tier2.verdict, "SAFE", `Featured example ${ex.id} must be missed by Tier 2`);
+    assert.equal(ex.tier3.verdict, "BLOCK", `Featured example ${ex.id} must be caught by Tier 3 SIE`);
+  }
+
+  // Verify RESULTS.md includes key sections & examples
+  const md = fs.readFileSync(resultsMdPath, "utf8");
+  assert.ok(md.includes("Tier 1: Rules-Only Baseline"));
+  assert.ok(md.includes("Tier 2: Single-Model Baseline"));
+  assert.ok(md.includes("Tier 3: 9-Model Superlinked SIE"));
+  assert.ok(md.includes("HC-26") && md.includes("HC-17") && md.includes("HC-23"));
 });
 
 

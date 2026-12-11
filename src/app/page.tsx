@@ -66,6 +66,7 @@ import {
   AutoDemoHud,
   AutoDemoPaperProgressStrip,
 } from "@/components/AutoDemoHud";
+import SieBenchmarkModal from "@/components/SieBenchmarkModal";
 import { useToast } from "@/components/ToastProvider";
 import {
   AUTO_DEMO_BEATS,
@@ -360,6 +361,7 @@ export default function GaadiClearDashboard() {
   const [activeKundli, setActiveKundli] = useState<VahanCarKundli | null>(null);
   const [joinedRoleByCase, setJoinedRoleByCase] = useState<Record<string, ActiveDealRole>>({});
   const [showCaseLogs, setShowCaseLogs] = useState<boolean>(false);
+  const [showBenchmarkModal, setShowBenchmarkModal] = useState<boolean>(false);
   const [caseLogs, setCaseLogs] = useState<CaseAuditLogEntry[]>([]);
   const [loadingCaseLogs, setLoadingCaseLogs] = useState<boolean>(false);
 
@@ -3642,6 +3644,18 @@ export default function GaadiClearDashboard() {
           </nav>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowBenchmarkModal(true)}
+              data-testid="header-sie-benchmark-btn"
+              aria-label="SIE Benchmark"
+              title="Open 3-Tier SIE Held-Out Benchmark"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[#2A2A2A] bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] text-[12px] font-semibold text-[var(--ink-primary)] hover:border-[#EA580C] hover:bg-[#EA580C]/10 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+            >
+              <span aria-hidden="true">📊</span>
+              <span className="hidden sm:inline">SIE Benchmark</span>
+            </button>
+
             {authUser && (
               <button
                 type="button"
@@ -4390,6 +4404,11 @@ export default function GaadiClearDashboard() {
         onDownload={(artifact, fileMeta, existingBlob) =>
           void handleDownloadDocument(artifact, fileMeta, existingBlob)
         }
+      />
+
+      <SieBenchmarkModal
+        open={showBenchmarkModal}
+        onClose={() => setShowBenchmarkModal(false)}
       />
 
       {/* Floating Bottom-Right Circular SIE 8-Model Diagnostics Icon & Popover */}

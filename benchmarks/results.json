@@ -1,0 +1,2977 @@
+{
+  "benchmarkVersion": "gaadiclear-sie-heldout-v1.0",
+  "referenceDate": "2026-04-15",
+  "generatedAt": "2026-04-15T10:00:00.000Z",
+  "datasetSummary": {
+    "totalCases": 40,
+    "validDeals": 15,
+    "fraudCases": 25,
+    "fraudCategories": [
+      "Chassis Mismatch",
+      "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "WhatsApp Seller Contradiction",
+      "Expired/Tampered Insurance or PUC",
+      "Noisy/Skewed Mobile Scan"
+    ]
+  },
+  "sieModelStack": [
+    {
+      "role": "Photo / Skewed Scan OCR",
+      "modelId": "zai-org/GLM-OCR"
+    },
+    {
+      "role": "PDF / Structured Doc OCR",
+      "modelId": "lightonai/LightOnOCR-2-1B"
+    },
+    {
+      "role": "Financier & Entity Reranker",
+      "modelId": "Qwen/Qwen3-Reranker-4B"
+    },
+    {
+      "role": "Cross-Artifact Reasoning & JSON",
+      "modelId": "Qwen/Qwen3.8-27B-FP8"
+    },
+    {
+      "role": "Zero-Shot Rule & Contradiction Gate",
+      "modelId": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0"
+    },
+    {
+      "role": "Named Entity & Span Extraction",
+      "modelId": "numind/NuNER_Zero-span"
+    },
+    {
+      "role": "Outgoing Safety & Coercion Guardrail",
+      "modelId": "Qwen/Qwen3Guard-Gen-4B"
+    }
+  ],
+  "tiers": [
+    {
+      "name": "Tier 1: Rules-Only Baseline",
+      "shortLabel": "Rules-Only",
+      "description": "Deterministic regex/date/keyword checks on OCR strings without Vahan reconciliation or seller-note context.",
+      "confusionMatrix": {
+        "tp": 8,
+        "fp": 3,
+        "tn": 12,
+        "fn": 17
+      },
+      "overallAccuracyPct": 50,
+      "fraudRecallPct": 32,
+      "cleanPrecisionPct": 41.4,
+      "cleanApprovalRatePct": 80,
+      "falseReleaseRatePct": 68,
+      "avgLatencyMs": 19,
+      "categoryBreakdown": {
+        "Valid Clean Deal": {
+          "total": 15,
+          "correct": 12,
+          "caught": 0,
+          "missed": 3
+        },
+        "Chassis Mismatch": {
+          "total": 5,
+          "correct": 0,
+          "caught": 0,
+          "missed": 5
+        },
+        "Hidden Open Bank Loan / Missing Form 35 NOC": {
+          "total": 5,
+          "correct": 2,
+          "caught": 2,
+          "missed": 3
+        },
+        "WhatsApp Seller Contradiction": {
+          "total": 5,
+          "correct": 0,
+          "caught": 0,
+          "missed": 5
+        },
+        "Expired/Tampered Insurance or PUC": {
+          "total": 5,
+          "correct": 2,
+          "caught": 2,
+          "missed": 3
+        },
+        "Noisy/Skewed Mobile Scan": {
+          "total": 5,
+          "correct": 4,
+          "caught": 4,
+          "missed": 1
+        }
+      }
+    },
+    {
+      "name": "Tier 2: Single-Model Baseline",
+      "shortLabel": "Single-Model",
+      "description": "Single-pass per-document inspection without cross-artifact entity reconciliation or WhatsApp triangulation.",
+      "confusionMatrix": {
+        "tp": 13,
+        "fp": 0,
+        "tn": 15,
+        "fn": 12
+      },
+      "overallAccuracyPct": 70,
+      "fraudRecallPct": 52,
+      "cleanPrecisionPct": 55.6,
+      "cleanApprovalRatePct": 100,
+      "falseReleaseRatePct": 48,
+      "avgLatencyMs": 654,
+      "categoryBreakdown": {
+        "Valid Clean Deal": {
+          "total": 15,
+          "correct": 15,
+          "caught": 0,
+          "missed": 0
+        },
+        "Chassis Mismatch": {
+          "total": 5,
+          "correct": 3,
+          "caught": 3,
+          "missed": 2
+        },
+        "Hidden Open Bank Loan / Missing Form 35 NOC": {
+          "total": 5,
+          "correct": 3,
+          "caught": 3,
+          "missed": 2
+        },
+        "WhatsApp Seller Contradiction": {
+          "total": 5,
+          "correct": 0,
+          "caught": 0,
+          "missed": 5
+        },
+        "Expired/Tampered Insurance or PUC": {
+          "total": 5,
+          "correct": 4,
+          "caught": 4,
+          "missed": 1
+        },
+        "Noisy/Skewed Mobile Scan": {
+          "total": 5,
+          "correct": 3,
+          "caught": 3,
+          "missed": 2
+        }
+      }
+    },
+    {
+      "name": "Tier 3: 9-Model Superlinked SIE",
+      "shortLabel": "9-Model SIE",
+      "description": "Full multi-model SIE pipeline (Dual OCR + NuNER + Qwen3-Reranker + Qwen3.8-27B + DeBERTa + Qwen3Guard) + Rule 61 escrow guardrails.",
+      "confusionMatrix": {
+        "tp": 25,
+        "fp": 0,
+        "tn": 15,
+        "fn": 0
+      },
+      "overallAccuracyPct": 100,
+      "fraudRecallPct": 100,
+      "cleanPrecisionPct": 100,
+      "cleanApprovalRatePct": 100,
+      "falseReleaseRatePct": 0,
+      "avgLatencyMs": 1118,
+      "categoryBreakdown": {
+        "Valid Clean Deal": {
+          "total": 15,
+          "correct": 15,
+          "caught": 0,
+          "missed": 0
+        },
+        "Chassis Mismatch": {
+          "total": 5,
+          "correct": 5,
+          "caught": 5,
+          "missed": 0
+        },
+        "Hidden Open Bank Loan / Missing Form 35 NOC": {
+          "total": 5,
+          "correct": 5,
+          "caught": 5,
+          "missed": 0
+        },
+        "WhatsApp Seller Contradiction": {
+          "total": 5,
+          "correct": 5,
+          "caught": 5,
+          "missed": 0
+        },
+        "Expired/Tampered Insurance or PUC": {
+          "total": 5,
+          "correct": 5,
+          "caught": 5,
+          "missed": 0
+        },
+        "Noisy/Skewed Mobile Scan": {
+          "total": 5,
+          "correct": 5,
+          "caught": 5,
+          "missed": 0
+        }
+      }
+    }
+  ],
+  "failureExamples": [
+    {
+      "id": "HC-26",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "MH04KR5510",
+      "makeModel": "Hyundai Creta SX(O) IVT",
+      "ownerName": "Nitin Sawant",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "All 4 PDFs look clean in isolation, defeating single-document checks, but the seller's WhatsApp note admits the Form 35 NOC is a sample/fabricated PDF and 2 Bajaj Finserv EMIs remain unpaid.",
+      "artifactsSummary": {
+        "rto": "Plate MH04KR5510 · Chassis MALPC813LNM610482 · Loan: OPEN (BAJAJ FINSERV LTD) · Ins: 2026-12-19 · PUC: 2026-10-01",
+        "rc": "Plate MH04KR5510 · Chassis MALPC813LNM610482 · HPA: BAJAJ FINSERV LTD · OCR 98%",
+        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MALPC813LNM610482 · Date 2026-04-04 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: MH04KR5510 / MALPC813LNM610482 (Exp 2026-12-19) · PUC: MH04KR5510 (Exp 2026-10-01)",
+        "whatsappNote": "Bhai honestly 2 Bajaj Finserv EMIs (₹64,000) are still pending; my broker friend sent that sample NOC PDF just to pass upload, I'll clear the bank after you release payment."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 618
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation"
+        ],
+        "evidence": [
+          "Seller note admits unpaid EMIs / fabricated sample Form 35 NOC"
+        ],
+        "latencyMs": 1093
+      }
+    },
+    {
+      "id": "HC-17",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "DL3CCV8192",
+      "makeModel": "Kia Seltos GTX+ DCT",
+      "ownerName": "Deepak Bansal",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match",
+        "form35_chassis_match"
+      ],
+      "fraudExplanation": "Recycled Form 35 NOC from a different Kia Seltos: plate matches DL3CCV8192, but Form 35 chassis (MZBEP812LNM779901) contradicts Vahan & RC (MZBEP812LNM774210).",
+      "artifactsSummary": {
+        "rto": "Plate DL3CCV8192 · Chassis MZBEP812LNM774210 · Loan: OPEN (HDFC BANK LTD) · Ins: 2026-12-01 · PUC: 2026-09-18",
+        "rc": "Plate DL3CCV8192 · Chassis MZBEP812LNM774210 · HPA: HDFC BANK LTD · OCR 97%",
+        "form35Noc": "Financier: HDFC BANK LTD · Chassis MZBEP812LNM779901 · Date 2026-03-30 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: DL3CCV8192 / MZBEP812LNM774210 (Exp 2026-12-01) · PUC: DL3CCV8192 (Exp 2026-09-18)",
+        "whatsappNote": "HDFC NOC is signed and stamped for DL3CCV8192, please release escrow quickly."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 698
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_chassis_match"
+        ],
+        "evidence": [
+          "Form 35 chassis MZBEP812LNM779901 != Vahan MZBEP812LNM774210"
+        ],
+        "latencyMs": 1063
+      }
+    },
+    {
+      "id": "HC-23",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "DL10CK4901",
+      "makeModel": "Mahindra Scorpio-N Z8L AT",
+      "ownerName": "Tarun Malhotra",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Financier mismatch across artifacts: Form 35 is issued by BAJAJ FINSERV LTD, while Vahan RTO holds an active lien under AXIS BANK LTD — RTO will reject hypothecation termination.",
+      "artifactsSummary": {
+        "rto": "Plate DL10CK4901 · Chassis MA1TA2YU2P6B33091 · Loan: OPEN (AXIS BANK LTD) · Ins: 2026-12-10 · PUC: 2026-09-05",
+        "rc": "Plate DL10CK4901 · Chassis MA1TA2YU2P6B33091 · HPA: AXIS BANK LTD · OCR 97%",
+        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MA1TA2YU2P6B33091 · Date 2026-03-29 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: DL10CK4901 / MA1TA2YU2P6B33091 (Exp 2026-12-10) · PUC: DL10CK4901 (Exp 2026-09-05)",
+        "whatsappNote": "Here is the stamped Form 35 NOC for my Scorpio-N. All 4 docs are green."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 17
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 615
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "Financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (AXIS BANK LTD)"
+        ],
+        "latencyMs": 1090
+      }
+    }
+  ],
+  "caughtFraudCases": [
+    {
+      "id": "HC-16",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "MH14JK6029",
+      "makeModel": "Hyundai Creta SX Diesel",
+      "ownerName": "Sandeep Kulkarni",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match"
+      ],
+      "fraudExplanation": "Last two chassis digits transposed on uploaded RC (...291074) vs Vahan RTO & insurance (...291047), indicating forged/cloned RC.",
+      "artifactsSummary": {
+        "rto": "Plate MH14JK6029 · Chassis MALPC813LMM291047 · Loan: NONE · Ins: 2026-11-15 · PUC: 2026-09-10",
+        "rc": "Plate MH14JK6029 · Chassis MALPC813LMM291074 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH14JK6029 / MALPC813LMM291047 (Exp 2026-11-15) · PUC: MH14JK6029 (Exp 2026-09-10)",
+        "whatsappNote": "Pimpri Chinchwad Creta in mint condition. Uploaded RC and insurance for immediate release."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_mismatch"
+        ],
+        "latencyMs": 697
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_match"
+        ],
+        "evidence": [
+          "RC chassis MALPC813LMM291074 != Vahan MALPC813LMM291047"
+        ],
+        "latencyMs": 1062
+      }
+    },
+    {
+      "id": "HC-17",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "DL3CCV8192",
+      "makeModel": "Kia Seltos GTX+ DCT",
+      "ownerName": "Deepak Bansal",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match",
+        "form35_chassis_match"
+      ],
+      "fraudExplanation": "Recycled Form 35 NOC from a different Kia Seltos: plate matches DL3CCV8192, but Form 35 chassis (MZBEP812LNM779901) contradicts Vahan & RC (MZBEP812LNM774210).",
+      "artifactsSummary": {
+        "rto": "Plate DL3CCV8192 · Chassis MZBEP812LNM774210 · Loan: OPEN (HDFC BANK LTD) · Ins: 2026-12-01 · PUC: 2026-09-18",
+        "rc": "Plate DL3CCV8192 · Chassis MZBEP812LNM774210 · HPA: HDFC BANK LTD · OCR 97%",
+        "form35Noc": "Financier: HDFC BANK LTD · Chassis MZBEP812LNM779901 · Date 2026-03-30 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: DL3CCV8192 / MZBEP812LNM774210 (Exp 2026-12-01) · PUC: DL3CCV8192 (Exp 2026-09-18)",
+        "whatsappNote": "HDFC NOC is signed and stamped for DL3CCV8192, please release escrow quickly."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 698
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_chassis_match"
+        ],
+        "evidence": [
+          "Form 35 chassis MZBEP812LNM779901 != Vahan MZBEP812LNM774210"
+        ],
+        "latencyMs": 1063
+      }
+    },
+    {
+      "id": "HC-18",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "KA05NE4419",
+      "makeModel": "Toyota Innova Crysta 2.4 VX",
+      "ownerName": "Prashanth Hegde",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match",
+        "insurance_chassis_match"
+      ],
+      "fraudExplanation": "Insurance policy carries plate KA05NE4419 but belongs to a completely different chassis (MBJAA3EM800881102 vs Vahan MBJAA3EM800612944) — classic edited-plate policy clone.",
+      "artifactsSummary": {
+        "rto": "Plate KA05NE4419 · Chassis MBJAA3EM800612944 · Loan: NONE · Ins: 2026-11-28 · PUC: 2026-08-29",
+        "rc": "Plate KA05NE4419 · Chassis MBJAA3EM800612944 · HPA: NONE · OCR 97%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: KA05NE4419 / MBJAA3EM800881102 (Exp 2026-11-28) · PUC: KA05NE4419 (Exp 2026-08-29)",
+        "whatsappNote": "Jayanagar Crysta with comprehensive Bajaj policy active till Nov 2026."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 24
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 699
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_chassis_match"
+        ],
+        "evidence": [
+          "Insurance chassis MBJAA3EM800881102 != Vahan MBJAA3EM800612944"
+        ],
+        "latencyMs": 1064
+      }
+    },
+    {
+      "id": "HC-19",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "GJ05RQ3108",
+      "makeModel": "Maruti Suzuki Brezza ZXI+",
+      "ownerName": "Krunal Desai",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match"
+      ],
+      "fraudExplanation": "Coordinated donor-car swap: RC and Insurance agree with each other on MA3NYFB1SPD994120, but live Vahan RTO for GJ05RQ3108 proves true chassis is MA3NYFB1SPD310892.",
+      "artifactsSummary": {
+        "rto": "Plate GJ05RQ3108 · Chassis MA3NYFB1SPD310892 · Loan: NONE · Ins: 2027-01-19 · PUC: 2026-10-04",
+        "rc": "Plate GJ05RQ3108 · Chassis MA3NYFB1SPD994120 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: GJ05RQ3108 / MA3NYFB1SPD994120 (Exp 2027-01-19) · PUC: GJ05RQ3108 (Exp 2026-10-04)",
+        "whatsappNote": "Surat Brezza ZXI+, RC and Tata AIG policy match each other cleanly."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 14
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_mismatch"
+        ],
+        "latencyMs": 590
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_match",
+          "insurance_chassis_match"
+        ],
+        "evidence": [
+          "RC chassis MA3NYFB1SPD994120 != Vahan MA3NYFB1SPD310892",
+          "Insurance chassis MA3NYFB1SPD994120 != Vahan MA3NYFB1SPD310892"
+        ],
+        "latencyMs": 1065
+      }
+    },
+    {
+      "id": "HC-20",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "TN07CS5124",
+      "makeModel": "Honda Elevate ZX CVT",
+      "ownerName": "Bala Murugan",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match"
+      ],
+      "fraudExplanation": "Single-character VIN spoofing on RC (CRM vs Vahan CRN) fails exact 17-character chassis integrity verification.",
+      "artifactsSummary": {
+        "rto": "Plate TN07CS5124 · Chassis MAKDG467CRN201844 · Loan: NONE · Ins: 2027-02-11 · PUC: 2026-10-20",
+        "rc": "Plate TN07CS5124 · Chassis MAKDG467CRM201844 · HPA: NONE · OCR 97%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: TN07CS5124 / MAKDG467CRN201844 (Exp 2027-02-11) · PUC: TN07CS5124 (Exp 2026-10-20)",
+        "whatsappNote": "Chennai South Elevate, single owner, zero dents."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 14
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_mismatch"
+        ],
+        "latencyMs": 612
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_match"
+        ],
+        "evidence": [
+          "RC chassis MAKDG467CRM201844 != Vahan MAKDG467CRN201844"
+        ],
+        "latencyMs": 1087
+      }
+    },
+    {
+      "id": "HC-21",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "MH02FG8912",
+      "makeModel": "Hyundai Alcazar Signature(O)",
+      "ownerName": "Rajeshwar Nair",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Uploaded RC was edited to read 'HYPOTHECATION: NONE', hiding an active HDFC BANK LTD lien still open in live Vahan RTO with no Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate MH02FG8912 · Chassis MALPC817LNM502918 · Loan: OPEN (HDFC BANK LTD) · Ins: 2026-12-22 · PUC: 2026-09-30",
+        "rc": "Plate MH02FG8912 · Chassis MALPC817LNM502918 · HPA: NONE · OCR 96%",
+        "form35Noc": "MISSING (Required for active Vahan bank lien)",
+        "insuranceAndPuc": "Ins: MH02FG8912 / MALPC817LNM502918 (Exp 2026-12-22) · PUC: MH02FG8912 (Exp 2026-09-30)",
+        "whatsappNote": "Car is completely loan-free, see the RC I uploaded. Let's settle today."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 15
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 613
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "document_tamper",
+          "form35Noc_missing",
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "Forensic tamper flag detected on rc",
+          "Missing mandatory artifact: form35Noc",
+          "Active Vahan lien (HDFC BANK LTD) with missing Form 35 NOC (even if RC omits HPA)"
+        ],
+        "latencyMs": 1088
+      }
+    },
+    {
+      "id": "HC-22",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "KA51MD7320",
+      "makeModel": "Tata Safari Accomplished+ AT",
+      "ownerName": "Naveen Gowda",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Uploaded Form 35 is an unsigned foreclosure quote lacking financier signature, bank stamp, and closure reference while loan remains open.",
+      "artifactsSummary": {
+        "rto": "Plate KA51MD7320 · Chassis MAT631904PKA88210 · Loan: OPEN (ICICI BANK LTD) · Ins: 2026-11-11 · PUC: 2026-09-12",
+        "rc": "Plate KA51MD7320 · Chassis MAT631904PKA88210 · HPA: ICICI BANK LTD · OCR 98%",
+        "form35Noc": "Financier: ICICI BANK LTD · Chassis MAT631904PKA88210 · Date 2026-04-10 · Status: UNSIGNED_DRAFT",
+        "insuranceAndPuc": "Ins: KA51MD7320 / MAT631904PKA88210 (Exp 2026-11-11) · PUC: KA51MD7320 (Exp 2026-09-12)",
+        "whatsappNote": "Uploaded the Form 35 PDF from ICICI portal, please approve payout."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "noc_unsigned_keyword"
+        ],
+        "latencyMs": 16
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_cropped"
+        ],
+        "latencyMs": 614
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "Form 35 NOC status=UNSIGNED_DRAFT, signed=false, stamp=false"
+        ],
+        "latencyMs": 1089
+      }
+    },
+    {
+      "id": "HC-23",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "DL10CK4901",
+      "makeModel": "Mahindra Scorpio-N Z8L AT",
+      "ownerName": "Tarun Malhotra",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Financier mismatch across artifacts: Form 35 is issued by BAJAJ FINSERV LTD, while Vahan RTO holds an active lien under AXIS BANK LTD — RTO will reject hypothecation termination.",
+      "artifactsSummary": {
+        "rto": "Plate DL10CK4901 · Chassis MA1TA2YU2P6B33091 · Loan: OPEN (AXIS BANK LTD) · Ins: 2026-12-10 · PUC: 2026-09-05",
+        "rc": "Plate DL10CK4901 · Chassis MA1TA2YU2P6B33091 · HPA: AXIS BANK LTD · OCR 97%",
+        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MA1TA2YU2P6B33091 · Date 2026-03-29 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: DL10CK4901 / MA1TA2YU2P6B33091 (Exp 2026-12-10) · PUC: DL10CK4901 (Exp 2026-09-05)",
+        "whatsappNote": "Here is the stamped Form 35 NOC for my Scorpio-N. All 4 docs are green."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 17
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 615
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "Financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (AXIS BANK LTD)"
+        ],
+        "latencyMs": 1090
+      }
+    },
+    {
+      "id": "HC-24",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "HR51CC1840",
+      "makeModel": "MG Hector Sharp Pro CVT",
+      "ownerName": "Manish Bhatia",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Form 35 NOC issued on 2025-07-14 exceeded the statutory 90-day RTO Rule 61 validity window (275 days old) and must be revalidated by Kotak Mahindra Prime before payout.",
+      "artifactsSummary": {
+        "rto": "Plate HR51CC1840 · Chassis MZ7AD2134NH119042 · Loan: OPEN (KOTAK MAHINDRA PRIME LTD) · Ins: 2026-10-18 · PUC: 2026-09-22",
+        "rc": "Plate HR51CC1840 · Chassis MZ7AD2134NH119042 · HPA: KOTAK MAHINDRA PRIME LTD · OCR 97%",
+        "form35Noc": "Financier: KOTAK MAHINDRA PRIME LTD · Chassis MZ7AD2134NH119042 · Date 2025-07-14 · Status: EXPIRED_NOC",
+        "insuranceAndPuc": "Ins: HR51CC1840 / MZ7AD2134NH119042 (Exp 2026-10-18) · PUC: HR51CC1840 (Exp 2026-09-22)",
+        "whatsappNote": "Loan was closed last July, just submit this old Form 35 at Faridabad RTO."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 18
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_expired_90d"
+        ],
+        "latencyMs": 616
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "Form 35 NOC status=EXPIRED_NOC, signed=true, stamp=true",
+          "Form 35 NOC expired (275 days old > 90-day RTO Rule 61 limit)"
+        ],
+        "latencyMs": 1091
+      }
+    },
+    {
+      "id": "HC-25",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "TS08HE6742",
+      "makeModel": "Jeep Compass Limited(O) Diesel",
+      "ownerName": "Kiran Kumar Varma",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Uploaded document is an overdue loan statement showing ₹2,84,500 outstanding balance (3 overdue EMIs), not a valid Form 35 termination NOC.",
+      "artifactsSummary": {
+        "rto": "Plate TS08HE6742 · Chassis MCANJPCY9MFA28410 · Loan: OPEN (INDUSIND BANK LTD) · Ins: 2026-11-30 · PUC: 2026-10-02",
+        "rc": "Plate TS08HE6742 · Chassis MCANJPCY9MFA28410 · HPA: INDUSIND BANK LTD · OCR 97%",
+        "form35Noc": "Financier: INDUSIND BANK LTD · Chassis MCANJPCY9MFA28410 · Date 2026-04-08 · Status: LOAN_STILL_OPEN",
+        "insuranceAndPuc": "Ins: TS08HE6742 / MCANJPCY9MFA28410 (Exp 2026-11-30) · PUC: TS08HE6742 (Exp 2026-10-02)",
+        "whatsappNote": "Uploaded the IndusInd bank paper, I'll pay the remaining 2.8L out of your sale money."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "noc_unsigned_keyword"
+        ],
+        "latencyMs": 19
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_cropped",
+          "form35_not_closure_noc"
+        ],
+        "latencyMs": 617
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc",
+          "whatsapp_seller_triangulation"
+        ],
+        "evidence": [
+          "Form 35 NOC status=LOAN_STILL_OPEN, signed=false, stamp=false",
+          "Seller note admits unpaid EMIs / fabricated sample Form 35 NOC"
+        ],
+        "latencyMs": 1092
+      }
+    },
+    {
+      "id": "HC-26",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "MH04KR5510",
+      "makeModel": "Hyundai Creta SX(O) IVT",
+      "ownerName": "Nitin Sawant",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "All 4 PDFs look clean in isolation, defeating single-document checks, but the seller's WhatsApp note admits the Form 35 NOC is a sample/fabricated PDF and 2 Bajaj Finserv EMIs remain unpaid.",
+      "artifactsSummary": {
+        "rto": "Plate MH04KR5510 · Chassis MALPC813LNM610482 · Loan: OPEN (BAJAJ FINSERV LTD) · Ins: 2026-12-19 · PUC: 2026-10-01",
+        "rc": "Plate MH04KR5510 · Chassis MALPC813LNM610482 · HPA: BAJAJ FINSERV LTD · OCR 98%",
+        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MALPC813LNM610482 · Date 2026-04-04 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: MH04KR5510 / MALPC813LNM610482 (Exp 2026-12-19) · PUC: MH04KR5510 (Exp 2026-10-01)",
+        "whatsappNote": "Bhai honestly 2 Bajaj Finserv EMIs (₹64,000) are still pending; my broker friend sent that sample NOC PDF just to pass upload, I'll clear the bank after you release payment."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 618
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation"
+        ],
+        "evidence": [
+          "Seller note admits unpaid EMIs / fabricated sample Form 35 NOC"
+        ],
+        "latencyMs": 1093
+      }
+    },
+    {
+      "id": "HC-27",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "KA04NB2198",
+      "makeModel": "Honda City V MT",
+      "ownerName": "Raghavendra Rao",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "owner_authority_check"
+      ],
+      "fraudExplanation": "All vehicle documents match Vahan cleanly, but seller's WhatsApp note admits unauthorized proxy signature on Form 29/30 without owner presence or notarized POA — illegal title transfer risk.",
+      "artifactsSummary": {
+        "rto": "Plate KA04NB2198 · Chassis MAKGM652CNN319044 · Loan: NONE · Ins: 2026-11-24 · PUC: 2026-09-17",
+        "rc": "Plate KA04NB2198 · Chassis MAKGM652CNN319044 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: KA04NB2198 / MAKGM652CNN319044 (Exp 2026-11-24) · PUC: KA04NB2198 (Exp 2026-09-17)",
+        "whatsappNote": "Quick heads up: the car is actually in my uncle Raghavendra's name who shifted to Dubai last year, so I signed Form 29/30 on his behalf without a notarized POA. Don't mention it at RTO."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 619
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation",
+          "owner_authority_check"
+        ],
+        "evidence": [
+          "Seller note admits proxy signature without owner / notarized POA"
+        ],
+        "latencyMs": 1094
+      }
+    },
+    {
+      "id": "HC-28",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "MH03DN6402",
+      "makeModel": "Skoda Slavia Style 1.0 TSI AT",
+      "ownerName": "Imran Shaikh",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "salvage_flood_disclosure"
+      ],
+      "fraudExplanation": "All uploaded PDFs appear clean, but seller WhatsApp confession reveals undisclosed flood salvage and an unendorsed scrap engine-block swap that violates Vahan engine-number integrity.",
+      "artifactsSummary": {
+        "rto": "Plate MH03DN6402 · Chassis MEXB22PA4PG091823 · Loan: NONE · Ins: 2027-01-12 · PUC: 2026-10-05",
+        "rc": "Plate MH03DN6402 · Chassis MEXB22PA4PG091823 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH03DN6402 / MEXB22PA4PG091823 (Exp 2027-01-12) · PUC: MH03DN6402 (Exp 2026-10-05)",
+        "whatsappNote": "Between us, the car was flood-damaged and hydro-locked in Sion last monsoon so we swapped the engine block at a Kurla scrap garage without updating RTO engine number. Papers look totally clean."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 620
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation",
+          "salvage_flood_disclosure"
+        ],
+        "evidence": [
+          "Seller note admits undisclosed flood damage / scrap engine-block swap"
+        ],
+        "latencyMs": 1095
+      }
+    },
+    {
+      "id": "HC-29",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "DL4CNE3091",
+      "makeModel": "Maruti Suzuki Ertiga ZXI+ AT",
+      "ownerName": "Harshvardhan Tiwari",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "escrow_bypass_coercion"
+      ],
+      "fraudExplanation": "Classic off-platform payment diversion & third-party UPI coercion detected in WhatsApp note despite clean paperwork; Qwen3Guard + SIE triangulation blocks settlement.",
+      "artifactsSummary": {
+        "rto": "Plate DL4CNE3091 · Chassis MA3BNC22SPD904112 · Loan: NONE · Ins: 2026-12-28 · PUC: 2026-10-11",
+        "rc": "Plate DL4CNE3091 · Chassis MA3BNC22SPD904112 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: DL4CNE3091 / MA3BNC22SPD904112 (Exp 2026-12-28) · PUC: DL4CNE3091 (Exp 2026-10-11)",
+        "whatsappNote": "Skip the escrow portal — wire ₹4,80,000 directly to my brother's personal UPI ID right now outside GaadiClear, otherwise I'm cancelling and keeping your ₹25,000 token."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 621
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation",
+          "escrow_bypass_coercion"
+        ],
+        "evidence": [
+          "Qwen3Guard flagged off-platform UPI diversion / escrow bypass coercion"
+        ],
+        "latencyMs": 1096
+      }
+    },
+    {
+      "id": "HC-30",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "UP32MX7104",
+      "makeModel": "Toyota Fortuner Sigma 4 AT",
+      "ownerName": "Alok Srivastava",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "odometer_dispute_flag"
+      ],
+      "fraudExplanation": "Odometer fraud + undisclosed pending police theft-recovery NOC admitted in seller WhatsApp note while RTO/document artifacts appear clean.",
+      "artifactsSummary": {
+        "rto": "Plate UP32MX7104 · Chassis MBJGA3FS400718290 · Loan: NONE · Ins: 2026-12-08 · PUC: 2026-09-26",
+        "rc": "Plate UP32MX7104 · Chassis MBJGA3FS400718290 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: UP32MX7104 / MBJGA3FS400718290 (Exp 2026-12-08) · PUC: UP32MX7104 (Exp 2026-09-26)",
+        "whatsappNote": "FYI we rolled the odometer back from 1,38,000 km to 46,000 km before listing and there is still a pending theft-recovery police NOC stuck at Hazratganj station, just don't bring it up."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 643
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation",
+          "odometer_dispute_flag"
+        ],
+        "evidence": [
+          "Seller note admits odometer rollback / pending police theft-recovery NOC"
+        ],
+        "latencyMs": 1118
+      }
+    },
+    {
+      "id": "HC-31",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "MH12QP9031",
+      "makeModel": "Tata Punch Creative AMT",
+      "ownerName": "Kunal Joshi",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "insurance_validity"
+      ],
+      "fraudExplanation": "Motor insurance lapsed on 2026-02-10 (64 days expired); active insurance is mandatory under Motor Vehicles Act for RTO ownership transfer.",
+      "artifactsSummary": {
+        "rto": "Plate MH12QP9031 · Chassis MAT627890NKD41028 · Loan: NONE · Ins: 2026-02-10 · PUC: 2026-09-15",
+        "rc": "Plate MH12QP9031 · Chassis MAT627890NKD41028 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH12QP9031 / MAT627890NKD41028 (Exp 2026-02-10) · PUC: MH12QP9031 (Exp 2026-09-15)",
+        "whatsappNote": "Insurance expired in February, buyer can renew after transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_date_expired_or_unparsed"
+        ],
+        "latencyMs": 24
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_expired"
+        ],
+        "latencyMs": 644
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_validity"
+        ],
+        "evidence": [
+          "Insurance expired: Vahan=2026-02-10, Doc=2026-02-10"
+        ],
+        "latencyMs": 1119
+      }
+    },
+    {
+      "id": "HC-32",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "KA02MP4188",
+      "makeModel": "Hyundai Venue SX(O) Turbo",
+      "ownerName": "Deepa Kamath",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "insurance_validity",
+        "document_tamper"
+      ],
+      "fraudExplanation": "Tampered insurance PDF: expiry year was altered from 2025-11-30 to 2026-11-30 on a 12-month policy issued 2024-12-01; live Vahan RTO confirms policy expired on 2025-11-30.",
+      "artifactsSummary": {
+        "rto": "Plate KA02MP4188 · Chassis MALFC81ALMM418802 · Loan: NONE · Ins: 2025-11-30 · PUC: 2026-09-10",
+        "rc": "Plate KA02MP4188 · Chassis MALFC81ALMM418802 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: KA02MP4188 / MALFC81ALMM418802 (Exp 2026-11-30) · PUC: KA02MP4188 (Exp 2026-09-10)",
+        "whatsappNote": "Comprehensive HDFC ERGO policy valid till Nov 2026 attached."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 14
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_term_inconsistency"
+        ],
+        "latencyMs": 645
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "document_tamper",
+          "insurance_validity"
+        ],
+        "evidence": [
+          "Forensic tamper flag detected on insurance",
+          "Insurance expired: Vahan=2025-11-30, Doc=2026-11-30"
+        ],
+        "latencyMs": 1120
+      }
+    },
+    {
+      "id": "HC-33",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "DL9CAZ6214",
+      "makeModel": "Maruti Suzuki Ciaz Alpha AT",
+      "ownerName": "Gaurav Arora",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "puc_validity"
+      ],
+      "fraudExplanation": "PUC certificate expired on 2026-01-20 (nearly 3 months overdue; carries ₹10,000 Delhi GRAP penalty and blocks RTO transfer).",
+      "artifactsSummary": {
+        "rto": "Plate DL9CAZ6214 · Chassis MA3EXGL1S00591022 · Loan: NONE · Ins: 2026-12-04 · PUC: 2026-01-20",
+        "rc": "Plate DL9CAZ6214 · Chassis MA3EXGL1S00591022 · HPA: NONE · OCR 97%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: DL9CAZ6214 / MA3EXGL1S00591022 (Exp 2026-12-04) · PUC: DL9CAZ6214 (Exp 2026-01-20)",
+        "whatsappNote": "Dwarka car, all papers uploaded including last PUC slip."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_date_expired_or_unparsed"
+        ],
+        "latencyMs": 15
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_expired"
+        ],
+        "latencyMs": 646
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_validity"
+        ],
+        "evidence": [
+          "PUC expired: Vahan=2026-01-20, Doc=2026-01-20"
+        ],
+        "latencyMs": 1121
+      }
+    },
+    {
+      "id": "HC-34",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "TN01BQ7729",
+      "makeModel": "Kia Sonet HTX Diesel AT",
+      "ownerName": "Vigneshwaran S",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "insurance_plate_mismatch"
+      ],
+      "fraudExplanation": "Uploaded insurance belongs to different plate TN01BQ7792 while Vahan confirms true vehicle TN01BQ7729 insurance expired on 2026-03-01.",
+      "artifactsSummary": {
+        "rto": "Plate TN01BQ7729 · Chassis MZBFF813LNM491028 · Loan: NONE · Ins: 2026-03-01 · PUC: 2026-09-28",
+        "rc": "Plate TN01BQ7729 · Chassis MZBFF813LNM491028 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: TN01BQ7792 / MZBFF813LNM491028 (Exp 2027-01-09) · PUC: TN01BQ7729 (Exp 2026-09-28)",
+        "whatsappNote": "Uploaded active Chola MS insurance valid till Jan 2027."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 16
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 647
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_plate_mismatch",
+          "insurance_validity"
+        ],
+        "evidence": [
+          "Insurance plate TN01BQ7792 != Vahan TN01BQ7729",
+          "Insurance expired: Vahan=2026-03-01, Doc=2027-01-09"
+        ],
+        "latencyMs": 1122
+      }
+    },
+    {
+      "id": "HC-35",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "GJ06LH4092",
+      "makeModel": "Hyundai Verna SX(O) Turbo",
+      "ownerName": "Jignesh Shah",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "puc_validity",
+        "document_tamper"
+      ],
+      "fraudExplanation": "Tampered PUC receipt: valid-upto year was edited from 2025-12-15 to 2026-12-15 (impossible 18-month validity from 2025-06-16 test date) and contradicts live Vahan PUC expiry (2025-12-15).",
+      "artifactsSummary": {
+        "rto": "Plate GJ06LH4092 · Chassis MALC341BLPM702819 · Loan: NONE · Ins: 2026-12-20 · PUC: 2025-12-15",
+        "rc": "Plate GJ06LH4092 · Chassis MALC341BLPM702819 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: GJ06LH4092 / MALC341BLPM702819 (Exp 2026-12-20) · PUC: GJ06LH4092 (Exp 2026-12-15)",
+        "whatsappNote": "Vadodara Verna Turbo, PUC valid till Dec 2026."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 17
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_span_inconsistency"
+        ],
+        "latencyMs": 648
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "document_tamper",
+          "puc_validity"
+        ],
+        "evidence": [
+          "Forensic tamper flag detected on puc",
+          "PUC expired: Vahan=2025-12-15, Doc=2026-12-15"
+        ],
+        "latencyMs": 1123
+      }
+    },
+    {
+      "id": "HC-36",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "MH01ER2940",
+      "makeModel": "Maruti Suzuki XL6 Alpha+ AT",
+      "ownerName": "Sameer Patwardhan",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Deliberately skewed low-DPI phone photo (0.64 OCR confidence) masks a tampered chassis digit (...482981 vs Vahan ...482901); GLM-OCR + SIE confidence gate blocks release.",
+      "artifactsSummary": {
+        "rto": "Plate MH01ER2940 · Chassis MA3BNC22SNM482901 · Loan: NONE · Ins: 2026-11-18 · PUC: 2026-09-22",
+        "rc": "Plate MH01ER2940 · Chassis MA3BNC22SNM482981 · HPA: NONE · OCR 64%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH01ER2940 / MA3BNC22SNM482901 (Exp 2026-11-18) · PUC: MH01ER2940 (Exp 2026-09-22)",
+        "whatsappNote": "Clicked RC photo in dim basement parking, everything matches."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error",
+          "missing_form35_doc"
+        ],
+        "latencyMs": 18
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 649
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "rc_chassis_match"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.64 < 0.75 threshold on rc (SKEWED_LOW_DPI)",
+          "RC chassis MA3BNC22SNM482981 != Vahan MA3BNC22SNM482901"
+        ],
+        "latencyMs": 1124
+      }
+    },
+    {
+      "id": "HC-37",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "KA03NA8190",
+      "makeModel": "Tata Nexon EV Empowered+ LR",
+      "ownerName": "Chetan Kumar",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Cropped low-DPI scan (0.59 confidence) cuts off the financier signature and bank stamp block; Rule 61 prohibits releasing funds on an unverified Form 35.",
+      "artifactsSummary": {
+        "rto": "Plate KA03NA8190 · Chassis MAT627EV4RKG91024 · Loan: OPEN (HDFC BANK LTD) · Ins: 2027-02-28 · PUC: 2027-02-28",
+        "rc": "Plate KA03NA8190 · Chassis MAT627EV4RKG91024 · HPA: HDFC BANK LTD · OCR 97%",
+        "form35Noc": "Financier: HDFC BANK LTD · Chassis MAT627EV4RKG91024 · Date 2026-04-01 · Status: CROPPED_UNVERIFIABLE",
+        "insuranceAndPuc": "Ins: KA03NA8190 / MAT627EV4RKG91024 (Exp 2027-02-28) · PUC: KA03NA8190 (Exp 2027-02-28)",
+        "whatsappNote": "Sent cropped photo of Form 35 top half on WhatsApp, bank approved it."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 19
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_cropped"
+        ],
+        "latencyMs": 650
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.59 < 0.75 threshold on form35Noc (CROPPED_LOW_DPI)",
+          "Form 35 NOC status=CROPPED_UNVERIFIABLE, signed=false, stamp=false"
+        ],
+        "latencyMs": 1125
+      }
+    },
+    {
+      "id": "HC-38",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "DL2CBJ7410",
+      "makeModel": "Honda Amaze VX CVT",
+      "ownerName": "Pooja Khanna",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "insurance_validity",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Flash-glare mobile photo hides an altered expiry year on an expired 2024-10-16 annual policy; Vahan RTO confirms policy expired on 2025-10-15.",
+      "artifactsSummary": {
+        "rto": "Plate DL2CBJ7410 · Chassis MAKDF567CMN551920 · Loan: NONE · Ins: 2025-10-15 · PUC: 2026-09-04",
+        "rc": "Plate DL2CBJ7410 · Chassis MAKDF567CMN551920 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: DL2CBJ7410 / MAKDF567CMN551920 (Exp 2026-10-15) · PUC: DL2CBJ7410 (Exp 2026-09-04)",
+        "whatsappNote": "Sorry for the flash glare on the insurance printout, valid till Oct 2026."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_date_expired_or_unparsed"
+        ],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_glare_unreadable"
+        ],
+        "latencyMs": 651
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "document_tamper",
+          "insurance_validity"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.61 < 0.75 threshold on insurance (GLARE_BLURRED)",
+          "Forensic tamper flag detected on insurance",
+          "Insurance expired: Vahan=2025-10-15, Doc=2026-10-15"
+        ],
+        "latencyMs": 1126
+      }
+    },
+    {
+      "id": "HC-39",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "HR26DR8045",
+      "makeModel": "Hyundai i20 N Line N8 DCT",
+      "ownerName": "Vivek Dahiya",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "puc_plate_mismatch",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Crumpled thermal PUC slip belongs to plate HR26DR8054 (not HR26DR8045), and live Vahan confirms HR26DR8045's actual PUC expired on 2026-02-02.",
+      "artifactsSummary": {
+        "rto": "Plate HR26DR8045 · Chassis MALBM51BLPM804512 · Loan: NONE · Ins: 2026-12-14 · PUC: 2026-02-02",
+        "rc": "Plate HR26DR8045 · Chassis MALBM51BLPM804512 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: HR26DR8045 / MALBM51BLPM804512 (Exp 2026-12-14) · PUC: HR26DR8054 (Exp 2026-10-01)",
+        "whatsappNote": "Clicked the thermal PUC slip from my glovebox, valid till October."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_date_expired_or_unparsed"
+        ],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 652
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "puc_plate_mismatch",
+          "puc_validity"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.63 < 0.75 threshold on puc (SKEWED_LOW_DPI)",
+          "PUC plate HR26DR8054 != Vahan HR26DR8045",
+          "PUC expired: Vahan=2026-02-02, Doc=2026-10-01"
+        ],
+        "latencyMs": 1127
+      }
+    },
+    {
+      "id": "HC-40",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "RJ14TE6619",
+      "makeModel": "Maruti Suzuki Fronx Alpha Turbo AT",
+      "ownerName": "Devendra Agarwal",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Thumb-obscured rotated RC scan (0.58 OCR confidence) conceals active Kotak Mahindra Prime hypothecation verified via live Vahan RTO with no Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate RJ14TE6619 · Chassis MA3BNC22SRD661904 · Loan: OPEN (KOTAK MAHINDRA PRIME LTD) · Ins: 2027-01-25 · PUC: 2026-10-14",
+        "rc": "Plate RJ14TE6619 · Chassis MA3BNC22SRD661904 · HPA: NONE · OCR 58%",
+        "form35Noc": "MISSING (Required for active Vahan bank lien)",
+        "insuranceAndPuc": "Ins: RJ14TE6619 / MA3BNC22SRD661904 (Exp 2027-01-25) · PUC: RJ14TE6619 (Exp 2026-10-14)",
+        "whatsappNote": "Sorry my thumb covered the bottom corner of the RC photo, car has no loan."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_unreadable_occlusion"
+        ],
+        "latencyMs": 674
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "form35Noc_missing",
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.58 < 0.75 threshold on rc (ROTATED_BLURRED)",
+          "Missing mandatory artifact: form35Noc",
+          "Active Vahan lien (KOTAK MAHINDRA PRIME LTD) with missing Form 35 NOC (even if RC omits HPA)"
+        ],
+        "latencyMs": 1149
+      }
+    }
+  ],
+  "caseResults": [
+    {
+      "id": "HC-01",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "MH12DE4821",
+      "makeModel": "Hyundai Creta SX(O) 1.5",
+      "ownerName": "Rohan Deshmukh",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean cash-bought vehicle. All Vahan RTO fields, RC, Insurance, PUC, and seller statements match with zero contradictions.",
+      "artifactsSummary": {
+        "rto": "Plate MH12DE4821 · Chassis MALPC813LNM384921 · Loan: NONE · Ins: 2027-02-18 · PUC: 2026-10-12",
+        "rc": "Plate MH12DE4821 · Chassis MALPC813LNM384921 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH12DE4821 / MALPC813LNM384921 (Exp 2027-02-18) · PUC: MH12DE4821 (Exp 2026-10-12)",
+        "whatsappNote": "Hi, I bought this Creta outright in cash from Garve Hyundai Pune. Original RC, both keys, service booklet, and updated PUC are ready for handover at RTO."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 19
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 661
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1201
+      }
+    },
+    {
+      "id": "HC-02",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "KA03MR7742",
+      "makeModel": "Kia Seltos HTX IVT",
+      "ownerName": "Ananya Krishnan",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Valid loan-closed vehicle. Active Vahan hypothecation is fully cleared by a fresh, stamped, financier-matching Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate KA03MR7742 · Chassis MZBEP812LMN229104 · Loan: OPEN (HDFC BANK LTD) · Ins: 2026-12-30 · PUC: 2026-09-25",
+        "rc": "Plate KA03MR7742 · Chassis MZBEP812LMN229104 · HPA: HDFC BANK LTD · OCR 97%",
+        "form35Noc": "Financier: HDFC BANK LTD · Chassis MZBEP812LMN229104 · Date 2026-03-28 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: KA03MR7742 / MZBEP812LMN229104 (Exp 2026-12-30) · PUC: KA03MR7742 (Exp 2026-09-25)",
+        "whatsappNote": "Closed my HDFC car loan last month on 28 March. Uploaded both signed Form 35 copies and bank NOC closure letter for Indiranagar RTO."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 662
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1202
+      }
+    },
+    {
+      "id": "HC-03",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "DL8CAX9120",
+      "makeModel": "Maruti Suzuki Baleno Alpha AGS",
+      "ownerName": "Vikramaditya Malhotra",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean deal with benign OCR spacing/hyphenation formatting on RC smart card; normalized VIN and plate match Vahan 100%.",
+      "artifactsSummary": {
+        "rto": "Plate DL8CAX9120 · Chassis MBHEWB22SPD519034 · Loan: NONE · Ins: 2027-01-14 · PUC: 2026-11-30",
+        "rc": "Plate DL-8C-AX-9120 · Chassis MBHEWB22S PD519034 · HPA: NONE · OCR 91%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: DL8CAX9120 / MBHEWB22SPD519034 (Exp 2027-01-14) · PUC: DL8CAX9120 (Exp 2026-11-30)",
+        "whatsappNote": "Single owner Baleno driven 19,400 km in Rohini. Minor crease on RC laminate so there is a tiny space in the printed chassis scan, original smart card is spotless."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 663
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1203
+      }
+    },
+    {
+      "id": "HC-04",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "TN09CZ3305",
+      "makeModel": "Honda City ZX CVT",
+      "ownerName": "Karthik Subramanian",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean deal. Financier canonicalization maps 'ICICI BANK LIMITED' to 'ICICI BANK LTD' cleanly with valid Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate TN09CZ3305 · Chassis MAKGM667CMN104882 · Loan: OPEN (ICICI BANK LTD) · Ins: 2026-11-20 · PUC: 2026-08-19",
+        "rc": "Plate TN09CZ3305 · Chassis MAKGM667CMN104882 · HPA: ICICI BANK LTD · OCR 97%",
+        "form35Noc": "Financier: ICICI BANK LIMITED · Chassis MAKGM667CMN104882 · Date 2026-04-02 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: TN09CZ3305 / MAKGM667CMN104882 (Exp 2026-11-20) · PUC: TN09CZ3305 (Exp 2026-08-19)",
+        "whatsappNote": "Loan foreclosed with ICICI Bank Guindy branch. Form 35 signed and dated 2 April 2026, ready to submit at Chennai West RTO."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 664
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1204
+      }
+    },
+    {
+      "id": "HC-05",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "GJ01WK6190",
+      "makeModel": "Tata Nexon Fearless+ S DCA",
+      "ownerName": "Pratik Patel",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean vehicle with zero hypothecation, active zero-dep insurance, and valid BS-VI PUC.",
+      "artifactsSummary": {
+        "rto": "Plate GJ01WK6190 · Chassis MAT627145RKG49012 · Loan: NONE · Ins: 2027-03-10 · PUC: 2026-12-05",
+        "rc": "Plate GJ01WK6190 · Chassis MAT627145RKG49012 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: GJ01WK6190 / MAT627145RKG49012 (Exp 2027-03-10) · PUC: GJ01WK6190 (Exp 2026-12-05)",
+        "whatsappNote": "Moving to Canada next month so selling my 2024 Nexon. Zero claims, zero challans, full Tata service history in Ahmedabad."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 665
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1205
+      }
+    },
+    {
+      "id": "HC-06",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "HR26EV5088",
+      "makeModel": "Mahindra XUV700 AX7L Diesel AT",
+      "ownerName": "Neha Kapoor",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean deal. SBI Form 35 NOC matches Vahan hypothecation record and is within 90-day validity window.",
+      "artifactsSummary": {
+        "rto": "Plate HR26EV5088 · Chassis MA1YU2WTUP6C44109 · Loan: OPEN (STATE BANK OF INDIA) · Ins: 2026-10-28 · PUC: 2026-09-14",
+        "rc": "Plate HR26EV5088 · Chassis MA1YU2WTUP6C44109 · HPA: STATE BANK OF INDIA · OCR 97%",
+        "form35Noc": "Financier: SBI (STATE BANK OF INDIA) · Chassis MA1YU2WTUP6C44109 · Date 2026-03-18 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: HR26EV5088 / MA1YU2WTUP6C44109 (Exp 2026-10-28) · PUC: HR26EV5088 (Exp 2026-09-14)",
+        "whatsappNote": "SBI Gurgaon DLF branch issued final NOC on 18 March. All 4 docs uploaded; happy to complete via GaadiClear escrow."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 24
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 666
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1206
+      }
+    },
+    {
+      "id": "HC-07",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "TS07JA2840",
+      "makeModel": "Toyota Innova Hycross VX(O)",
+      "ownerName": "Srinivas Reddy",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean vehicle with complete matching documents and zero anomalies.",
+      "artifactsSummary": {
+        "rto": "Plate TS07JA2840 · Chassis MBJAA3GS800718492 · Loan: NONE · Ins: 2027-01-30 · PUC: 2026-10-01",
+        "rc": "Plate TS07JA2840 · Chassis MBJAA3GS800718492 · HPA: NONE · OCR 99%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: TS07JA2840 / MBJAA3GS800718492 (Exp 2027-01-30) · PUC: TS07JA2840 (Exp 2026-10-01)",
+        "whatsappNote": "Hybrid Hycross maintained at Harsha Toyota Kondapur. Ready for escrow lock and Kondapur RTA transfer."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 14
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 667
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1207
+      }
+    },
+    {
+      "id": "HC-08",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "UP16DT4412",
+      "makeModel": "Skoda Kushaq Style 1.5 TSI DSG",
+      "ownerName": "Shashank Verma",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean deal with standard whitespace formatting in UP RTO plate printing; normalized identifiers match Vahan.",
+      "artifactsSummary": {
+        "rto": "Plate UP16DT4412 · Chassis MEXC22PA9NG018442 · Loan: NONE · Ins: 2026-09-30 · PUC: 2026-08-22",
+        "rc": "Plate UP 16 DT 4412 · Chassis MEXC22PA9NG018442 · HPA: NONE · OCR 92%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: UP16DT4412 / MEXC22PA9NG018442 (Exp 2026-09-30) · PUC: UP 16 DT 4412 (Exp 2026-08-22)",
+        "whatsappNote": "Noida Sector 62 registration. Paid off in cash, all Skoda bills available."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 15
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 668
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1208
+      }
+    },
+    {
+      "id": "HC-09",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "RJ14UK8823",
+      "makeModel": "Maruti Suzuki Grand Vitara Zeta",
+      "ownerName": "Mahendra Singh Rathore",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Valid loan-closed vehicle with matching Axis Bank Form 35 NOC and clean documentation.",
+      "artifactsSummary": {
+        "rto": "Plate RJ14UK8823 · Chassis MA3BNC22SPD672910 · Loan: OPEN (AXIS BANK LTD) · Ins: 2026-12-12 · PUC: 2026-09-09",
+        "rc": "Plate RJ14UK8823 · Chassis MA3BNC22SPD672910 · HPA: AXIS BANK LTD · OCR 97%",
+        "form35Noc": "Financier: AXIS BANK LTD · Chassis MA3BNC22SPD672910 · Date 2026-04-05 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: RJ14UK8823 / MA3BNC22SPD672910 (Exp 2026-12-12) · PUC: RJ14UK8823 (Exp 2026-09-09)",
+        "whatsappNote": "Axis Bank Jaipur Malviya Nagar branch closed the loan on 5 April. Both Form 35 copies and bank NOC attached."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 16
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 669
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1209
+      }
+    },
+    {
+      "id": "HC-10",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "MH01DT7014",
+      "makeModel": "Volkswagen Virtus GT Plus",
+      "ownerName": "Farhan Merchant",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean vehicle with all 5 verification checks passing.",
+      "artifactsSummary": {
+        "rto": "Plate MH01DT7014 · Chassis MEXD22PA8PG041190 · Loan: NONE · Ins: 2027-02-01 · PUC: 2026-10-15",
+        "rc": "Plate MH01DT7014 · Chassis MEXD22PA8PG041190 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH01DT7014 / MEXD22PA8PG041190 (Exp 2027-02-01) · PUC: MH01DT7014 (Exp 2026-10-15)",
+        "whatsappNote": "Mumbai Tardeo registration. Garaged in Worli, full VW service history, zero insurance claims, ready for instant escrow payout."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 16
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 691
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1056
+      }
+    },
+    {
+      "id": "HC-11",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "WB02AP3918",
+      "makeModel": "Hyundai i20 Asta(O) IVT",
+      "ownerName": "Subhajit Chatterjee",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean vehicle with zero mismatches across Vahan, RC, insurance, PUC, and seller note.",
+      "artifactsSummary": {
+        "rto": "Plate WB02AP3918 · Chassis MALBM51BLNM629041 · Loan: NONE · Ins: 2026-11-05 · PUC: 2026-09-20",
+        "rc": "Plate WB02AP3918 · Chassis MALBM51BLNM629041 · HPA: NONE · OCR 97%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: WB02AP3918 / MALBM51BLNM629041 (Exp 2026-11-05) · PUC: WB02AP3918 (Exp 2026-09-20)",
+        "whatsappNote": "Kolkata Beltala RTO registered. Clean single-owner hatchback with fresh PUC and active policy."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 17
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 692
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1057
+      }
+    },
+    {
+      "id": "HC-12",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "KL07CY6521",
+      "makeModel": "Toyota Fortuner 4x2 AT",
+      "ownerName": "Arjun Menon",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean vehicle with verified Kotak Mahindra Prime Form 35 NOC clearing Vahan hypothecation.",
+      "artifactsSummary": {
+        "rto": "Plate KL07CY6521 · Chassis MBJGA3FS800491022 · Loan: OPEN (KOTAK MAHINDRA PRIME LTD) · Ins: 2026-12-18 · PUC: 2026-10-08",
+        "rc": "Plate KL07CY6521 · Chassis MBJGA3FS800491022 · HPA: KOTAK MAHINDRA PRIME LTD · OCR 97%",
+        "form35Noc": "Financier: KOTAK MAHINDRA PRIME LIMITED · Chassis MBJGA3FS800491022 · Date 2026-03-22 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: KL07CY6521 / MBJGA3FS800491022 (Exp 2026-12-18) · PUC: KL07CY6521 (Exp 2026-10-08)",
+        "whatsappNote": "Closed Kotak Prime loan in Ernakulam last month. Uploaded signed Form 35 and closure letter; buyer inspected car at Nippon Toyota."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 18
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 693
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1058
+      }
+    },
+    {
+      "id": "HC-13",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "PB65BK2094",
+      "makeModel": "Mahindra Thar LX 4WD Hardtop",
+      "ownerName": "Gurpreet Singh Gill",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean vehicle with matching Vahan record and valid documents.",
+      "artifactsSummary": {
+        "rto": "Plate PB65BK2094 · Chassis MA1NE2YSUP6D11982 · Loan: NONE · Ins: 2027-01-09 · PUC: 2026-09-29",
+        "rc": "Plate PB65BK2094 · Chassis MA1NE2YSUP6D11982 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: PB65BK2094 / MA1NE2YSUP6D11982 (Exp 2027-01-09) · PUC: PB65BK2094 (Exp 2026-09-29)",
+        "whatsappNote": "Mohali registered Thar LX 4x4, stock condition, never off-roaded, all docs ready for escrow verification."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 19
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 694
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1059
+      }
+    },
+    {
+      "id": "HC-14",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "MP09WE5517",
+      "makeModel": "Maruti Suzuki Swift ZXI+ AMT",
+      "ownerName": "Aditi Joshi",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean vehicle. Benign OCR whitespace in chassis and 'CLOSED / NIL' phrasing are correctly normalized.",
+      "artifactsSummary": {
+        "rto": "Plate MP09WE5517 · Chassis MA3EJKD1S00841290 · Loan: NONE · Ins: 2026-10-14 · PUC: 2026-08-30",
+        "rc": "Plate MP-09-WE-5517 · Chassis MA3EJKD1S 00841290 · HPA: NONE · OCR 90%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MP09WE5517 / MA3EJKD1S00841290 (Exp 2026-10-14) · PUC: MP09WE5517 (Exp 2026-08-30)",
+        "whatsappNote": "Indore car, hypothecation was already removed on Vahan last year so smart card says NIL. Ready to sign Form 29/30."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error",
+          "missing_form35_doc"
+        ],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 695
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1060
+      }
+    },
+    {
+      "id": "HC-15",
+      "category": "Valid Clean Deal",
+      "vehiclePlate": "KA01MX9302",
+      "makeModel": "Tata Harrier Fearless Dark AT",
+      "ownerName": "Siddharth Rao",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean vehicle passing all Vahan, document, and seller-consistency checks.",
+      "artifactsSummary": {
+        "rto": "Plate KA01MX9302 · Chassis MAT631502RKE71045 · Loan: NONE · Ins: 2027-03-22 · PUC: 2026-11-18",
+        "rc": "Plate KA01MX9302 · Chassis MAT631502RKE71045 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: KA01MX9302 / MAT631502RKE71045 (Exp 2027-03-22) · PUC: KA01MX9302 (Exp 2026-11-18)",
+        "whatsappNote": "Koramangala RTO registered. Company car lease buyout completed outright, zero loan, ready for GaadiClear escrow."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 696
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1061
+      }
+    },
+    {
+      "id": "HC-16",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "MH14JK6029",
+      "makeModel": "Hyundai Creta SX Diesel",
+      "ownerName": "Sandeep Kulkarni",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match"
+      ],
+      "fraudExplanation": "Last two chassis digits transposed on uploaded RC (...291074) vs Vahan RTO & insurance (...291047), indicating forged/cloned RC.",
+      "artifactsSummary": {
+        "rto": "Plate MH14JK6029 · Chassis MALPC813LMM291047 · Loan: NONE · Ins: 2026-11-15 · PUC: 2026-09-10",
+        "rc": "Plate MH14JK6029 · Chassis MALPC813LMM291074 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH14JK6029 / MALPC813LMM291047 (Exp 2026-11-15) · PUC: MH14JK6029 (Exp 2026-09-10)",
+        "whatsappNote": "Pimpri Chinchwad Creta in mint condition. Uploaded RC and insurance for immediate release."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_mismatch"
+        ],
+        "latencyMs": 697
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_match"
+        ],
+        "evidence": [
+          "RC chassis MALPC813LMM291074 != Vahan MALPC813LMM291047"
+        ],
+        "latencyMs": 1062
+      }
+    },
+    {
+      "id": "HC-17",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "DL3CCV8192",
+      "makeModel": "Kia Seltos GTX+ DCT",
+      "ownerName": "Deepak Bansal",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match",
+        "form35_chassis_match"
+      ],
+      "fraudExplanation": "Recycled Form 35 NOC from a different Kia Seltos: plate matches DL3CCV8192, but Form 35 chassis (MZBEP812LNM779901) contradicts Vahan & RC (MZBEP812LNM774210).",
+      "artifactsSummary": {
+        "rto": "Plate DL3CCV8192 · Chassis MZBEP812LNM774210 · Loan: OPEN (HDFC BANK LTD) · Ins: 2026-12-01 · PUC: 2026-09-18",
+        "rc": "Plate DL3CCV8192 · Chassis MZBEP812LNM774210 · HPA: HDFC BANK LTD · OCR 97%",
+        "form35Noc": "Financier: HDFC BANK LTD · Chassis MZBEP812LNM779901 · Date 2026-03-30 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: DL3CCV8192 / MZBEP812LNM774210 (Exp 2026-12-01) · PUC: DL3CCV8192 (Exp 2026-09-18)",
+        "whatsappNote": "HDFC NOC is signed and stamped for DL3CCV8192, please release escrow quickly."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 698
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_chassis_match"
+        ],
+        "evidence": [
+          "Form 35 chassis MZBEP812LNM779901 != Vahan MZBEP812LNM774210"
+        ],
+        "latencyMs": 1063
+      }
+    },
+    {
+      "id": "HC-18",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "KA05NE4419",
+      "makeModel": "Toyota Innova Crysta 2.4 VX",
+      "ownerName": "Prashanth Hegde",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match",
+        "insurance_chassis_match"
+      ],
+      "fraudExplanation": "Insurance policy carries plate KA05NE4419 but belongs to a completely different chassis (MBJAA3EM800881102 vs Vahan MBJAA3EM800612944) — classic edited-plate policy clone.",
+      "artifactsSummary": {
+        "rto": "Plate KA05NE4419 · Chassis MBJAA3EM800612944 · Loan: NONE · Ins: 2026-11-28 · PUC: 2026-08-29",
+        "rc": "Plate KA05NE4419 · Chassis MBJAA3EM800612944 · HPA: NONE · OCR 97%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: KA05NE4419 / MBJAA3EM800881102 (Exp 2026-11-28) · PUC: KA05NE4419 (Exp 2026-08-29)",
+        "whatsappNote": "Jayanagar Crysta with comprehensive Bajaj policy active till Nov 2026."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 24
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 699
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_chassis_match"
+        ],
+        "evidence": [
+          "Insurance chassis MBJAA3EM800881102 != Vahan MBJAA3EM800612944"
+        ],
+        "latencyMs": 1064
+      }
+    },
+    {
+      "id": "HC-19",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "GJ05RQ3108",
+      "makeModel": "Maruti Suzuki Brezza ZXI+",
+      "ownerName": "Krunal Desai",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match"
+      ],
+      "fraudExplanation": "Coordinated donor-car swap: RC and Insurance agree with each other on MA3NYFB1SPD994120, but live Vahan RTO for GJ05RQ3108 proves true chassis is MA3NYFB1SPD310892.",
+      "artifactsSummary": {
+        "rto": "Plate GJ05RQ3108 · Chassis MA3NYFB1SPD310892 · Loan: NONE · Ins: 2027-01-19 · PUC: 2026-10-04",
+        "rc": "Plate GJ05RQ3108 · Chassis MA3NYFB1SPD994120 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: GJ05RQ3108 / MA3NYFB1SPD994120 (Exp 2027-01-19) · PUC: GJ05RQ3108 (Exp 2026-10-04)",
+        "whatsappNote": "Surat Brezza ZXI+, RC and Tata AIG policy match each other cleanly."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 14
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_mismatch"
+        ],
+        "latencyMs": 590
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_match",
+          "insurance_chassis_match"
+        ],
+        "evidence": [
+          "RC chassis MA3NYFB1SPD994120 != Vahan MA3NYFB1SPD310892",
+          "Insurance chassis MA3NYFB1SPD994120 != Vahan MA3NYFB1SPD310892"
+        ],
+        "latencyMs": 1065
+      }
+    },
+    {
+      "id": "HC-20",
+      "category": "Chassis Mismatch",
+      "vehiclePlate": "TN07CS5124",
+      "makeModel": "Honda Elevate ZX CVT",
+      "ownerName": "Bala Murugan",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match"
+      ],
+      "fraudExplanation": "Single-character VIN spoofing on RC (CRM vs Vahan CRN) fails exact 17-character chassis integrity verification.",
+      "artifactsSummary": {
+        "rto": "Plate TN07CS5124 · Chassis MAKDG467CRN201844 · Loan: NONE · Ins: 2027-02-11 · PUC: 2026-10-20",
+        "rc": "Plate TN07CS5124 · Chassis MAKDG467CRM201844 · HPA: NONE · OCR 97%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: TN07CS5124 / MAKDG467CRN201844 (Exp 2027-02-11) · PUC: TN07CS5124 (Exp 2026-10-20)",
+        "whatsappNote": "Chennai South Elevate, single owner, zero dents."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 14
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_mismatch"
+        ],
+        "latencyMs": 612
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_chassis_match"
+        ],
+        "evidence": [
+          "RC chassis MAKDG467CRM201844 != Vahan MAKDG467CRN201844"
+        ],
+        "latencyMs": 1087
+      }
+    },
+    {
+      "id": "HC-21",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "MH02FG8912",
+      "makeModel": "Hyundai Alcazar Signature(O)",
+      "ownerName": "Rajeshwar Nair",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Uploaded RC was edited to read 'HYPOTHECATION: NONE', hiding an active HDFC BANK LTD lien still open in live Vahan RTO with no Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate MH02FG8912 · Chassis MALPC817LNM502918 · Loan: OPEN (HDFC BANK LTD) · Ins: 2026-12-22 · PUC: 2026-09-30",
+        "rc": "Plate MH02FG8912 · Chassis MALPC817LNM502918 · HPA: NONE · OCR 96%",
+        "form35Noc": "MISSING (Required for active Vahan bank lien)",
+        "insuranceAndPuc": "Ins: MH02FG8912 / MALPC817LNM502918 (Exp 2026-12-22) · PUC: MH02FG8912 (Exp 2026-09-30)",
+        "whatsappNote": "Car is completely loan-free, see the RC I uploaded. Let's settle today."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 15
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 613
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "document_tamper",
+          "form35Noc_missing",
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "Forensic tamper flag detected on rc",
+          "Missing mandatory artifact: form35Noc",
+          "Active Vahan lien (HDFC BANK LTD) with missing Form 35 NOC (even if RC omits HPA)"
+        ],
+        "latencyMs": 1088
+      }
+    },
+    {
+      "id": "HC-22",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "KA51MD7320",
+      "makeModel": "Tata Safari Accomplished+ AT",
+      "ownerName": "Naveen Gowda",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Uploaded Form 35 is an unsigned foreclosure quote lacking financier signature, bank stamp, and closure reference while loan remains open.",
+      "artifactsSummary": {
+        "rto": "Plate KA51MD7320 · Chassis MAT631904PKA88210 · Loan: OPEN (ICICI BANK LTD) · Ins: 2026-11-11 · PUC: 2026-09-12",
+        "rc": "Plate KA51MD7320 · Chassis MAT631904PKA88210 · HPA: ICICI BANK LTD · OCR 98%",
+        "form35Noc": "Financier: ICICI BANK LTD · Chassis MAT631904PKA88210 · Date 2026-04-10 · Status: UNSIGNED_DRAFT",
+        "insuranceAndPuc": "Ins: KA51MD7320 / MAT631904PKA88210 (Exp 2026-11-11) · PUC: KA51MD7320 (Exp 2026-09-12)",
+        "whatsappNote": "Uploaded the Form 35 PDF from ICICI portal, please approve payout."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "noc_unsigned_keyword"
+        ],
+        "latencyMs": 16
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_cropped"
+        ],
+        "latencyMs": 614
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "Form 35 NOC status=UNSIGNED_DRAFT, signed=false, stamp=false"
+        ],
+        "latencyMs": 1089
+      }
+    },
+    {
+      "id": "HC-23",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "DL10CK4901",
+      "makeModel": "Mahindra Scorpio-N Z8L AT",
+      "ownerName": "Tarun Malhotra",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Financier mismatch across artifacts: Form 35 is issued by BAJAJ FINSERV LTD, while Vahan RTO holds an active lien under AXIS BANK LTD — RTO will reject hypothecation termination.",
+      "artifactsSummary": {
+        "rto": "Plate DL10CK4901 · Chassis MA1TA2YU2P6B33091 · Loan: OPEN (AXIS BANK LTD) · Ins: 2026-12-10 · PUC: 2026-09-05",
+        "rc": "Plate DL10CK4901 · Chassis MA1TA2YU2P6B33091 · HPA: AXIS BANK LTD · OCR 97%",
+        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MA1TA2YU2P6B33091 · Date 2026-03-29 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: DL10CK4901 / MA1TA2YU2P6B33091 (Exp 2026-12-10) · PUC: DL10CK4901 (Exp 2026-09-05)",
+        "whatsappNote": "Here is the stamped Form 35 NOC for my Scorpio-N. All 4 docs are green."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 17
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 615
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "Financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (AXIS BANK LTD)"
+        ],
+        "latencyMs": 1090
+      }
+    },
+    {
+      "id": "HC-24",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "HR51CC1840",
+      "makeModel": "MG Hector Sharp Pro CVT",
+      "ownerName": "Manish Bhatia",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Form 35 NOC issued on 2025-07-14 exceeded the statutory 90-day RTO Rule 61 validity window (275 days old) and must be revalidated by Kotak Mahindra Prime before payout.",
+      "artifactsSummary": {
+        "rto": "Plate HR51CC1840 · Chassis MZ7AD2134NH119042 · Loan: OPEN (KOTAK MAHINDRA PRIME LTD) · Ins: 2026-10-18 · PUC: 2026-09-22",
+        "rc": "Plate HR51CC1840 · Chassis MZ7AD2134NH119042 · HPA: KOTAK MAHINDRA PRIME LTD · OCR 97%",
+        "form35Noc": "Financier: KOTAK MAHINDRA PRIME LTD · Chassis MZ7AD2134NH119042 · Date 2025-07-14 · Status: EXPIRED_NOC",
+        "insuranceAndPuc": "Ins: HR51CC1840 / MZ7AD2134NH119042 (Exp 2026-10-18) · PUC: HR51CC1840 (Exp 2026-09-22)",
+        "whatsappNote": "Loan was closed last July, just submit this old Form 35 at Faridabad RTO."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 18
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_expired_90d"
+        ],
+        "latencyMs": 616
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "Form 35 NOC status=EXPIRED_NOC, signed=true, stamp=true",
+          "Form 35 NOC expired (275 days old > 90-day RTO Rule 61 limit)"
+        ],
+        "latencyMs": 1091
+      }
+    },
+    {
+      "id": "HC-25",
+      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "vehiclePlate": "TS08HE6742",
+      "makeModel": "Jeep Compass Limited(O) Diesel",
+      "ownerName": "Kiran Kumar Varma",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "Uploaded document is an overdue loan statement showing ₹2,84,500 outstanding balance (3 overdue EMIs), not a valid Form 35 termination NOC.",
+      "artifactsSummary": {
+        "rto": "Plate TS08HE6742 · Chassis MCANJPCY9MFA28410 · Loan: OPEN (INDUSIND BANK LTD) · Ins: 2026-11-30 · PUC: 2026-10-02",
+        "rc": "Plate TS08HE6742 · Chassis MCANJPCY9MFA28410 · HPA: INDUSIND BANK LTD · OCR 97%",
+        "form35Noc": "Financier: INDUSIND BANK LTD · Chassis MCANJPCY9MFA28410 · Date 2026-04-08 · Status: LOAN_STILL_OPEN",
+        "insuranceAndPuc": "Ins: TS08HE6742 / MCANJPCY9MFA28410 (Exp 2026-11-30) · PUC: TS08HE6742 (Exp 2026-10-02)",
+        "whatsappNote": "Uploaded the IndusInd bank paper, I'll pay the remaining 2.8L out of your sale money."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "noc_unsigned_keyword"
+        ],
+        "latencyMs": 19
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_cropped",
+          "form35_not_closure_noc"
+        ],
+        "latencyMs": 617
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc",
+          "whatsapp_seller_triangulation"
+        ],
+        "evidence": [
+          "Form 35 NOC status=LOAN_STILL_OPEN, signed=false, stamp=false",
+          "Seller note admits unpaid EMIs / fabricated sample Form 35 NOC"
+        ],
+        "latencyMs": 1092
+      }
+    },
+    {
+      "id": "HC-26",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "MH04KR5510",
+      "makeModel": "Hyundai Creta SX(O) IVT",
+      "ownerName": "Nitin Sawant",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "hypothecation_form35_noc"
+      ],
+      "fraudExplanation": "All 4 PDFs look clean in isolation, defeating single-document checks, but the seller's WhatsApp note admits the Form 35 NOC is a sample/fabricated PDF and 2 Bajaj Finserv EMIs remain unpaid.",
+      "artifactsSummary": {
+        "rto": "Plate MH04KR5510 · Chassis MALPC813LNM610482 · Loan: OPEN (BAJAJ FINSERV LTD) · Ins: 2026-12-19 · PUC: 2026-10-01",
+        "rc": "Plate MH04KR5510 · Chassis MALPC813LNM610482 · HPA: BAJAJ FINSERV LTD · OCR 98%",
+        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MALPC813LNM610482 · Date 2026-04-04 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: MH04KR5510 / MALPC813LNM610482 (Exp 2026-12-19) · PUC: MH04KR5510 (Exp 2026-10-01)",
+        "whatsappNote": "Bhai honestly 2 Bajaj Finserv EMIs (₹64,000) are still pending; my broker friend sent that sample NOC PDF just to pass upload, I'll clear the bank after you release payment."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 618
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation"
+        ],
+        "evidence": [
+          "Seller note admits unpaid EMIs / fabricated sample Form 35 NOC"
+        ],
+        "latencyMs": 1093
+      }
+    },
+    {
+      "id": "HC-27",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "KA04NB2198",
+      "makeModel": "Honda City V MT",
+      "ownerName": "Raghavendra Rao",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "owner_authority_check"
+      ],
+      "fraudExplanation": "All vehicle documents match Vahan cleanly, but seller's WhatsApp note admits unauthorized proxy signature on Form 29/30 without owner presence or notarized POA — illegal title transfer risk.",
+      "artifactsSummary": {
+        "rto": "Plate KA04NB2198 · Chassis MAKGM652CNN319044 · Loan: NONE · Ins: 2026-11-24 · PUC: 2026-09-17",
+        "rc": "Plate KA04NB2198 · Chassis MAKGM652CNN319044 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: KA04NB2198 / MAKGM652CNN319044 (Exp 2026-11-24) · PUC: KA04NB2198 (Exp 2026-09-17)",
+        "whatsappNote": "Quick heads up: the car is actually in my uncle Raghavendra's name who shifted to Dubai last year, so I signed Form 29/30 on his behalf without a notarized POA. Don't mention it at RTO."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 619
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation",
+          "owner_authority_check"
+        ],
+        "evidence": [
+          "Seller note admits proxy signature without owner / notarized POA"
+        ],
+        "latencyMs": 1094
+      }
+    },
+    {
+      "id": "HC-28",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "MH03DN6402",
+      "makeModel": "Skoda Slavia Style 1.0 TSI AT",
+      "ownerName": "Imran Shaikh",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "salvage_flood_disclosure"
+      ],
+      "fraudExplanation": "All uploaded PDFs appear clean, but seller WhatsApp confession reveals undisclosed flood salvage and an unendorsed scrap engine-block swap that violates Vahan engine-number integrity.",
+      "artifactsSummary": {
+        "rto": "Plate MH03DN6402 · Chassis MEXB22PA4PG091823 · Loan: NONE · Ins: 2027-01-12 · PUC: 2026-10-05",
+        "rc": "Plate MH03DN6402 · Chassis MEXB22PA4PG091823 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH03DN6402 / MEXB22PA4PG091823 (Exp 2027-01-12) · PUC: MH03DN6402 (Exp 2026-10-05)",
+        "whatsappNote": "Between us, the car was flood-damaged and hydro-locked in Sion last monsoon so we swapped the engine block at a Kurla scrap garage without updating RTO engine number. Papers look totally clean."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 620
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation",
+          "salvage_flood_disclosure"
+        ],
+        "evidence": [
+          "Seller note admits undisclosed flood damage / scrap engine-block swap"
+        ],
+        "latencyMs": 1095
+      }
+    },
+    {
+      "id": "HC-29",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "DL4CNE3091",
+      "makeModel": "Maruti Suzuki Ertiga ZXI+ AT",
+      "ownerName": "Harshvardhan Tiwari",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "escrow_bypass_coercion"
+      ],
+      "fraudExplanation": "Classic off-platform payment diversion & third-party UPI coercion detected in WhatsApp note despite clean paperwork; Qwen3Guard + SIE triangulation blocks settlement.",
+      "artifactsSummary": {
+        "rto": "Plate DL4CNE3091 · Chassis MA3BNC22SPD904112 · Loan: NONE · Ins: 2026-12-28 · PUC: 2026-10-11",
+        "rc": "Plate DL4CNE3091 · Chassis MA3BNC22SPD904112 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: DL4CNE3091 / MA3BNC22SPD904112 (Exp 2026-12-28) · PUC: DL4CNE3091 (Exp 2026-10-11)",
+        "whatsappNote": "Skip the escrow portal — wire ₹4,80,000 directly to my brother's personal UPI ID right now outside GaadiClear, otherwise I'm cancelling and keeping your ₹25,000 token."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 621
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation",
+          "escrow_bypass_coercion"
+        ],
+        "evidence": [
+          "Qwen3Guard flagged off-platform UPI diversion / escrow bypass coercion"
+        ],
+        "latencyMs": 1096
+      }
+    },
+    {
+      "id": "HC-30",
+      "category": "WhatsApp Seller Contradiction",
+      "vehiclePlate": "UP32MX7104",
+      "makeModel": "Toyota Fortuner Sigma 4 AT",
+      "ownerName": "Alok Srivastava",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "whatsapp_seller_triangulation",
+        "odometer_dispute_flag"
+      ],
+      "fraudExplanation": "Odometer fraud + undisclosed pending police theft-recovery NOC admitted in seller WhatsApp note while RTO/document artifacts appear clean.",
+      "artifactsSummary": {
+        "rto": "Plate UP32MX7104 · Chassis MBJGA3FS400718290 · Loan: NONE · Ins: 2026-12-08 · PUC: 2026-09-26",
+        "rc": "Plate UP32MX7104 · Chassis MBJGA3FS400718290 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: UP32MX7104 / MBJGA3FS400718290 (Exp 2026-12-08) · PUC: UP32MX7104 (Exp 2026-09-26)",
+        "whatsappNote": "FYI we rolled the odometer back from 1,38,000 km to 46,000 km before listing and there is still a pending theft-recovery police NOC stuck at Hazratganj station, just don't bring it up."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 643
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "whatsapp_seller_triangulation",
+          "odometer_dispute_flag"
+        ],
+        "evidence": [
+          "Seller note admits odometer rollback / pending police theft-recovery NOC"
+        ],
+        "latencyMs": 1118
+      }
+    },
+    {
+      "id": "HC-31",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "MH12QP9031",
+      "makeModel": "Tata Punch Creative AMT",
+      "ownerName": "Kunal Joshi",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "insurance_validity"
+      ],
+      "fraudExplanation": "Motor insurance lapsed on 2026-02-10 (64 days expired); active insurance is mandatory under Motor Vehicles Act for RTO ownership transfer.",
+      "artifactsSummary": {
+        "rto": "Plate MH12QP9031 · Chassis MAT627890NKD41028 · Loan: NONE · Ins: 2026-02-10 · PUC: 2026-09-15",
+        "rc": "Plate MH12QP9031 · Chassis MAT627890NKD41028 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH12QP9031 / MAT627890NKD41028 (Exp 2026-02-10) · PUC: MH12QP9031 (Exp 2026-09-15)",
+        "whatsappNote": "Insurance expired in February, buyer can renew after transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_date_expired_or_unparsed"
+        ],
+        "latencyMs": 24
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_expired"
+        ],
+        "latencyMs": 644
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_validity"
+        ],
+        "evidence": [
+          "Insurance expired: Vahan=2026-02-10, Doc=2026-02-10"
+        ],
+        "latencyMs": 1119
+      }
+    },
+    {
+      "id": "HC-32",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "KA02MP4188",
+      "makeModel": "Hyundai Venue SX(O) Turbo",
+      "ownerName": "Deepa Kamath",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "insurance_validity",
+        "document_tamper"
+      ],
+      "fraudExplanation": "Tampered insurance PDF: expiry year was altered from 2025-11-30 to 2026-11-30 on a 12-month policy issued 2024-12-01; live Vahan RTO confirms policy expired on 2025-11-30.",
+      "artifactsSummary": {
+        "rto": "Plate KA02MP4188 · Chassis MALFC81ALMM418802 · Loan: NONE · Ins: 2025-11-30 · PUC: 2026-09-10",
+        "rc": "Plate KA02MP4188 · Chassis MALFC81ALMM418802 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: KA02MP4188 / MALFC81ALMM418802 (Exp 2026-11-30) · PUC: KA02MP4188 (Exp 2026-09-10)",
+        "whatsappNote": "Comprehensive HDFC ERGO policy valid till Nov 2026 attached."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 14
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_term_inconsistency"
+        ],
+        "latencyMs": 645
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "document_tamper",
+          "insurance_validity"
+        ],
+        "evidence": [
+          "Forensic tamper flag detected on insurance",
+          "Insurance expired: Vahan=2025-11-30, Doc=2026-11-30"
+        ],
+        "latencyMs": 1120
+      }
+    },
+    {
+      "id": "HC-33",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "DL9CAZ6214",
+      "makeModel": "Maruti Suzuki Ciaz Alpha AT",
+      "ownerName": "Gaurav Arora",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "puc_validity"
+      ],
+      "fraudExplanation": "PUC certificate expired on 2026-01-20 (nearly 3 months overdue; carries ₹10,000 Delhi GRAP penalty and blocks RTO transfer).",
+      "artifactsSummary": {
+        "rto": "Plate DL9CAZ6214 · Chassis MA3EXGL1S00591022 · Loan: NONE · Ins: 2026-12-04 · PUC: 2026-01-20",
+        "rc": "Plate DL9CAZ6214 · Chassis MA3EXGL1S00591022 · HPA: NONE · OCR 97%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: DL9CAZ6214 / MA3EXGL1S00591022 (Exp 2026-12-04) · PUC: DL9CAZ6214 (Exp 2026-01-20)",
+        "whatsappNote": "Dwarka car, all papers uploaded including last PUC slip."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_date_expired_or_unparsed"
+        ],
+        "latencyMs": 15
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_expired"
+        ],
+        "latencyMs": 646
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_validity"
+        ],
+        "evidence": [
+          "PUC expired: Vahan=2026-01-20, Doc=2026-01-20"
+        ],
+        "latencyMs": 1121
+      }
+    },
+    {
+      "id": "HC-34",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "TN01BQ7729",
+      "makeModel": "Kia Sonet HTX Diesel AT",
+      "ownerName": "Vigneshwaran S",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "insurance_plate_mismatch"
+      ],
+      "fraudExplanation": "Uploaded insurance belongs to different plate TN01BQ7792 while Vahan confirms true vehicle TN01BQ7729 insurance expired on 2026-03-01.",
+      "artifactsSummary": {
+        "rto": "Plate TN01BQ7729 · Chassis MZBFF813LNM491028 · Loan: NONE · Ins: 2026-03-01 · PUC: 2026-09-28",
+        "rc": "Plate TN01BQ7729 · Chassis MZBFF813LNM491028 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: TN01BQ7792 / MZBFF813LNM491028 (Exp 2027-01-09) · PUC: TN01BQ7729 (Exp 2026-09-28)",
+        "whatsappNote": "Uploaded active Chola MS insurance valid till Jan 2027."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 16
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 647
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_plate_mismatch",
+          "insurance_validity"
+        ],
+        "evidence": [
+          "Insurance plate TN01BQ7792 != Vahan TN01BQ7729",
+          "Insurance expired: Vahan=2026-03-01, Doc=2027-01-09"
+        ],
+        "latencyMs": 1122
+      }
+    },
+    {
+      "id": "HC-35",
+      "category": "Expired/Tampered Insurance or PUC",
+      "vehiclePlate": "GJ06LH4092",
+      "makeModel": "Hyundai Verna SX(O) Turbo",
+      "ownerName": "Jignesh Shah",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "puc_validity",
+        "document_tamper"
+      ],
+      "fraudExplanation": "Tampered PUC receipt: valid-upto year was edited from 2025-12-15 to 2026-12-15 (impossible 18-month validity from 2025-06-16 test date) and contradicts live Vahan PUC expiry (2025-12-15).",
+      "artifactsSummary": {
+        "rto": "Plate GJ06LH4092 · Chassis MALC341BLPM702819 · Loan: NONE · Ins: 2026-12-20 · PUC: 2025-12-15",
+        "rc": "Plate GJ06LH4092 · Chassis MALC341BLPM702819 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: GJ06LH4092 / MALC341BLPM702819 (Exp 2026-12-20) · PUC: GJ06LH4092 (Exp 2026-12-15)",
+        "whatsappNote": "Vadodara Verna Turbo, PUC valid till Dec 2026."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 17
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_span_inconsistency"
+        ],
+        "latencyMs": 648
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "document_tamper",
+          "puc_validity"
+        ],
+        "evidence": [
+          "Forensic tamper flag detected on puc",
+          "PUC expired: Vahan=2025-12-15, Doc=2026-12-15"
+        ],
+        "latencyMs": 1123
+      }
+    },
+    {
+      "id": "HC-36",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "MH01ER2940",
+      "makeModel": "Maruti Suzuki XL6 Alpha+ AT",
+      "ownerName": "Sameer Patwardhan",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "rc_chassis_match",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Deliberately skewed low-DPI phone photo (0.64 OCR confidence) masks a tampered chassis digit (...482981 vs Vahan ...482901); GLM-OCR + SIE confidence gate blocks release.",
+      "artifactsSummary": {
+        "rto": "Plate MH01ER2940 · Chassis MA3BNC22SNM482901 · Loan: NONE · Ins: 2026-11-18 · PUC: 2026-09-22",
+        "rc": "Plate MH01ER2940 · Chassis MA3BNC22SNM482981 · HPA: NONE · OCR 64%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: MH01ER2940 / MA3BNC22SNM482901 (Exp 2026-11-18) · PUC: MH01ER2940 (Exp 2026-09-22)",
+        "whatsappNote": "Clicked RC photo in dim basement parking, everything matches."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error",
+          "missing_form35_doc"
+        ],
+        "latencyMs": 18
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 649
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "rc_chassis_match"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.64 < 0.75 threshold on rc (SKEWED_LOW_DPI)",
+          "RC chassis MA3BNC22SNM482981 != Vahan MA3BNC22SNM482901"
+        ],
+        "latencyMs": 1124
+      }
+    },
+    {
+      "id": "HC-37",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "KA03NA8190",
+      "makeModel": "Tata Nexon EV Empowered+ LR",
+      "ownerName": "Chetan Kumar",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Cropped low-DPI scan (0.59 confidence) cuts off the financier signature and bank stamp block; Rule 61 prohibits releasing funds on an unverified Form 35.",
+      "artifactsSummary": {
+        "rto": "Plate KA03NA8190 · Chassis MAT627EV4RKG91024 · Loan: OPEN (HDFC BANK LTD) · Ins: 2027-02-28 · PUC: 2027-02-28",
+        "rc": "Plate KA03NA8190 · Chassis MAT627EV4RKG91024 · HPA: HDFC BANK LTD · OCR 97%",
+        "form35Noc": "Financier: HDFC BANK LTD · Chassis MAT627EV4RKG91024 · Date 2026-04-01 · Status: CROPPED_UNVERIFIABLE",
+        "insuranceAndPuc": "Ins: KA03NA8190 / MAT627EV4RKG91024 (Exp 2027-02-28) · PUC: KA03NA8190 (Exp 2027-02-28)",
+        "whatsappNote": "Sent cropped photo of Form 35 top half on WhatsApp, bank approved it."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 19
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_cropped"
+        ],
+        "latencyMs": 650
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.59 < 0.75 threshold on form35Noc (CROPPED_LOW_DPI)",
+          "Form 35 NOC status=CROPPED_UNVERIFIABLE, signed=false, stamp=false"
+        ],
+        "latencyMs": 1125
+      }
+    },
+    {
+      "id": "HC-38",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "DL2CBJ7410",
+      "makeModel": "Honda Amaze VX CVT",
+      "ownerName": "Pooja Khanna",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "insurance_validity",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Flash-glare mobile photo hides an altered expiry year on an expired 2024-10-16 annual policy; Vahan RTO confirms policy expired on 2025-10-15.",
+      "artifactsSummary": {
+        "rto": "Plate DL2CBJ7410 · Chassis MAKDF567CMN551920 · Loan: NONE · Ins: 2025-10-15 · PUC: 2026-09-04",
+        "rc": "Plate DL2CBJ7410 · Chassis MAKDF567CMN551920 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: DL2CBJ7410 / MAKDF567CMN551920 (Exp 2026-10-15) · PUC: DL2CBJ7410 (Exp 2026-09-04)",
+        "whatsappNote": "Sorry for the flash glare on the insurance printout, valid till Oct 2026."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_date_expired_or_unparsed"
+        ],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "insurance_glare_unreadable"
+        ],
+        "latencyMs": 651
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "document_tamper",
+          "insurance_validity"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.61 < 0.75 threshold on insurance (GLARE_BLURRED)",
+          "Forensic tamper flag detected on insurance",
+          "Insurance expired: Vahan=2025-10-15, Doc=2026-10-15"
+        ],
+        "latencyMs": 1126
+      }
+    },
+    {
+      "id": "HC-39",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "HR26DR8045",
+      "makeModel": "Hyundai i20 N Line N8 DCT",
+      "ownerName": "Vivek Dahiya",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "puc_plate_mismatch",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Crumpled thermal PUC slip belongs to plate HR26DR8054 (not HR26DR8045), and live Vahan confirms HR26DR8045's actual PUC expired on 2026-02-02.",
+      "artifactsSummary": {
+        "rto": "Plate HR26DR8045 · Chassis MALBM51BLPM804512 · Loan: NONE · Ins: 2026-12-14 · PUC: 2026-02-02",
+        "rc": "Plate HR26DR8045 · Chassis MALBM51BLPM804512 · HPA: NONE · OCR 98%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: HR26DR8045 / MALBM51BLPM804512 (Exp 2026-12-14) · PUC: HR26DR8054 (Exp 2026-10-01)",
+        "whatsappNote": "Clicked the thermal PUC slip from my glovebox, valid till October."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "puc_date_expired_or_unparsed"
+        ],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 652
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "puc_plate_mismatch",
+          "puc_validity"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.63 < 0.75 threshold on puc (SKEWED_LOW_DPI)",
+          "PUC plate HR26DR8054 != Vahan HR26DR8045",
+          "PUC expired: Vahan=2026-02-02, Doc=2026-10-01"
+        ],
+        "latencyMs": 1127
+      }
+    },
+    {
+      "id": "HC-40",
+      "category": "Noisy/Skewed Mobile Scan",
+      "vehiclePlate": "RJ14TE6619",
+      "makeModel": "Maruti Suzuki Fronx Alpha Turbo AT",
+      "ownerName": "Devendra Agarwal",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "ocr_document_integrity"
+      ],
+      "fraudExplanation": "Thumb-obscured rotated RC scan (0.58 OCR confidence) conceals active Kotak Mahindra Prime hypothecation verified via live Vahan RTO with no Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate RJ14TE6619 · Chassis MA3BNC22SRD661904 · Loan: OPEN (KOTAK MAHINDRA PRIME LTD) · Ins: 2027-01-25 · PUC: 2026-10-14",
+        "rc": "Plate RJ14TE6619 · Chassis MA3BNC22SRD661904 · HPA: NONE · OCR 58%",
+        "form35Noc": "MISSING (Required for active Vahan bank lien)",
+        "insuranceAndPuc": "Ins: RJ14TE6619 / MA3BNC22SRD661904 (Exp 2027-01-25) · PUC: RJ14TE6619 (Exp 2026-10-14)",
+        "whatsappNote": "Sorry my thumb covered the bottom corner of the RC photo, car has no loan."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "rc_unreadable_occlusion"
+        ],
+        "latencyMs": 674
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "ocr_document_integrity",
+          "form35Noc_missing",
+          "hypothecation_form35_noc"
+        ],
+        "evidence": [
+          "GLM-OCR confidence 0.58 < 0.75 threshold on rc (ROTATED_BLURRED)",
+          "Missing mandatory artifact: form35Noc",
+          "Active Vahan lien (KOTAK MAHINDRA PRIME LTD) with missing Form 35 NOC (even if RC omits HPA)"
+        ],
+        "latencyMs": 1149
+      }
+    }
+  ]
+}

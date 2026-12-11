@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "tsx --test src/lib/security-and-rules.test.ts"
+    "test": "tsx --test src/lib/security-and-rules.test.ts",
+    "benchmark": "node scripts/run-sie-benchmark.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
