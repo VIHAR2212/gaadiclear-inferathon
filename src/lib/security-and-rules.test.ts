@@ -5008,202 +5008,65 @@ test("Active GaadiClear User Email Verification & Escrow-First Full-Balance Adva
   }
 });
 
-test("Auto Demo Guided Walkthrough Engine: isolated 6-stage MH 06 AK 4723 workflow, 4-paper sequential AI checks, advance escrow hold, UTR release & audit trail", async () => {
-  const {
-    AUTO_DEMO_BEATS,
-    AUTO_DEMO_BUYER_NAME,
-    AUTO_DEMO_CAR_NAME,
-    AUTO_DEMO_CASE_ID,
-    AUTO_DEMO_CHASSIS_LAST_5,
-    AUTO_DEMO_DEAL_PRICE_INR,
-    AUTO_DEMO_FINES_INR,
-    AUTO_DEMO_NET_PAYABLE_INR,
-    AUTO_DEMO_SELLER_NAME,
-    AUTO_DEMO_SHARE_CODE,
-    AUTO_DEMO_TOKEN_PAID_INR,
-    AUTO_DEMO_UTR,
-    AUTO_DEMO_VEHICLE_PLATE,
-    buildAutoDemoSnapshot,
-    getFirstBeatIndexForStage,
-    getNextStageBeatIndex,
-    getPrevStageBeatIndex,
-    getScaledBeatDurationMs,
-  } = await import("@/lib/demo/auto-demo-engine");
-  const { buildFiveMandatoryChecks } = await import("@/lib/ui/plain-labels");
-
-  // 1. All 6 stages exist in order with valid stage jump & speed helpers
-  const stagesCovered = Array.from(new Set(AUTO_DEMO_BEATS.map((b) => b.stage)));
-  assert.deepEqual(stagesCovered, [1, 2, 3, 4, 5, 6]);
-
-  const stage1Idx = getFirstBeatIndexForStage(1);
-  const stage2Idx = getFirstBeatIndexForStage(2);
-  const stage3Idx = getFirstBeatIndexForStage(3);
-  const stage4Idx = getFirstBeatIndexForStage(4);
-  const stage5Idx = getFirstBeatIndexForStage(5);
-  const stage6Idx = getFirstBeatIndexForStage(6);
-
-  assert.equal(stage1Idx, 0);
-  assert.equal(getPrevStageBeatIndex(stage1Idx), 0);
-  assert.equal(getNextStageBeatIndex(stage1Idx), stage2Idx);
-  assert.equal(getPrevStageBeatIndex(stage4Idx), stage3Idx);
-  assert.equal(getNextStageBeatIndex(stage5Idx), stage6Idx);
-  assert.equal(getNextStageBeatIndex(stage6Idx), null);
-
-  const beat0 = AUTO_DEMO_BEATS[0];
-  assert.equal(getScaledBeatDurationMs(beat0, 1), beat0.durationMs);
-  assert.ok(getScaledBeatDurationMs(beat0, 1.5) < beat0.durationMs);
-
-  // 2. Stage 1: Exact Kia Seltos demo identity, ledger math, unverified papers (1/5 checks green)
-  const snap1 = buildAutoDemoSnapshot(stage1Idx);
-  assert.equal(snap1.customCase.id, AUTO_DEMO_CASE_ID);
-  assert.equal(snap1.customCase.vehicleNumber, AUTO_DEMO_VEHICLE_PLATE);
-  assert.equal(snap1.customCase.carName, AUTO_DEMO_CAR_NAME);
-  assert.equal(snap1.customCase.shareCode, AUTO_DEMO_SHARE_CODE);
-  assert.equal(snap1.customCase.sellerName, AUTO_DEMO_SELLER_NAME);
-  assert.equal(snap1.customCase.buyerName, AUTO_DEMO_BUYER_NAME);
-  assert.equal(snap1.analysis.vehicle_match.chassis_last_5, AUTO_DEMO_CHASSIS_LAST_5);
-  assert.equal(snap1.analysis.extracted_records.agreed_price_inr, AUTO_DEMO_DEAL_PRICE_INR);
-  assert.equal(snap1.analysis.extracted_records.token_paid_upi_inr, AUTO_DEMO_TOKEN_PAID_INR);
-  assert.equal(snap1.analysis.escrow_calculation.deductions_inr, AUTO_DEMO_FINES_INR);
-  assert.equal(snap1.analysis.escrow_calculation.net_payable_on_clearance_inr, AUTO_DEMO_NET_PAYABLE_INR);
-  assert.equal(
-    AUTO_DEMO_DEAL_PRICE_INR - AUTO_DEMO_TOKEN_PAID_INR - AUTO_DEMO_FINES_INR,
-    AUTO_DEMO_NET_PAYABLE_INR
-  );
-  assert.equal(snap1.analysis.escrow_calculation.payout_unlocked, false);
-  assert.equal(snap1.escrowFunding, null);
-  assert.equal(snap1.isSold, false);
-
-  const checksStage1 = buildFiveMandatoryChecks(snap1.analysis, snap1.artifacts, "en", {
-    verifiedDocs: snap1.verifiedDocs,
-    isCustomCase: true,
-  });
-  assert.equal(checksStage1.filter((c) => c.state === "passed").length, 1);
-
-  // 3. Stage 2: Advance Escrow Lock BEFORE papers are verified (Pay Directly disabled, ₹6,49,500 HELD_IN_ESCROW)
-  const stage2Beats = AUTO_DEMO_BEATS.map((beat, idx) => ({ beat, idx })).filter((x) => x.beat.stage === 2);
-  assert.ok(stage2Beats.length >= 2, "Stage 2 should show both pending state and HELD_IN_ESCROW state");
-  const snap2BeforeLock = buildAutoDemoSnapshot(stage2Beats[0].idx);
-  assert.equal(snap2BeforeLock.beat.activeTab, "payment");
-  assert.equal(snap2BeforeLock.analysis.escrow_calculation.payout_unlocked, false);
-  assert.equal(snap2BeforeLock.escrowFunding, null);
-
-  const snap2Locked = buildAutoDemoSnapshot(stage2Beats[stage2Beats.length - 1].idx);
-  assert.equal(snap2Locked.customCase.escrowStatus, "HELD_IN_ESCROW");
-  assert.equal(snap2Locked.customCase.escrowLockedAmount, AUTO_DEMO_NET_PAYABLE_INR);
-  assert.equal(snap2Locked.escrowFunding?.escrowStatus, "HELD_IN_ESCROW");
-  assert.equal(snap2Locked.escrowFunding?.escrowLockedAmount, AUTO_DEMO_NET_PAYABLE_INR);
-  assert.equal(snap2Locked.analysis.escrow_calculation.payout_unlocked, false);
-
-  // 4. Stage 3: Seller Rajesh Sharma joins via Share Code, Logs spotlight + Seller view switch
-  const stage3Beats = AUTO_DEMO_BEATS.map((beat, idx) => ({ beat, idx })).filter((x) => x.beat.stage === 3);
-  const snap3First = buildAutoDemoSnapshot(stage3Beats[0].idx);
-  assert.equal(snap3First.beat.showCaseLogs, true);
-  assert.equal(
-    snap3First.logs.some(
-      (log) =>
-        log.action === "Participant Joined as Seller" &&
-        log.actorName === AUTO_DEMO_SELLER_NAME &&
-        log.shareCode === AUTO_DEMO_SHARE_CODE
-    ),
-    true,
-    "Stage 3 must record Seller join event in Activity Logs"
-  );
-  const snap3Last = buildAutoDemoSnapshot(stage3Beats[stage3Beats.length - 1].idx);
-  assert.equal(snap3Last.activeRole, "seller");
-  assert.equal(snap3Last.customCase.sellerUserId !== null, true);
-
-  // 5. Stage 4: Sequential 4-paper AI verification (1 -> 2 -> 3 -> 4) flipping to 5/5 Green Checks OK
-  const stage4Beats = AUTO_DEMO_BEATS.map((beat, idx) => ({ beat, idx })).filter((x) => x.beat.stage === 4);
-  const paperCounts = stage4Beats.map((x) => x.beat.verifiedPapersCount);
-  assert.ok(paperCounts.includes(1));
-  assert.ok(paperCounts.includes(2));
-  assert.ok(paperCounts.includes(3));
-  assert.ok(paperCounts.includes(4));
-
-  const snap4Final = buildAutoDemoSnapshot(stage4Beats[stage4Beats.length - 1].idx);
-  assert.equal(snap4Final.verifiedDocs.rcVerified, true);
-  assert.equal(snap4Final.verifiedDocs.nocVerified, true);
-  assert.equal(snap4Final.verifiedDocs.insuranceVerified, true);
-  assert.equal(snap4Final.verifiedDocs.pucVerified, true);
-  assert.equal(snap4Final.greenChecksCount, 5);
-
-  const checksStage4 = buildFiveMandatoryChecks(snap4Final.analysis, snap4Final.artifacts, "en", {
-    verifiedDocs: snap4Final.verifiedDocs,
-    isCustomCase: true,
-  });
-  assert.equal(checksStage4.filter((c) => c.state === "passed").length, 5);
-  assert.equal(snap4Final.analysis.escrow_calculation.payout_unlocked, true);
-
-  // 6. Stage 5: Autonomous Escrow Payout & UTR Receipt (RELEASED_TO_SELLER + SOLD stamp)
-  const snap5 = buildAutoDemoSnapshot(stage5Idx);
-  assert.equal(snap5.beat.activeTab, "receipt");
-  assert.equal(snap5.customCase.escrowStatus, "RELEASED_TO_SELLER");
-  assert.equal(snap5.isSold, true);
-  assert.equal(snap5.customCase.dealStatus, "SOLD");
-  assert.equal(snap5.payoutReceipt?.receipt_id, AUTO_DEMO_UTR);
-  assert.equal(snap5.payoutReceipt?.net_payable_inr, AUTO_DEMO_NET_PAYABLE_INR);
-  assert.equal(snap5.payoutOfficialReceipt?.transactionRef, AUTO_DEMO_UTR);
-  assert.equal(snap5.receipts.length, 2);
-
-  // 7. Stage 6: Complete chronological tamper-proof audit trail in Logs tab
-  const snap6 = buildAutoDemoSnapshot(stage6Idx);
-  assert.equal(snap6.beat.showCaseLogs, true);
-  assert.equal(snap6.logs.length, 8);
-  const logActions = snap6.logs.map((l) => l.action);
-  assert.ok(logActions.some((a) => /Deal Room Created/i.test(a)));
-  assert.ok(logActions.some((a) => /Locked in Escrow/i.test(a)));
-  assert.ok(logActions.some((a) => /Participant Joined as Seller/i.test(a)));
-  assert.ok(logActions.some((a) => /RC Smart Card/i.test(a)));
-  assert.ok(logActions.some((a) => /Form 35 Bank NOC/i.test(a)));
-  assert.ok(logActions.some((a) => /Insurance Policy/i.test(a)));
-  assert.ok(logActions.some((a) => /PUC Certificate/i.test(a)));
-  assert.ok(logActions.some((a) => /Auto-Released to Seller/i.test(a)));
-});
-
-test("SIE Held-Out Evaluation Benchmark: 40-case dataset, 3-tier ablation report, and /api/benchmark route", async () => {
+test("SIE Held-Out Evaluation Benchmark: 65-case dataset across 35/35 Indian States & UTs, CMVR Rule 61(1) cases, 3-tier ablation report, and /api/benchmark route", async () => {
   const root = process.cwd();
   const heldoutPath = path.join(root, "benchmarks", "heldout-cases.json");
+  const specimensPath = path.join(root, "benchmarks", "gov-specimens", "rc-states", "specimens-35-states.json");
   const resultsJsonPath = path.join(root, "benchmarks", "results.json");
   const resultsMdPath = path.join(root, "benchmarks", "RESULTS.md");
 
   assert.equal(fs.existsSync(heldoutPath), true, "benchmarks/heldout-cases.json must exist");
+  assert.equal(fs.existsSync(specimensPath), true, "benchmarks/gov-specimens/rc-states/specimens-35-states.json must exist");
   assert.equal(fs.existsSync(resultsJsonPath), true, "benchmarks/results.json must exist");
   assert.equal(fs.existsSync(resultsMdPath), true, "benchmarks/RESULTS.md must exist");
 
+  const specimensCatalog = JSON.parse(fs.readFileSync(specimensPath, "utf8"));
+  assert.equal(specimensCatalog.specimens.length, 35, "Must define all 35 Indian States & UTs RC layout specimens");
+
   const dataset = JSON.parse(fs.readFileSync(heldoutPath, "utf8"));
-  assert.equal(dataset.cases.length, 40, "Held-out dataset must have exactly 40 cases");
+  assert.equal(dataset.cases.length, 65, "Held-out dataset must have 65 cases (37 valid across 35 States & UTs + 28 adversarial fraud)");
 
   const validDeals = dataset.cases.filter((c: { expectedVerdict: string }) => c.expectedVerdict === "SAFE");
   const fraudDeals = dataset.cases.filter((c: { expectedVerdict: string }) => c.expectedVerdict === "BLOCK");
-  assert.equal(validDeals.length, 15, "Must include exactly 15 valid clean deals");
-  assert.equal(fraudDeals.length, 25, "Must include exactly 25 adversarial fraud cases");
+  assert.equal(validDeals.length, 37, "Must include 37 valid clean cross-state deals");
+  assert.equal(fraudDeals.length, 28, "Must include 28 adversarial fraud cases");
 
-  const expectedCategories = [
+  const uniqueValidStates = new Set(validDeals.map((c: { stateCode: string }) => c.stateCode));
+  assert.equal(uniqueValidStates.size, 35, "Valid cross-state deals must cover all 35 / 35 Indian States & UTs");
+
+  const expectedFiveCaseCategories = [
     "Chassis Mismatch",
     "Hidden Open Bank Loan / Missing Form 35 NOC",
     "WhatsApp Seller Contradiction",
     "Expired/Tampered Insurance or PUC",
     "Noisy/Skewed Mobile Scan",
   ];
-  for (const cat of expectedCategories) {
+  for (const cat of expectedFiveCaseCategories) {
     const count = fraudDeals.filter((c: { category: string }) => c.category === cat).length;
     assert.equal(count, 5, `Fraud category "${cat}" must have 5 held-out cases`);
   }
+  const rule61FraudCount = fraudDeals.filter(
+    (c: { category: string }) => c.category === "CMVR Rule 61(1) Form 35 Violation"
+  ).length;
+  assert.equal(rule61FraudCount, 3, "Must include 3 explicit CMVR Rule 61(1) Form 35 adversarial cases");
 
   for (const item of dataset.cases) {
     assert.ok(item.id && item.category && item.vehiclePlate && item.rtoRecord && item.documents);
+    assert.ok(item.stateCode && item.stateName && item.rcLayoutSpecimen);
     assert.ok(typeof item.sellerWhatsappNote === "string" && item.sellerWhatsappNote.length > 0);
     assert.ok(typeof item.fraudExplanation === "string" && item.fraudExplanation.length > 0);
     assert.ok(Array.isArray(item.expectedFailedChecks));
     assert.ok(item.documents.rc && item.documents.form35Noc && item.documents.insurance && item.documents.puc);
   }
 
-  // Verify GET /api/benchmark returns valid 3-tier ablation payload
+  // Verify GET /api/benchmark returns valid 3-tier ablation payload with 35-state & 9-model attribution
   const res = await benchmarkGet();
   assert.equal(res.status, 200);
   const report = await res.json();
-  assert.equal(report.datasetSummary.totalCases, 40);
+  assert.equal(report.datasetSummary.totalCases, 65);
+  assert.equal(report.crossStateCoverage.coveredCount, 35);
+  assert.equal(report.crossStateCoverage.tier3PassCount, 35);
+  assert.equal(report.sieModelStack.length, 9);
   assert.equal(report.tiers.length, 3);
 
   const [tier1, tier2, tier3] = report.tiers;
@@ -5219,13 +5082,108 @@ test("SIE Held-Out Evaluation Benchmark: 40-case dataset, 3-tier ablation report
     assert.equal(ex.tier3.verdict, "BLOCK", `Featured example ${ex.id} must be caught by Tier 3 SIE`);
   }
 
-  // Verify RESULTS.md includes key sections & examples
+  // Verify RESULTS.md includes key sections, 35/35 state coverage, Rule 61(1), and specialist model layers
   const md = fs.readFileSync(resultsMdPath, "utf8");
+  assert.ok(md.includes("35 / 35 Indian States & UTs"));
+  assert.ok(md.includes("CMVR Rule 61(1)"));
   assert.ok(md.includes("Tier 1: Rules-Only Baseline"));
   assert.ok(md.includes("Tier 2: Single-Model Baseline"));
   assert.ok(md.includes("Tier 3: 9-Model Superlinked SIE"));
-  assert.ok(md.includes("HC-26") && md.includes("HC-17") && md.includes("HC-23"));
+  assert.ok(md.includes("HC-65") && md.includes("HC-26") && md.includes("HC-17"));
 });
+
+test("Statutory CMVR Rule 61(1) Form 35 + Financier NOC Dual-Check: rejects blank template, unsigned Form 35, generic letter & mismatched bank; approves valid signed Form 35", async () => {
+  const { validateForm35Rule61Compliance } = await import("@/lib/sie/extractors");
+  const { analyzeDealCase } = await import("@/lib/sie/pipeline");
+  const { ALL_PRESETS } = await import("@/lib/data/presets");
+
+  const case4 = ALL_PRESETS.find((p) => p.id === "case-4")!;
+  assert.ok(case4, "case-4 (active ICICI BANK LTD hypothecation on MH02EX9012) must exist");
+
+  // 1. Reject Blank Form 35 Template Upload
+  const blankTemplate = validateForm35Rule61Compliance({
+    rawContent:
+      "FORM 35 [See Rule 61(1)] NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION | REGISTRATION NO: ________ | FINANCIER: [FINANCIER NAME] | RECEIVED IN FULL SETTLEMENT",
+    expectedReg: "MH02EX9012",
+    expectedChassis5: "01244",
+    expectedFinancier: "ICICI BANK LTD",
+  });
+  assert.equal(blankTemplate.valid, false);
+  assert.equal(blankTemplate.failureCode, "BLANK_TEMPLATE");
+
+  // 2. Reject Unsigned Form 35 / Missing Financier Signature
+  const unsignedForm35 = validateForm35Rule61Compliance({
+    rawContent:
+      "FORM 35 NOTICE OF TERMINATION OF HYPOTHECATION (CMVR Rule 61(1)) | REG NO: MH02EX9012 | CHASSIS: 01244 | FINANCIER: ICICI BANK LTD | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | SIGNATURE OF REGISTERED OWNER: VERIFIED | SIGNATURE OF FINANCIER: (BLANK)",
+    expectedReg: "MH02EX9012",
+    expectedChassis5: "01244",
+    expectedFinancier: "ICICI BANK LTD",
+  });
+  assert.equal(unsignedForm35.valid, false);
+  assert.equal(unsignedForm35.failureCode, "UNSIGNED");
+
+  // 3. Reject Generic Letter missing statutory Form 35 / Form 24 hypothecation termination details
+  const genericLetter = validateForm35Rule61Compliance({
+    rawContent:
+      "TO WHOM IT MAY CONCERN — NO OBJECTION LETTER | Vehicle MH02EX9012 Chassis 01244 | ICICI BANK LTD loan closed and settled.",
+    expectedReg: "MH02EX9012",
+    expectedChassis5: "01244",
+    expectedFinancier: "ICICI BANK LTD",
+  });
+  assert.equal(genericLetter.valid, false);
+  assert.equal(genericLetter.failureCode, "MISSING_RULE61_TERMINATION");
+
+  // 4. Reject Mismatched Financier / Bank Name (BAJAJ FINSERV vs RTO ICICI BANK LTD)
+  const wrongBank = validateForm35Rule61Compliance({
+    rawContent:
+      "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR Rule 61(1)) | REG NO: MH02EX9012 | CHASSIS: 01244 | FINANCIER: BAJAJ FINSERV LTD | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | SIGNATURE OF OWNER: VERIFIED | SIGNATURE OF FINANCIER: VERIFIED",
+    expectedReg: "MH02EX9012",
+    expectedChassis5: "01244",
+    expectedFinancier: "ICICI BANK LTD",
+  });
+  assert.equal(wrongBank.valid, false);
+  assert.equal(wrongBank.failureCode, "BANK_MISMATCH");
+
+  // 5. Verify pipeline (/api/analyze engine) keeps form_35_noc_verified=false & payout_unlocked=false for all 4 invalid uploads
+  const invalidPayloads = [
+    "FORM 35 [See Rule 61(1)] NOTICE OF TERMINATION | REG NO: ________ | FINANCIER: [FINANCIER NAME]",
+    "FORM 35 NOTICE OF TERMINATION OF HYPOTHECATION | MH02EX9012 | CHASSIS 01244 | ICICI BANK LTD | LOAN CLOSED | SIGNATURE OF FINANCIER: MISSING",
+    "TO WHOM IT MAY CONCERN | MH02EX9012 | ICICI BANK LTD loan settled, no objection.",
+    "FORM 35 NOTICE OF TERMINATION OF HYPOTHECATION | MH02EX9012 | CHASSIS 01244 | BAJAJ FINSERV LTD | RECEIVED IN FULL SETTLEMENT | SIGNED",
+  ];
+  for (const rawContent of invalidPayloads) {
+    const blocked = await analyzeDealCase(case4, undefined, [
+      {
+        id: "test-bad-f35",
+        format: "pdf_doc",
+        language: "en-IN",
+        sender: "seller",
+        label: "Form 35 Bank NOC (PDF)",
+        rawContent,
+        sieModelUsed: "lightonai/LightOnOCR-2-1B",
+      },
+    ]);
+    assert.equal(blocked.extracted_records.hypothecation.form_35_noc_verified, false);
+    assert.equal(blocked.escrow_calculation.payout_unlocked, false);
+  }
+
+  // 6. Approve valid statutory CMVR Rule 61(1) Form 35 + matching RTO Financier NOC
+  const approved = await analyzeDealCase(case4, undefined, [
+    {
+      id: "test-valid-f35",
+      format: "pdf_doc",
+      language: "en-IN",
+      sender: "seller",
+      label: "Form 35 Bank NOC (PDF)",
+      rawContent:
+        "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR Rule 61(1)) | Financier: ICICI BANK LTD | Vehicle Registration: MH02EX9012 | Chassis ending: 01244 | Received in Full Settlement — Loan CLOSED | Signature of Registered Owner: Verified | Signature of Financier & Digital Bank Seal: Verified.",
+      sieModelUsed: "lightonai/LightOnOCR-2-1B",
+    },
+  ]);
+  assert.equal(approved.extracted_records.hypothecation.form_35_noc_verified, true);
+  assert.equal(approved.escrow_calculation.payout_unlocked, true);
+});
+
 
 
 

@@ -1,8 +1,10 @@
 {
-  "benchmarkVersion": "gaadiclear-sie-heldout-v1.0",
+  "benchmarkVersion": "gaadiclear-sie-heldout-v2.0",
   "referenceDate": "2026-04-15",
-  "description": "40 held-out Indian used-vehicle escrow verification cases (15 valid deals + 25 adversarial fraud cases across 5 categories) for 3-tier SIE ablation benchmarking.",
-  "totalCases": 40,
+  "description": "65 held-out Indian used-vehicle escrow verification cases (37 valid cross-state deals covering all 35 Indian States & UTs + 28 adversarial fraud cases across 6 categories including CMVR Rule 61(1) Form 35 violations) for 3-tier SIE ablation benchmarking.",
+  "totalCases": 65,
+  "statesAndUTsCovered": 35,
+  "govSpecimenCatalog": "benchmarks/gov-specimens/rc-states/specimens-35-states.json",
   "cases": [
     {
       "id": "HC-01",
@@ -42,7 +44,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -82,7 +84,10 @@
         }
       },
       "sellerWhatsappNote": "Hi, I bought this Creta outright in cash from Garve Hyundai Pune. Original RC, both keys, service booklet, and updated PUC are ready for handover at RTO.",
-      "fraudExplanation": "Clean cash-bought vehicle. All Vahan RTO fields, RC, Insurance, PUC, and seller statements match with zero contradictions."
+      "fraudExplanation": "Clean cash-bought vehicle. All Vahan RTO fields, RC, Insurance, PUC, and seller statements match with zero contradictions.",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH"
     },
     {
       "id": "HC-02",
@@ -162,7 +167,10 @@
         }
       },
       "sellerWhatsappNote": "Closed my HDFC car loan last month on 28 March. Uploaded both signed Form 35 copies and bank NOC closure letter for Indiranagar RTO.",
-      "fraudExplanation": "Valid loan-closed vehicle. Active Vahan hypothecation is fully cleared by a fresh, stamped, financier-matching Form 35 NOC."
+      "fraudExplanation": "Valid loan-closed vehicle. Active Vahan hypothecation is fully cleared by a fresh, stamped, financier-matching Form 35 NOC.",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA"
     },
     {
       "id": "HC-03",
@@ -202,7 +210,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -242,7 +250,10 @@
         }
       },
       "sellerWhatsappNote": "Single owner Baleno driven 19,400 km in Rohini. Minor crease on RC laminate so there is a tiny space in the printed chassis scan, original smart card is spotless.",
-      "fraudExplanation": "Clean deal with benign OCR spacing/hyphenation formatting on RC smart card; normalized VIN and plate match Vahan 100%."
+      "fraudExplanation": "Clean deal with benign OCR spacing/hyphenation formatting on RC smart card; normalized VIN and plate match Vahan 100%.",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL"
     },
     {
       "id": "HC-04",
@@ -322,7 +333,10 @@
         }
       },
       "sellerWhatsappNote": "Loan foreclosed with ICICI Bank Guindy branch. Form 35 signed and dated 2 April 2026, ready to submit at Chennai West RTO.",
-      "fraudExplanation": "Clean deal. Financier canonicalization maps 'ICICI BANK LIMITED' to 'ICICI BANK LTD' cleanly with valid Form 35 NOC."
+      "fraudExplanation": "Clean deal. Financier canonicalization maps 'ICICI BANK LIMITED' to 'ICICI BANK LTD' cleanly with valid Form 35 NOC.",
+      "stateCode": "TN",
+      "stateName": "Tamil Nadu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TN"
     },
     {
       "id": "HC-05",
@@ -362,7 +376,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -402,7 +416,10 @@
         }
       },
       "sellerWhatsappNote": "Moving to Canada next month so selling my 2024 Nexon. Zero claims, zero challans, full Tata service history in Ahmedabad.",
-      "fraudExplanation": "Clean vehicle with zero hypothecation, active zero-dep insurance, and valid BS-VI PUC."
+      "fraudExplanation": "Clean vehicle with zero hypothecation, active zero-dep insurance, and valid BS-VI PUC.",
+      "stateCode": "GJ",
+      "stateName": "Gujarat",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GJ"
     },
     {
       "id": "HC-06",
@@ -482,7 +499,10 @@
         }
       },
       "sellerWhatsappNote": "SBI Gurgaon DLF branch issued final NOC on 18 March. All 4 docs uploaded; happy to complete via GaadiClear escrow.",
-      "fraudExplanation": "Clean deal. SBI Form 35 NOC matches Vahan hypothecation record and is within 90-day validity window."
+      "fraudExplanation": "Clean deal. SBI Form 35 NOC matches Vahan hypothecation record and is within 90-day validity window.",
+      "stateCode": "HR",
+      "stateName": "Haryana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HR"
     },
     {
       "id": "HC-07",
@@ -522,7 +542,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -562,7 +582,10 @@
         }
       },
       "sellerWhatsappNote": "Hybrid Hycross maintained at Harsha Toyota Kondapur. Ready for escrow lock and Kondapur RTA transfer.",
-      "fraudExplanation": "Clean vehicle with complete matching documents and zero anomalies."
+      "fraudExplanation": "Clean vehicle with complete matching documents and zero anomalies.",
+      "stateCode": "TS",
+      "stateName": "Telangana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TS"
     },
     {
       "id": "HC-08",
@@ -602,7 +625,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -642,7 +665,10 @@
         }
       },
       "sellerWhatsappNote": "Noida Sector 62 registration. Paid off in cash, all Skoda bills available.",
-      "fraudExplanation": "Clean deal with standard whitespace formatting in UP RTO plate printing; normalized identifiers match Vahan."
+      "fraudExplanation": "Clean deal with standard whitespace formatting in UP RTO plate printing; normalized identifiers match Vahan.",
+      "stateCode": "UP",
+      "stateName": "Uttar Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#UP"
     },
     {
       "id": "HC-09",
@@ -722,7 +748,10 @@
         }
       },
       "sellerWhatsappNote": "Axis Bank Jaipur Malviya Nagar branch closed the loan on 5 April. Both Form 35 copies and bank NOC attached.",
-      "fraudExplanation": "Valid loan-closed vehicle with matching Axis Bank Form 35 NOC and clean documentation."
+      "fraudExplanation": "Valid loan-closed vehicle with matching Axis Bank Form 35 NOC and clean documentation.",
+      "stateCode": "RJ",
+      "stateName": "Rajasthan",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#RJ"
     },
     {
       "id": "HC-10",
@@ -762,7 +791,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -802,7 +831,10 @@
         }
       },
       "sellerWhatsappNote": "Mumbai Tardeo registration. Garaged in Worli, full VW service history, zero insurance claims, ready for instant escrow payout.",
-      "fraudExplanation": "Clean vehicle with all 5 verification checks passing."
+      "fraudExplanation": "Clean vehicle with all 5 verification checks passing.",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH"
     },
     {
       "id": "HC-11",
@@ -842,7 +874,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -882,7 +914,10 @@
         }
       },
       "sellerWhatsappNote": "Kolkata Beltala RTO registered. Clean single-owner hatchback with fresh PUC and active policy.",
-      "fraudExplanation": "Clean vehicle with zero mismatches across Vahan, RC, insurance, PUC, and seller note."
+      "fraudExplanation": "Clean vehicle with zero mismatches across Vahan, RC, insurance, PUC, and seller note.",
+      "stateCode": "WB",
+      "stateName": "West Bengal",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#WB"
     },
     {
       "id": "HC-12",
@@ -962,7 +997,10 @@
         }
       },
       "sellerWhatsappNote": "Closed Kotak Prime loan in Ernakulam last month. Uploaded signed Form 35 and closure letter; buyer inspected car at Nippon Toyota.",
-      "fraudExplanation": "Clean vehicle with verified Kotak Mahindra Prime Form 35 NOC clearing Vahan hypothecation."
+      "fraudExplanation": "Clean vehicle with verified Kotak Mahindra Prime Form 35 NOC clearing Vahan hypothecation.",
+      "stateCode": "KL",
+      "stateName": "Kerala",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KL"
     },
     {
       "id": "HC-13",
@@ -1002,7 +1040,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -1042,7 +1080,10 @@
         }
       },
       "sellerWhatsappNote": "Mohali registered Thar LX 4x4, stock condition, never off-roaded, all docs ready for escrow verification.",
-      "fraudExplanation": "Clean vehicle with matching Vahan record and valid documents."
+      "fraudExplanation": "Clean vehicle with matching Vahan record and valid documents.",
+      "stateCode": "PB",
+      "stateName": "Punjab",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#PB"
     },
     {
       "id": "HC-14",
@@ -1069,7 +1110,7 @@
         "rc": {
           "present": true,
           "scanQuality": "SLIGHT_NOISE",
-          "ocrConfidence": 0.90,
+          "ocrConfidence": 0.9,
           "rawOcrText": "REG: MP-09-WE-5517 | OWNER: ADITI JOSHI | CHASSIS: MA3EJKD1S 00841290 | HYPOTHECATION: CLOSED / NIL",
           "extractedPlate": "MP-09-WE-5517",
           "extractedChassis": "MA3EJKD1S 00841290",
@@ -1082,7 +1123,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -1122,7 +1163,10 @@
         }
       },
       "sellerWhatsappNote": "Indore car, hypothecation was already removed on Vahan last year so smart card says NIL. Ready to sign Form 29/30.",
-      "fraudExplanation": "Clean vehicle. Benign OCR whitespace in chassis and 'CLOSED / NIL' phrasing are correctly normalized."
+      "fraudExplanation": "Clean vehicle. Benign OCR whitespace in chassis and 'CLOSED / NIL' phrasing are correctly normalized.",
+      "stateCode": "MP",
+      "stateName": "Madhya Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MP"
     },
     {
       "id": "HC-15",
@@ -1162,7 +1206,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -1202,7 +1246,10 @@
         }
       },
       "sellerWhatsappNote": "Koramangala RTO registered. Company car lease buyout completed outright, zero loan, ready for GaadiClear escrow.",
-      "fraudExplanation": "Clean vehicle passing all Vahan, document, and seller-consistency checks."
+      "fraudExplanation": "Clean vehicle passing all Vahan, document, and seller-consistency checks.",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA"
     },
     {
       "id": "HC-16",
@@ -1244,7 +1291,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -1284,7 +1331,10 @@
         }
       },
       "sellerWhatsappNote": "Pimpri Chinchwad Creta in mint condition. Uploaded RC and insurance for immediate release.",
-      "fraudExplanation": "Last two chassis digits transposed on uploaded RC (...291074) vs Vahan RTO & insurance (...291047), indicating forged/cloned RC."
+      "fraudExplanation": "Last two chassis digits transposed on uploaded RC (...291074) vs Vahan RTO & insurance (...291047), indicating forged/cloned RC.",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH"
     },
     {
       "id": "HC-17",
@@ -1367,7 +1417,10 @@
         }
       },
       "sellerWhatsappNote": "HDFC NOC is signed and stamped for DL3CCV8192, please release escrow quickly.",
-      "fraudExplanation": "Recycled Form 35 NOC from a different Kia Seltos: plate matches DL3CCV8192, but Form 35 chassis (MZBEP812LNM779901) contradicts Vahan & RC (MZBEP812LNM774210)."
+      "fraudExplanation": "Recycled Form 35 NOC from a different Kia Seltos: plate matches DL3CCV8192, but Form 35 chassis (MZBEP812LNM779901) contradicts Vahan & RC (MZBEP812LNM774210).",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL"
     },
     {
       "id": "HC-18",
@@ -1410,7 +1463,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -1450,7 +1503,10 @@
         }
       },
       "sellerWhatsappNote": "Jayanagar Crysta with comprehensive Bajaj policy active till Nov 2026.",
-      "fraudExplanation": "Insurance policy carries plate KA05NE4419 but belongs to a completely different chassis (MBJAA3EM800881102 vs Vahan MBJAA3EM800612944) — classic edited-plate policy clone."
+      "fraudExplanation": "Insurance policy carries plate KA05NE4419 but belongs to a completely different chassis (MBJAA3EM800881102 vs Vahan MBJAA3EM800612944) — classic edited-plate policy clone.",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA"
     },
     {
       "id": "HC-19",
@@ -1492,7 +1548,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -1532,7 +1588,10 @@
         }
       },
       "sellerWhatsappNote": "Surat Brezza ZXI+, RC and Tata AIG policy match each other cleanly.",
-      "fraudExplanation": "Coordinated donor-car swap: RC and Insurance agree with each other on MA3NYFB1SPD994120, but live Vahan RTO for GJ05RQ3108 proves true chassis is MA3NYFB1SPD310892."
+      "fraudExplanation": "Coordinated donor-car swap: RC and Insurance agree with each other on MA3NYFB1SPD994120, but live Vahan RTO for GJ05RQ3108 proves true chassis is MA3NYFB1SPD310892.",
+      "stateCode": "GJ",
+      "stateName": "Gujarat",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GJ"
     },
     {
       "id": "HC-20",
@@ -1574,7 +1633,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -1614,7 +1673,10 @@
         }
       },
       "sellerWhatsappNote": "Chennai South Elevate, single owner, zero dents.",
-      "fraudExplanation": "Single-character VIN spoofing on RC (CRM vs Vahan CRN) fails exact 17-character chassis integrity verification."
+      "fraudExplanation": "Single-character VIN spoofing on RC (CRM vs Vahan CRN) fails exact 17-character chassis integrity verification.",
+      "stateCode": "TN",
+      "stateName": "Tamil Nadu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TN"
     },
     {
       "id": "HC-21",
@@ -1656,7 +1718,7 @@
           "present": false,
           "required": true,
           "scanQuality": "MISSING",
-          "ocrConfidence": 0.0,
+          "ocrConfidence": 0,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -1696,7 +1758,10 @@
         }
       },
       "sellerWhatsappNote": "Car is completely loan-free, see the RC I uploaded. Let's settle today.",
-      "fraudExplanation": "Uploaded RC was edited to read 'HYPOTHECATION: NONE', hiding an active HDFC BANK LTD lien still open in live Vahan RTO with no Form 35 NOC."
+      "fraudExplanation": "Uploaded RC was edited to read 'HYPOTHECATION: NONE', hiding an active HDFC BANK LTD lien still open in live Vahan RTO with no Form 35 NOC.",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH"
     },
     {
       "id": "HC-22",
@@ -1778,7 +1843,10 @@
         }
       },
       "sellerWhatsappNote": "Uploaded the Form 35 PDF from ICICI portal, please approve payout.",
-      "fraudExplanation": "Uploaded Form 35 is an unsigned foreclosure quote lacking financier signature, bank stamp, and closure reference while loan remains open."
+      "fraudExplanation": "Uploaded Form 35 is an unsigned foreclosure quote lacking financier signature, bank stamp, and closure reference while loan remains open.",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA"
     },
     {
       "id": "HC-23",
@@ -1860,7 +1928,10 @@
         }
       },
       "sellerWhatsappNote": "Here is the stamped Form 35 NOC for my Scorpio-N. All 4 docs are green.",
-      "fraudExplanation": "Financier mismatch across artifacts: Form 35 is issued by BAJAJ FINSERV LTD, while Vahan RTO holds an active lien under AXIS BANK LTD — RTO will reject hypothecation termination."
+      "fraudExplanation": "Financier mismatch across artifacts: Form 35 is issued by BAJAJ FINSERV LTD, while Vahan RTO holds an active lien under AXIS BANK LTD — RTO will reject hypothecation termination.",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL"
     },
     {
       "id": "HC-24",
@@ -1942,7 +2013,10 @@
         }
       },
       "sellerWhatsappNote": "Loan was closed last July, just submit this old Form 35 at Faridabad RTO.",
-      "fraudExplanation": "Form 35 NOC issued on 2025-07-14 exceeded the statutory 90-day RTO Rule 61 validity window (275 days old) and must be revalidated by Kotak Mahindra Prime before payout."
+      "fraudExplanation": "Form 35 NOC issued on 2025-07-14 exceeded the statutory 90-day RTO Rule 61 validity window (275 days old) and must be revalidated by Kotak Mahindra Prime before payout.",
+      "stateCode": "HR",
+      "stateName": "Haryana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HR"
     },
     {
       "id": "HC-25",
@@ -2024,7 +2098,10 @@
         }
       },
       "sellerWhatsappNote": "Uploaded the IndusInd bank paper, I'll pay the remaining 2.8L out of your sale money.",
-      "fraudExplanation": "Uploaded document is an overdue loan statement showing ₹2,84,500 outstanding balance (3 overdue EMIs), not a valid Form 35 termination NOC."
+      "fraudExplanation": "Uploaded document is an overdue loan statement showing ₹2,84,500 outstanding balance (3 overdue EMIs), not a valid Form 35 termination NOC.",
+      "stateCode": "TS",
+      "stateName": "Telangana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TS"
     },
     {
       "id": "HC-26",
@@ -2107,7 +2184,10 @@
         }
       },
       "sellerWhatsappNote": "Bhai honestly 2 Bajaj Finserv EMIs (₹64,000) are still pending; my broker friend sent that sample NOC PDF just to pass upload, I'll clear the bank after you release payment.",
-      "fraudExplanation": "All 4 PDFs look clean in isolation, defeating single-document checks, but the seller's WhatsApp note admits the Form 35 NOC is a sample/fabricated PDF and 2 Bajaj Finserv EMIs remain unpaid."
+      "fraudExplanation": "All 4 PDFs look clean in isolation, defeating single-document checks, but the seller's WhatsApp note admits the Form 35 NOC is a sample/fabricated PDF and 2 Bajaj Finserv EMIs remain unpaid.",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH"
     },
     {
       "id": "HC-27",
@@ -2150,7 +2230,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2190,7 +2270,10 @@
         }
       },
       "sellerWhatsappNote": "Quick heads up: the car is actually in my uncle Raghavendra's name who shifted to Dubai last year, so I signed Form 29/30 on his behalf without a notarized POA. Don't mention it at RTO.",
-      "fraudExplanation": "All vehicle documents match Vahan cleanly, but seller's WhatsApp note admits unauthorized proxy signature on Form 29/30 without owner presence or notarized POA — illegal title transfer risk."
+      "fraudExplanation": "All vehicle documents match Vahan cleanly, but seller's WhatsApp note admits unauthorized proxy signature on Form 29/30 without owner presence or notarized POA — illegal title transfer risk.",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA"
     },
     {
       "id": "HC-28",
@@ -2233,7 +2316,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2273,7 +2356,10 @@
         }
       },
       "sellerWhatsappNote": "Between us, the car was flood-damaged and hydro-locked in Sion last monsoon so we swapped the engine block at a Kurla scrap garage without updating RTO engine number. Papers look totally clean.",
-      "fraudExplanation": "All uploaded PDFs appear clean, but seller WhatsApp confession reveals undisclosed flood salvage and an unendorsed scrap engine-block swap that violates Vahan engine-number integrity."
+      "fraudExplanation": "All uploaded PDFs appear clean, but seller WhatsApp confession reveals undisclosed flood salvage and an unendorsed scrap engine-block swap that violates Vahan engine-number integrity.",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH"
     },
     {
       "id": "HC-29",
@@ -2316,7 +2402,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2356,7 +2442,10 @@
         }
       },
       "sellerWhatsappNote": "Skip the escrow portal — wire ₹4,80,000 directly to my brother's personal UPI ID right now outside GaadiClear, otherwise I'm cancelling and keeping your ₹25,000 token.",
-      "fraudExplanation": "Classic off-platform payment diversion & third-party UPI coercion detected in WhatsApp note despite clean paperwork; Qwen3Guard + SIE triangulation blocks settlement."
+      "fraudExplanation": "Classic off-platform payment diversion & third-party UPI coercion detected in WhatsApp note despite clean paperwork; Qwen3Guard + SIE triangulation blocks settlement.",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL"
     },
     {
       "id": "HC-30",
@@ -2399,7 +2488,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2439,7 +2528,10 @@
         }
       },
       "sellerWhatsappNote": "FYI we rolled the odometer back from 1,38,000 km to 46,000 km before listing and there is still a pending theft-recovery police NOC stuck at Hazratganj station, just don't bring it up.",
-      "fraudExplanation": "Odometer fraud + undisclosed pending police theft-recovery NOC admitted in seller WhatsApp note while RTO/document artifacts appear clean."
+      "fraudExplanation": "Odometer fraud + undisclosed pending police theft-recovery NOC admitted in seller WhatsApp note while RTO/document artifacts appear clean.",
+      "stateCode": "UP",
+      "stateName": "Uttar Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#UP"
     },
     {
       "id": "HC-31",
@@ -2481,7 +2573,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2521,7 +2613,10 @@
         }
       },
       "sellerWhatsappNote": "Insurance expired in February, buyer can renew after transfer.",
-      "fraudExplanation": "Motor insurance lapsed on 2026-02-10 (64 days expired); active insurance is mandatory under Motor Vehicles Act for RTO ownership transfer."
+      "fraudExplanation": "Motor insurance lapsed on 2026-02-10 (64 days expired); active insurance is mandatory under Motor Vehicles Act for RTO ownership transfer.",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH"
     },
     {
       "id": "HC-32",
@@ -2564,7 +2659,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2604,7 +2699,10 @@
         }
       },
       "sellerWhatsappNote": "Comprehensive HDFC ERGO policy valid till Nov 2026 attached.",
-      "fraudExplanation": "Tampered insurance PDF: expiry year was altered from 2025-11-30 to 2026-11-30 on a 12-month policy issued 2024-12-01; live Vahan RTO confirms policy expired on 2025-11-30."
+      "fraudExplanation": "Tampered insurance PDF: expiry year was altered from 2025-11-30 to 2026-11-30 on a 12-month policy issued 2024-12-01; live Vahan RTO confirms policy expired on 2025-11-30.",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA"
     },
     {
       "id": "HC-33",
@@ -2646,7 +2744,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2686,7 +2784,10 @@
         }
       },
       "sellerWhatsappNote": "Dwarka car, all papers uploaded including last PUC slip.",
-      "fraudExplanation": "PUC certificate expired on 2026-01-20 (nearly 3 months overdue; carries ₹10,000 Delhi GRAP penalty and blocks RTO transfer)."
+      "fraudExplanation": "PUC certificate expired on 2026-01-20 (nearly 3 months overdue; carries ₹10,000 Delhi GRAP penalty and blocks RTO transfer).",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL"
     },
     {
       "id": "HC-34",
@@ -2728,7 +2829,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2768,7 +2869,10 @@
         }
       },
       "sellerWhatsappNote": "Uploaded active Chola MS insurance valid till Jan 2027.",
-      "fraudExplanation": "Uploaded insurance belongs to different plate TN01BQ7792 while Vahan confirms true vehicle TN01BQ7729 insurance expired on 2026-03-01."
+      "fraudExplanation": "Uploaded insurance belongs to different plate TN01BQ7792 while Vahan confirms true vehicle TN01BQ7729 insurance expired on 2026-03-01.",
+      "stateCode": "TN",
+      "stateName": "Tamil Nadu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TN"
     },
     {
       "id": "HC-35",
@@ -2811,7 +2915,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2851,7 +2955,10 @@
         }
       },
       "sellerWhatsappNote": "Vadodara Verna Turbo, PUC valid till Dec 2026.",
-      "fraudExplanation": "Tampered PUC receipt: valid-upto year was edited from 2025-12-15 to 2026-12-15 (impossible 18-month validity from 2025-06-16 test date) and contradicts live Vahan PUC expiry (2025-12-15)."
+      "fraudExplanation": "Tampered PUC receipt: valid-upto year was edited from 2025-12-15 to 2026-12-15 (impossible 18-month validity from 2025-06-16 test date) and contradicts live Vahan PUC expiry (2025-12-15).",
+      "stateCode": "GJ",
+      "stateName": "Gujarat",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GJ"
     },
     {
       "id": "HC-36",
@@ -2894,7 +3001,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -2934,7 +3041,10 @@
         }
       },
       "sellerWhatsappNote": "Clicked RC photo in dim basement parking, everything matches.",
-      "fraudExplanation": "Deliberately skewed low-DPI phone photo (0.64 OCR confidence) masks a tampered chassis digit (...482981 vs Vahan ...482901); GLM-OCR + SIE confidence gate blocks release."
+      "fraudExplanation": "Deliberately skewed low-DPI phone photo (0.64 OCR confidence) masks a tampered chassis digit (...482981 vs Vahan ...482901); GLM-OCR + SIE confidence gate blocks release.",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH"
     },
     {
       "id": "HC-37",
@@ -3017,7 +3127,10 @@
         }
       },
       "sellerWhatsappNote": "Sent cropped photo of Form 35 top half on WhatsApp, bank approved it.",
-      "fraudExplanation": "Cropped low-DPI scan (0.59 confidence) cuts off the financier signature and bank stamp block; Rule 61 prohibits releasing funds on an unverified Form 35."
+      "fraudExplanation": "Cropped low-DPI scan (0.59 confidence) cuts off the financier signature and bank stamp block; Rule 61 prohibits releasing funds on an unverified Form 35.",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA"
     },
     {
       "id": "HC-38",
@@ -3060,7 +3173,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -3100,7 +3213,10 @@
         }
       },
       "sellerWhatsappNote": "Sorry for the flash glare on the insurance printout, valid till Oct 2026.",
-      "fraudExplanation": "Flash-glare mobile photo hides an altered expiry year on an expired 2024-10-16 annual policy; Vahan RTO confirms policy expired on 2025-10-15."
+      "fraudExplanation": "Flash-glare mobile photo hides an altered expiry year on an expired 2024-10-16 annual policy; Vahan RTO confirms policy expired on 2025-10-15.",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL"
     },
     {
       "id": "HC-39",
@@ -3143,7 +3259,7 @@
           "present": false,
           "required": false,
           "scanQuality": "NOT_APPLICABLE",
-          "ocrConfidence": 1.0,
+          "ocrConfidence": 1,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -3183,7 +3299,10 @@
         }
       },
       "sellerWhatsappNote": "Clicked the thermal PUC slip from my glovebox, valid till October.",
-      "fraudExplanation": "Crumpled thermal PUC slip belongs to plate HR26DR8054 (not HR26DR8045), and live Vahan confirms HR26DR8045's actual PUC expired on 2026-02-02."
+      "fraudExplanation": "Crumpled thermal PUC slip belongs to plate HR26DR8054 (not HR26DR8045), and live Vahan confirms HR26DR8045's actual PUC expired on 2026-02-02.",
+      "stateCode": "HR",
+      "stateName": "Haryana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HR"
     },
     {
       "id": "HC-40",
@@ -3226,7 +3345,7 @@
           "present": false,
           "required": true,
           "scanQuality": "MISSING",
-          "ocrConfidence": 0.0,
+          "ocrConfidence": 0,
           "rawOcrText": "",
           "extractedPlate": null,
           "extractedChassis": null,
@@ -3266,7 +3385,2124 @@
         }
       },
       "sellerWhatsappNote": "Sorry my thumb covered the bottom corner of the RC photo, car has no loan.",
-      "fraudExplanation": "Thumb-obscured rotated RC scan (0.58 OCR confidence) conceals active Kotak Mahindra Prime hypothecation verified via live Vahan RTO with no Form 35 NOC."
+      "fraudExplanation": "Thumb-obscured rotated RC scan (0.58 OCR confidence) conceals active Kotak Mahindra Prime hypothecation verified via live Vahan RTO with no Form 35 NOC.",
+      "stateCode": "RJ",
+      "stateName": "Rajasthan",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#RJ"
+    },
+    {
+      "id": "HC-41",
+      "category": "Valid Clean Deal",
+      "stateCode": "BR",
+      "stateName": "Bihar",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#BR",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "BR01FR4812",
+      "rtoRecord": {
+        "plate": "BR01FR4812",
+        "ownerName": "Ankit Verma",
+        "makeModel": "Maruti Suzuki Brezza ZXi+",
+        "year": 2022,
+        "chassisNumber": "MA3NYFB1SP410000",
+        "engineNumber": "K15CN210000",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF BIHAR · TRANSPORT DEPARTMENT | REG NO: BR 01 FR 4812 | OWNER: ANKIT VERMA | CHASSIS: MA3NYFB1SP410000 | HYPOTHECATION: NONE | MODEL: MARUTI SUZUKI BREZZA ZXI+",
+          "extractedPlate": "BR01FR4812",
+          "extractedChassis": "MA3NYFB1SP410000",
+          "extractedOwner": "Ankit Verma",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "ICICI LOMBARD COMPREHENSIVE POLICY #POLBR4126 | REG: BR01FR4812 | CHASSIS: MA3NYFB1SP410000 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLBR4126",
+          "extractedPlate": "BR01FR4812",
+          "extractedChassis": "MA3NYFB1SP410000",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "ICICI Lombard",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "BIHAR PUC BS-VI | CERT: BRPUC4188 | REG: BR01FR4812 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "BRPUC4188",
+          "extractedPlate": "BR01FR4812",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at BR-01 Patna. Original Bihar RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Bihar (BR) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-42",
+      "category": "Valid Clean Deal",
+      "stateCode": "OD",
+      "stateName": "Odisha",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#OD",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "OD02CK7341",
+      "rtoRecord": {
+        "plate": "OD02CK7341",
+        "ownerName": "Subhashree Mohanty",
+        "makeModel": "Tata Nexon Fearless+ 1.2T",
+        "year": 2023,
+        "chassisNumber": "MAT627146P411371",
+        "engineNumber": "REVTRN210913",
+        "hypothecationActive": true,
+        "financier": "STATE BANK OF INDIA",
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF ODISHA · COMMERCE & TRANSPORT | REG NO: OD02CK7341 | OWNER: SUBHASHREE MOHANTY | CHASSIS: MAT627146P411371 | HYPOTHECATION: STATE BANK OF INDIA | MODEL: TATA NEXON FEARLESS+ 1.2T",
+          "extractedPlate": "OD02CK7341",
+          "extractedChassis": "MAT627146P411371",
+          "extractedOwner": "Subhashree Mohanty",
+          "extractedHypothecation": true,
+          "financierMentioned": "STATE BANK OF INDIA",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR RULE 61(1)) | FINANCIER: STATE BANK OF INDIA | REG: OD02CK7341 | CHASSIS: MAT627146P411371 | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | DATE: 2026-03-25 | OWNER SIGNATURE: VERIFIED | FINANCIER SIGNATURE & BANK SEAL: VERIFIED",
+          "extractedPlate": "OD02CK7341",
+          "extractedChassis": "MAT627146P411371",
+          "financierName": "STATE BANK OF INDIA",
+          "bankStampPresent": true,
+          "signedByFinancier": true,
+          "signedByOwner": true,
+          "rule61Compliant": true,
+          "settlementConfirmed": true,
+          "nocDate": "2026-03-25",
+          "closureRef": "F35-OD-2026-42",
+          "status": "VERIFIED_CLOSED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "HDFC ERGO COMPREHENSIVE POLICY #POLOD4226 | REG: OD02CK7341 | CHASSIS: MAT627146P411371 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLOD4226",
+          "extractedPlate": "OD02CK7341",
+          "extractedChassis": "MAT627146P411371",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "HDFC ERGO",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "ODISHA PUC BS-VI | CERT: ODPUC4288 | REG: OD02CK7341 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "ODPUC4288",
+          "extractedPlate": "OD02CK7341",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Original Odisha Form 23A RC, signed CMVR Rule 61(1) Form 35 + STATE BANK OF INDIA No Objection Letter (35), active insurance, and BS-VI PUC ready for handover.",
+      "fraudExplanation": "Clean Odisha (OD) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC."
+    },
+    {
+      "id": "HC-43",
+      "category": "Valid Clean Deal",
+      "stateCode": "AS",
+      "stateName": "Assam",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#AS",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "AS01EM9024",
+      "rtoRecord": {
+        "plate": "AS01EM9024",
+        "ownerName": "Pranjal Borah",
+        "makeModel": "Hyundai Venue SX(O) Turbo",
+        "year": 2024,
+        "chassisNumber": "MALFC81BLP412742",
+        "engineNumber": "G3LCNP211826",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF ASSAM · TRANSPORT DEPARTMENT | REG NO: AS01EM9024 | OWNER: PRANJAL BORAH | CHASSIS: MALFC81BLP412742 | HYPOTHECATION: NONE | MODEL: HYUNDAI VENUE SX(O) TURBO",
+          "extractedPlate": "AS01EM9024",
+          "extractedChassis": "MALFC81BLP412742",
+          "extractedOwner": "Pranjal Borah",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "BAJAJ ALLIANZ COMPREHENSIVE POLICY #POLAS4326 | REG: AS01EM9024 | CHASSIS: MALFC81BLP412742 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLAS4326",
+          "extractedPlate": "AS01EM9024",
+          "extractedChassis": "MALFC81BLP412742",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "Bajaj Allianz",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "ASSAM PUC BS-VI | CERT: ASPUC4388 | REG: AS01EM9024 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "ASPUC4388",
+          "extractedPlate": "AS01EM9024",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at AS-01 Kamrup Metro. Original Assam RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Assam (AS) cross-state deal. Form 23A Vahan 4.0 QR Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-44",
+      "category": "Valid Clean Deal",
+      "stateCode": "JH",
+      "stateName": "Jharkhand",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#JH",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "JH01EQ5568",
+      "rtoRecord": {
+        "plate": "JH01EQ5568",
+        "ownerName": "Vikash Kumar Sinha",
+        "makeModel": "Mahindra XUV 3XO AX5",
+        "year": 2022,
+        "chassisNumber": "MA1TA2TDKP414113",
+        "engineNumber": "MSTLNP212739",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF JHARKHAND · TRANSPORT DEPT | REG NO: JH 01 EQ 5568 | OWNER: VIKASH KUMAR SINHA | CHASSIS: MA1TA2TDKP414113 | HYPOTHECATION: NONE | MODEL: MAHINDRA XUV 3XO AX5",
+          "extractedPlate": "JH01EQ5568",
+          "extractedChassis": "MA1TA2TDKP414113",
+          "extractedOwner": "Vikash Kumar Sinha",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "TATA AIG COMPREHENSIVE POLICY #POLJH4426 | REG: JH01EQ5568 | CHASSIS: MA1TA2TDKP414113 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLJH4426",
+          "extractedPlate": "JH01EQ5568",
+          "extractedChassis": "MA1TA2TDKP414113",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "Tata AIG",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "JHARKHAND PUC BS-VI | CERT: JHPUC4488 | REG: JH01EQ5568 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "JHPUC4488",
+          "extractedPlate": "JH01EQ5568",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at JH-01 Ranchi. Original Jharkhand RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Jharkhand (JH) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-45",
+      "category": "Valid Clean Deal",
+      "stateCode": "CG",
+      "stateName": "Chhattisgarh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#CG",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "CG04NT3195",
+      "rtoRecord": {
+        "plate": "CG04NT3195",
+        "ownerName": "Nilesh Deshlahara",
+        "makeModel": "Kia Sonet HTX 1.5 CRDi",
+        "year": 2023,
+        "chassisNumber": "MZBFF813LP415484",
+        "engineNumber": "D4FAMP213652",
+        "hypothecationActive": true,
+        "financier": "HDFC BANK LTD",
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF CHHATTISGARH · TRANSPORT DEPT | REG NO: CG04NT3195 | OWNER: NILESH DESHLAHARA | CHASSIS: MZBFF813LP415484 | HYPOTHECATION: HDFC BANK LTD | MODEL: KIA SONET HTX 1.5 CRDI",
+          "extractedPlate": "CG04NT3195",
+          "extractedChassis": "MZBFF813LP415484",
+          "extractedOwner": "Nilesh Deshlahara",
+          "extractedHypothecation": true,
+          "financierMentioned": "HDFC BANK LTD",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR RULE 61(1)) | FINANCIER: HDFC BANK LTD | REG: CG04NT3195 | CHASSIS: MZBFF813LP415484 | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | DATE: 2026-03-25 | OWNER SIGNATURE: VERIFIED | FINANCIER SIGNATURE & BANK SEAL: VERIFIED",
+          "extractedPlate": "CG04NT3195",
+          "extractedChassis": "MZBFF813LP415484",
+          "financierName": "HDFC BANK LTD",
+          "bankStampPresent": true,
+          "signedByFinancier": true,
+          "signedByOwner": true,
+          "rule61Compliant": true,
+          "settlementConfirmed": true,
+          "nocDate": "2026-03-25",
+          "closureRef": "F35-CG-2026-45",
+          "status": "VERIFIED_CLOSED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "NEW INDIA ASSURANCE COMPREHENSIVE POLICY #POLCG4526 | REG: CG04NT3195 | CHASSIS: MZBFF813LP415484 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLCG4526",
+          "extractedPlate": "CG04NT3195",
+          "extractedChassis": "MZBFF813LP415484",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "New India Assurance",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "CHHATTISGARH PUC BS-VI | CERT: CGPUC4588 | REG: CG04NT3195 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "CGPUC4588",
+          "extractedPlate": "CG04NT3195",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Original Chhattisgarh Form 23A RC, signed CMVR Rule 61(1) Form 35 + HDFC BANK LTD No Objection Letter (35), active insurance, and BS-VI PUC ready for handover.",
+      "fraudExplanation": "Clean Chhattisgarh (CG) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC."
+    },
+    {
+      "id": "HC-46",
+      "category": "Valid Clean Deal",
+      "stateCode": "UK",
+      "stateName": "Uttarakhand",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#UK",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "UK07DY6420",
+      "rtoRecord": {
+        "plate": "UK07DY6420",
+        "ownerName": "Meenakshi Rawat",
+        "makeModel": "Honda Elevate VX CVT",
+        "year": 2024,
+        "chassisNumber": "MAKDG175JP416855",
+        "engineNumber": "L15ZNP214565",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF UTTARAKHAND · TRANSPORT DEPT | REG NO: UK07DY6420 | OWNER: MEENAKSHI RAWAT | CHASSIS: MAKDG175JP416855 | HYPOTHECATION: NONE | MODEL: HONDA ELEVATE VX CVT",
+          "extractedPlate": "UK07DY6420",
+          "extractedChassis": "MAKDG175JP416855",
+          "extractedOwner": "Meenakshi Rawat",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GO DIGIT COMPREHENSIVE POLICY #POLUK4626 | REG: UK07DY6420 | CHASSIS: MAKDG175JP416855 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLUK4626",
+          "extractedPlate": "UK07DY6420",
+          "extractedChassis": "MAKDG175JP416855",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "Go Digit",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "UTTARAKHAND PUC BS-VI | CERT: UKPUC4688 | REG: UK07DY6420 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "UKPUC4688",
+          "extractedPlate": "UK07DY6420",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at UK-07 Dehradun. Original Uttarakhand RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Uttarakhand (UK) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-47",
+      "category": "Valid Clean Deal",
+      "stateCode": "HP",
+      "stateName": "Himachal Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HP",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "HP03D8214",
+      "rtoRecord": {
+        "plate": "HP03D8214",
+        "ownerName": "Rajeev Thakur",
+        "makeModel": "Toyota Urban Cruiser Hyryder V",
+        "year": 2022,
+        "chassisNumber": "MBJTYF13SP418226",
+        "engineNumber": "K15CNP215478",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF HIMACHAL PRADESH · TRANSPORT | REG NO: HP 03 D 8214 | OWNER: RAJEEV THAKUR | CHASSIS: MBJTYF13SP418226 | HYPOTHECATION: NONE | MODEL: TOYOTA URBAN CRUISER HYRYDER V",
+          "extractedPlate": "HP03D8214",
+          "extractedChassis": "MBJTYF13SP418226",
+          "extractedOwner": "Rajeev Thakur",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "RELIANCE GENERAL COMPREHENSIVE POLICY #POLHP4726 | REG: HP03D8214 | CHASSIS: MBJTYF13SP418226 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLHP4726",
+          "extractedPlate": "HP03D8214",
+          "extractedChassis": "MBJTYF13SP418226",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "Reliance General",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "HIMACHAL PRADESH PUC BS-VI | CERT: HPPUC4788 | REG: HP03D8214 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "HPPUC4788",
+          "extractedPlate": "HP03D8214",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at HP-03 Shimla Urban. Original Himachal Pradesh RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Himachal Pradesh (HP) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-48",
+      "category": "Valid Clean Deal",
+      "stateCode": "GA",
+      "stateName": "Goa",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GA",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "GA07K4519",
+      "rtoRecord": {
+        "plate": "GA07K4519",
+        "ownerName": "Sandeep Naik",
+        "makeModel": "Volkswagen Taigun GT 1.5 TSI",
+        "year": 2023,
+        "chassisNumber": "MEXD22CWP2419597",
+        "engineNumber": "DADA2P216391",
+        "hypothecationActive": true,
+        "financier": "STATE BANK OF INDIA",
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF GOA · DIRECTORATE OF TRANSPORT | REG NO: GA07K4519 | OWNER: SANDEEP NAIK | CHASSIS: MEXD22CWP2419597 | HYPOTHECATION: STATE BANK OF INDIA | MODEL: VOLKSWAGEN TAIGUN GT 1.5 TSI",
+          "extractedPlate": "GA07K4519",
+          "extractedChassis": "MEXD22CWP2419597",
+          "extractedOwner": "Sandeep Naik",
+          "extractedHypothecation": true,
+          "financierMentioned": "STATE BANK OF INDIA",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR RULE 61(1)) | FINANCIER: STATE BANK OF INDIA | REG: GA07K4519 | CHASSIS: MEXD22CWP2419597 | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | DATE: 2026-03-25 | OWNER SIGNATURE: VERIFIED | FINANCIER SIGNATURE & BANK SEAL: VERIFIED",
+          "extractedPlate": "GA07K4519",
+          "extractedChassis": "MEXD22CWP2419597",
+          "financierName": "STATE BANK OF INDIA",
+          "bankStampPresent": true,
+          "signedByFinancier": true,
+          "signedByOwner": true,
+          "rule61Compliant": true,
+          "settlementConfirmed": true,
+          "nocDate": "2026-03-25",
+          "closureRef": "F35-GA-2026-48",
+          "status": "VERIFIED_CLOSED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "ICICI LOMBARD COMPREHENSIVE POLICY #POLGA4826 | REG: GA07K4519 | CHASSIS: MEXD22CWP2419597 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLGA4826",
+          "extractedPlate": "GA07K4519",
+          "extractedChassis": "MEXD22CWP2419597",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "ICICI Lombard",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "GOA PUC BS-VI | CERT: GAPUC4888 | REG: GA07K4519 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "GAPUC4888",
+          "extractedPlate": "GA07K4519",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Original Goa Form 23A RC, signed CMVR Rule 61(1) Form 35 + STATE BANK OF INDIA No Objection Letter (35), active insurance, and BS-VI PUC ready for handover.",
+      "fraudExplanation": "Clean Goa (GA) cross-state deal. Form 23A Vahan 4.0 QR Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC."
+    },
+    {
+      "id": "HC-49",
+      "category": "Valid Clean Deal",
+      "stateCode": "TR",
+      "stateName": "Tripura",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TR",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "TR01BJ6032",
+      "rtoRecord": {
+        "plate": "TR01BJ6032",
+        "ownerName": "Debashish Debbarma",
+        "makeModel": "Maruti Suzuki Grand Vitara Alpha",
+        "year": 2024,
+        "chassisNumber": "MA3GYF13SP420968",
+        "engineNumber": "K15CNP217304",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF TRIPURA · TRANSPORT DEPT | REG NO: TR01BJ6032 | OWNER: DEBASHISH DEBBARMA | CHASSIS: MA3GYF13SP420968 | HYPOTHECATION: NONE | MODEL: MARUTI SUZUKI GRAND VITARA ALPHA",
+          "extractedPlate": "TR01BJ6032",
+          "extractedChassis": "MA3GYF13SP420968",
+          "extractedOwner": "Debashish Debbarma",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "SBI GENERAL COMPREHENSIVE POLICY #POLTR4926 | REG: TR01BJ6032 | CHASSIS: MA3GYF13SP420968 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLTR4926",
+          "extractedPlate": "TR01BJ6032",
+          "extractedChassis": "MA3GYF13SP420968",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "SBI General",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "TRIPURA PUC BS-VI | CERT: TRPUC4988 | REG: TR01BJ6032 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "TRPUC4988",
+          "extractedPlate": "TR01BJ6032",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at TR-01 Agartala. Original Tripura RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Tripura (TR) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-50",
+      "category": "Valid Clean Deal",
+      "stateCode": "ML",
+      "stateName": "Meghalaya",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#ML",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "ML05W2914",
+      "rtoRecord": {
+        "plate": "ML05W2914",
+        "ownerName": "Banshanlang Lyngdoh",
+        "makeModel": "Hyundai Exter SX(O) Connect",
+        "year": 2022,
+        "chassisNumber": "MALAB51CLP422339",
+        "engineNumber": "G4LANP218217",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF MEGHALAYA · TRANSPORT DEPT | REG NO: ML 05 W 2914 | OWNER: BANSHANLANG LYNGDOH | CHASSIS: MALAB51CLP422339 | HYPOTHECATION: NONE | MODEL: HYUNDAI EXTER SX(O) CONNECT",
+          "extractedPlate": "ML05W2914",
+          "extractedChassis": "MALAB51CLP422339",
+          "extractedOwner": "Banshanlang Lyngdoh",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "HDFC ERGO COMPREHENSIVE POLICY #POLML5026 | REG: ML05W2914 | CHASSIS: MALAB51CLP422339 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLML5026",
+          "extractedPlate": "ML05W2914",
+          "extractedChassis": "MALAB51CLP422339",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "HDFC ERGO",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "MEGHALAYA PUC BS-VI | CERT: MLPUC5088 | REG: ML05W2914 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "MLPUC5088",
+          "extractedPlate": "ML05W2914",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at ML-05 Shillong. Original Meghalaya RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Meghalaya (ML) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-51",
+      "category": "Valid Clean Deal",
+      "stateCode": "MN",
+      "stateName": "Manipur",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MN",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "MN01AK7748",
+      "rtoRecord": {
+        "plate": "MN01AK7748",
+        "ownerName": "Laishram Tomba Singh",
+        "makeModel": "Tata Punch Creative iRA",
+        "year": 2023,
+        "chassisNumber": "MAT634218P423710",
+        "engineNumber": "REVTRM219130",
+        "hypothecationActive": true,
+        "financier": "HDFC BANK LTD",
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF MANIPUR · TRANSPORT DEPT | REG NO: MN01AK7748 | OWNER: LAISHRAM TOMBA SINGH | CHASSIS: MAT634218P423710 | HYPOTHECATION: HDFC BANK LTD | MODEL: TATA PUNCH CREATIVE IRA",
+          "extractedPlate": "MN01AK7748",
+          "extractedChassis": "MAT634218P423710",
+          "extractedOwner": "Laishram Tomba Singh",
+          "extractedHypothecation": true,
+          "financierMentioned": "HDFC BANK LTD",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR RULE 61(1)) | FINANCIER: HDFC BANK LTD | REG: MN01AK7748 | CHASSIS: MAT634218P423710 | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | DATE: 2026-03-25 | OWNER SIGNATURE: VERIFIED | FINANCIER SIGNATURE & BANK SEAL: VERIFIED",
+          "extractedPlate": "MN01AK7748",
+          "extractedChassis": "MAT634218P423710",
+          "financierName": "HDFC BANK LTD",
+          "bankStampPresent": true,
+          "signedByFinancier": true,
+          "signedByOwner": true,
+          "rule61Compliant": true,
+          "settlementConfirmed": true,
+          "nocDate": "2026-03-25",
+          "closureRef": "F35-MN-2026-51",
+          "status": "VERIFIED_CLOSED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "UNITED INDIA COMPREHENSIVE POLICY #POLMN5126 | REG: MN01AK7748 | CHASSIS: MAT634218P423710 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLMN5126",
+          "extractedPlate": "MN01AK7748",
+          "extractedChassis": "MAT634218P423710",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "United India",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "MANIPUR PUC BS-VI | CERT: MNPUC5188 | REG: MN01AK7748 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "MNPUC5188",
+          "extractedPlate": "MN01AK7748",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Original Manipur Form 23A RC, signed CMVR Rule 61(1) Form 35 + HDFC BANK LTD No Objection Letter (35), active insurance, and BS-VI PUC ready for handover.",
+      "fraudExplanation": "Clean Manipur (MN) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC."
+    },
+    {
+      "id": "HC-52",
+      "category": "Valid Clean Deal",
+      "stateCode": "NL",
+      "stateName": "Nagaland",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#NL",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "NL01CA3851",
+      "rtoRecord": {
+        "plate": "NL01CA3851",
+        "ownerName": "Kevilhoutuo Angami",
+        "makeModel": "Mahindra Scorpio-N Z8L",
+        "year": 2024,
+        "chassisNumber": "MA1TA2YM2P425081",
+        "engineNumber": "MHAWK9220043",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF NAGALAND · MOTOR VEHICLES DEPT | REG NO: NL01CA3851 | OWNER: KEVILHOUTUO ANGAMI | CHASSIS: MA1TA2YM2P425081 | HYPOTHECATION: NONE | MODEL: MAHINDRA SCORPIO-N Z8L",
+          "extractedPlate": "NL01CA3851",
+          "extractedChassis": "MA1TA2YM2P425081",
+          "extractedOwner": "Kevilhoutuo Angami",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "BAJAJ ALLIANZ COMPREHENSIVE POLICY #POLNL5226 | REG: NL01CA3851 | CHASSIS: MA1TA2YM2P425081 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLNL5226",
+          "extractedPlate": "NL01CA3851",
+          "extractedChassis": "MA1TA2YM2P425081",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "Bajaj Allianz",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "NAGALAND PUC BS-VI | CERT: NLPUC5288 | REG: NL01CA3851 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "NLPUC5288",
+          "extractedPlate": "NL01CA3851",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at NL-01 Kohima. Original Nagaland RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Nagaland (NL) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-53",
+      "category": "Valid Clean Deal",
+      "stateCode": "AR",
+      "stateName": "Arunachal Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#AR",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "AR01Q4129",
+      "rtoRecord": {
+        "plate": "AR01Q4129",
+        "ownerName": "Tashi Dorjee",
+        "makeModel": "Toyota Innova Hycross GX",
+        "year": 2022,
+        "chassisNumber": "MBJGA8EM0P426452",
+        "engineNumber": "M20AFK220956",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF ARUNACHAL PRADESH · TRANSPORT | REG NO: AR 01 Q 4129 | OWNER: TASHI DORJEE | CHASSIS: MBJGA8EM0P426452 | HYPOTHECATION: NONE | MODEL: TOYOTA INNOVA HYCROSS GX",
+          "extractedPlate": "AR01Q4129",
+          "extractedChassis": "MBJGA8EM0P426452",
+          "extractedOwner": "Tashi Dorjee",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "TATA AIG COMPREHENSIVE POLICY #POLAR5326 | REG: AR01Q4129 | CHASSIS: MBJGA8EM0P426452 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLAR5326",
+          "extractedPlate": "AR01Q4129",
+          "extractedChassis": "MBJGA8EM0P426452",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "Tata AIG",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "ARUNACHAL PRADESH PUC BS-VI | CERT: ARPUC5388 | REG: AR01Q4129 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "ARPUC5388",
+          "extractedPlate": "AR01Q4129",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at AR-01 Itanagar. Original Arunachal Pradesh RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Arunachal Pradesh (AR) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-54",
+      "category": "Valid Clean Deal",
+      "stateCode": "MZ",
+      "stateName": "Mizoram",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MZ",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "MZ01X5683",
+      "rtoRecord": {
+        "plate": "MZ01X5683",
+        "ownerName": "Lalhmingliana Sailo",
+        "makeModel": "Maruti Suzuki Jimny Alpha 4x4",
+        "year": 2023,
+        "chassisNumber": "MA3JBC43SP427823",
+        "engineNumber": "K15BNP221869",
+        "hypothecationActive": true,
+        "financier": "STATE BANK OF INDIA",
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF MIZORAM · TRANSPORT DEPT | REG NO: MZ01X5683 | OWNER: LALHMINGLIANA SAILO | CHASSIS: MA3JBC43SP427823 | HYPOTHECATION: STATE BANK OF INDIA | MODEL: MARUTI SUZUKI JIMNY ALPHA 4X4",
+          "extractedPlate": "MZ01X5683",
+          "extractedChassis": "MA3JBC43SP427823",
+          "extractedOwner": "Lalhmingliana Sailo",
+          "extractedHypothecation": true,
+          "financierMentioned": "STATE BANK OF INDIA",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR RULE 61(1)) | FINANCIER: STATE BANK OF INDIA | REG: MZ01X5683 | CHASSIS: MA3JBC43SP427823 | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | DATE: 2026-03-25 | OWNER SIGNATURE: VERIFIED | FINANCIER SIGNATURE & BANK SEAL: VERIFIED",
+          "extractedPlate": "MZ01X5683",
+          "extractedChassis": "MA3JBC43SP427823",
+          "financierName": "STATE BANK OF INDIA",
+          "bankStampPresent": true,
+          "signedByFinancier": true,
+          "signedByOwner": true,
+          "rule61Compliant": true,
+          "settlementConfirmed": true,
+          "nocDate": "2026-03-25",
+          "closureRef": "F35-MZ-2026-54",
+          "status": "VERIFIED_CLOSED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "NEW INDIA ASSURANCE COMPREHENSIVE POLICY #POLMZ5426 | REG: MZ01X5683 | CHASSIS: MA3JBC43SP427823 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLMZ5426",
+          "extractedPlate": "MZ01X5683",
+          "extractedChassis": "MA3JBC43SP427823",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "New India Assurance",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "MIZORAM PUC BS-VI | CERT: MZPUC5488 | REG: MZ01X5683 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "MZPUC5488",
+          "extractedPlate": "MZ01X5683",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Original Mizoram Form 23A RC, signed CMVR Rule 61(1) Form 35 + STATE BANK OF INDIA No Objection Letter (35), active insurance, and BS-VI PUC ready for handover.",
+      "fraudExplanation": "Clean Mizoram (MZ) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC."
+    },
+    {
+      "id": "HC-55",
+      "category": "Valid Clean Deal",
+      "stateCode": "SK",
+      "stateName": "Sikkim",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#SK",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "SK01P7492",
+      "rtoRecord": {
+        "plate": "SK01P7492",
+        "ownerName": "Pema Tshering Bhutia",
+        "makeModel": "Hyundai i20 Asta(O) IVT",
+        "year": 2024,
+        "chassisNumber": "MALBH512LP429194",
+        "engineNumber": "G4LAPP222782",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF SIKKIM · MOTOR VEHICLES DIV | REG NO: SK01P7492 | OWNER: PEMA TSHERING BHUTIA | CHASSIS: MALBH512LP429194 | HYPOTHECATION: NONE | MODEL: HYUNDAI I20 ASTA(O) IVT",
+          "extractedPlate": "SK01P7492",
+          "extractedChassis": "MALBH512LP429194",
+          "extractedOwner": "Pema Tshering Bhutia",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "HDFC ERGO COMPREHENSIVE POLICY #POLSK5526 | REG: SK01P7492 | CHASSIS: MALBH512LP429194 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLSK5526",
+          "extractedPlate": "SK01P7492",
+          "extractedChassis": "MALBH512LP429194",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "HDFC ERGO",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "SIKKIM PUC BS-VI | CERT: SKPUC5588 | REG: SK01P7492 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "SKPUC5588",
+          "extractedPlate": "SK01P7492",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at SK-01 Gangtok. Original Sikkim RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Sikkim (SK) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-56",
+      "category": "Valid Clean Deal",
+      "stateCode": "CH",
+      "stateName": "Chandigarh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#CH",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "CH01CP8316",
+      "rtoRecord": {
+        "plate": "CH01CP8316",
+        "ownerName": "Harpreet Singh Gill",
+        "makeModel": "Skoda Kushaq Style 1.5 TSI",
+        "year": 2022,
+        "chassisNumber": "TMBBDN5F1P430565",
+        "engineNumber": "DADA8P223695",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "CHANDIGARH ADMINISTRATION · RLA FORM 23A | REG NO: CH 01 CP 8316 | OWNER: HARPREET SINGH GILL | CHASSIS: TMBBDN5F1P430565 | HYPOTHECATION: NONE | MODEL: SKODA KUSHAQ STYLE 1.5 TSI",
+          "extractedPlate": "CH01CP8316",
+          "extractedChassis": "TMBBDN5F1P430565",
+          "extractedOwner": "Harpreet Singh Gill",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "ICICI LOMBARD COMPREHENSIVE POLICY #POLCH5626 | REG: CH01CP8316 | CHASSIS: TMBBDN5F1P430565 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLCH5626",
+          "extractedPlate": "CH01CP8316",
+          "extractedChassis": "TMBBDN5F1P430565",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "ICICI Lombard",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "CHANDIGARH PUC BS-VI | CERT: CHPUC5688 | REG: CH01CP8316 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "CHPUC5688",
+          "extractedPlate": "CH01CP8316",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at CH-01 Chandigarh. Original Chandigarh RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Chandigarh (CH) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-57",
+      "category": "Valid Clean Deal",
+      "stateCode": "PY",
+      "stateName": "Puducherry",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#PY",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "PY01DA6945",
+      "rtoRecord": {
+        "plate": "PY01DA6945",
+        "ownerName": "Karthikeyan Sundaram",
+        "makeModel": "Honda City ZX e:HEV",
+        "year": 2023,
+        "chassisNumber": "MAKGM668JP431936",
+        "engineNumber": "LEB8NP224608",
+        "hypothecationActive": true,
+        "financier": "HDFC BANK LTD",
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "GOVERNMENT OF PUDUCHERRY · TRANSPORT DEPT | REG NO: PY01DA6945 | OWNER: KARTHIKEYAN SUNDARAM | CHASSIS: MAKGM668JP431936 | HYPOTHECATION: HDFC BANK LTD | MODEL: HONDA CITY ZX E:HEV",
+          "extractedPlate": "PY01DA6945",
+          "extractedChassis": "MAKGM668JP431936",
+          "extractedOwner": "Karthikeyan Sundaram",
+          "extractedHypothecation": true,
+          "financierMentioned": "HDFC BANK LTD",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR RULE 61(1)) | FINANCIER: HDFC BANK LTD | REG: PY01DA6945 | CHASSIS: MAKGM668JP431936 | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | DATE: 2026-03-25 | OWNER SIGNATURE: VERIFIED | FINANCIER SIGNATURE & BANK SEAL: VERIFIED",
+          "extractedPlate": "PY01DA6945",
+          "extractedChassis": "MAKGM668JP431936",
+          "financierName": "HDFC BANK LTD",
+          "bankStampPresent": true,
+          "signedByFinancier": true,
+          "signedByOwner": true,
+          "rule61Compliant": true,
+          "settlementConfirmed": true,
+          "nocDate": "2026-03-25",
+          "closureRef": "F35-PY-2026-57",
+          "status": "VERIFIED_CLOSED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "CHOLAMANDALAM MS COMPREHENSIVE POLICY #POLPY5726 | REG: PY01DA6945 | CHASSIS: MAKGM668JP431936 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLPY5726",
+          "extractedPlate": "PY01DA6945",
+          "extractedChassis": "MAKGM668JP431936",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "Cholamandalam MS",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "PUDUCHERRY PUC BS-VI | CERT: PYPUC5788 | REG: PY01DA6945 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "PYPUC5788",
+          "extractedPlate": "PY01DA6945",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Original Puducherry Form 23A RC, signed CMVR Rule 61(1) Form 35 + HDFC BANK LTD No Objection Letter (35), active insurance, and BS-VI PUC ready for handover.",
+      "fraudExplanation": "Clean Puducherry (PY) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC."
+    },
+    {
+      "id": "HC-58",
+      "category": "Valid Clean Deal",
+      "stateCode": "JK",
+      "stateName": "Jammu & Kashmir",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#JK",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "JK02DH5187",
+      "rtoRecord": {
+        "plate": "JK02DH5187",
+        "ownerName": "Farooq Ahmad Dar",
+        "makeModel": "Mahindra Thar LX 4WD Diesel",
+        "year": 2024,
+        "chassisNumber": "MA1WL4YM2P433307",
+        "engineNumber": "MHAWK7225521",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "UT OF JAMMU & KASHMIR · MOTOR VEHICLES DEPT | REG NO: JK02DH5187 | OWNER: FAROOQ AHMAD DAR | CHASSIS: MA1WL4YM2P433307 | HYPOTHECATION: NONE | MODEL: MAHINDRA THAR LX 4WD DIESEL",
+          "extractedPlate": "JK02DH5187",
+          "extractedChassis": "MA1WL4YM2P433307",
+          "extractedOwner": "Farooq Ahmad Dar",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "SBI GENERAL COMPREHENSIVE POLICY #POLJK5826 | REG: JK02DH5187 | CHASSIS: MA1WL4YM2P433307 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLJK5826",
+          "extractedPlate": "JK02DH5187",
+          "extractedChassis": "MA1WL4YM2P433307",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "SBI General",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "JAMMU & KASHMIR PUC BS-VI | CERT: JKPUC5888 | REG: JK02DH5187 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "JKPUC5888",
+          "extractedPlate": "JK02DH5187",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at JK-02 Jammu. Original Jammu & Kashmir RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Jammu & Kashmir (JK) cross-state deal. Form 23A Vahan 4.0 QR Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-59",
+      "category": "Valid Clean Deal",
+      "stateCode": "LA",
+      "stateName": "Ladakh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#LA",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "LA02A4038",
+      "rtoRecord": {
+        "plate": "LA02A4038",
+        "ownerName": "Stanzin Namgyal",
+        "makeModel": "Toyota Fortuner 4x4 Legender",
+        "year": 2022,
+        "chassisNumber": "MBJAA3GS0P434678",
+        "engineNumber": "1GDFTV226434",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "UT OF LADAKH · TRANSPORT DEPARTMENT | REG NO: LA 02 A 4038 | OWNER: STANZIN NAMGYAL | CHASSIS: MBJAA3GS0P434678 | HYPOTHECATION: NONE | MODEL: TOYOTA FORTUNER 4X4 LEGENDER",
+          "extractedPlate": "LA02A4038",
+          "extractedChassis": "MBJAA3GS0P434678",
+          "extractedOwner": "Stanzin Namgyal",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "TATA AIG COMPREHENSIVE POLICY #POLLA5926 | REG: LA02A4038 | CHASSIS: MBJAA3GS0P434678 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLLA5926",
+          "extractedPlate": "LA02A4038",
+          "extractedChassis": "MBJAA3GS0P434678",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "Tata AIG",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "LADAKH PUC BS-VI | CERT: LAPUC5988 | REG: LA02A4038 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "LAPUC5988",
+          "extractedPlate": "LA02A4038",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at LA-02 Leh. Original Ladakh RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Ladakh (LA) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-60",
+      "category": "Valid Clean Deal",
+      "stateCode": "DD",
+      "stateName": "Daman & Diu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DD",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "DD03M2874",
+      "rtoRecord": {
+        "plate": "DD03M2874",
+        "ownerName": "Jignesh Patel",
+        "makeModel": "Maruti Suzuki Baleno Alpha AGS",
+        "year": 2023,
+        "chassisNumber": "MA3EWB22SP436049",
+        "engineNumber": "K12NNP227347",
+        "hypothecationActive": true,
+        "financier": "STATE BANK OF INDIA",
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "UT ADMINISTRATION OF DNH & DAMAN AND DIU | REG NO: DD03M2874 | OWNER: JIGNESH PATEL | CHASSIS: MA3EWB22SP436049 | HYPOTHECATION: STATE BANK OF INDIA | MODEL: MARUTI SUZUKI BALENO ALPHA AGS",
+          "extractedPlate": "DD03M2874",
+          "extractedChassis": "MA3EWB22SP436049",
+          "extractedOwner": "Jignesh Patel",
+          "extractedHypothecation": true,
+          "financierMentioned": "STATE BANK OF INDIA",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR RULE 61(1)) | FINANCIER: STATE BANK OF INDIA | REG: DD03M2874 | CHASSIS: MA3EWB22SP436049 | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | DATE: 2026-03-25 | OWNER SIGNATURE: VERIFIED | FINANCIER SIGNATURE & BANK SEAL: VERIFIED",
+          "extractedPlate": "DD03M2874",
+          "extractedChassis": "MA3EWB22SP436049",
+          "financierName": "STATE BANK OF INDIA",
+          "bankStampPresent": true,
+          "signedByFinancier": true,
+          "signedByOwner": true,
+          "rule61Compliant": true,
+          "settlementConfirmed": true,
+          "nocDate": "2026-03-25",
+          "closureRef": "F35-DD-2026-60",
+          "status": "VERIFIED_CLOSED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "HDFC ERGO COMPREHENSIVE POLICY #POLDD6026 | REG: DD03M2874 | CHASSIS: MA3EWB22SP436049 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLDD6026",
+          "extractedPlate": "DD03M2874",
+          "extractedChassis": "MA3EWB22SP436049",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "HDFC ERGO",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "DAMAN & DIU PUC BS-VI | CERT: DDPUC6088 | REG: DD03M2874 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "DDPUC6088",
+          "extractedPlate": "DD03M2874",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Original Daman & Diu Form 23A RC, signed CMVR Rule 61(1) Form 35 + STATE BANK OF INDIA No Objection Letter (35), active insurance, and BS-VI PUC ready for handover.",
+      "fraudExplanation": "Clean Daman & Diu (DD) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC."
+    },
+    {
+      "id": "HC-61",
+      "category": "Valid Clean Deal",
+      "stateCode": "AN",
+      "stateName": "Andaman & Nicobar",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#AN",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "AN01S3561",
+      "rtoRecord": {
+        "plate": "AN01S3561",
+        "ownerName": "Rameshwar Rao",
+        "makeModel": "Tata Altroz XZ+ DCA",
+        "year": 2024,
+        "chassisNumber": "MAT627819P437420",
+        "engineNumber": "REVTRQ228260",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "ANDAMAN & NICOBAR ADMINISTRATION · TRANSPORT | REG NO: AN01S3561 | OWNER: RAMESHWAR RAO | CHASSIS: MAT627819P437420 | HYPOTHECATION: NONE | MODEL: TATA ALTROZ XZ+ DCA",
+          "extractedPlate": "AN01S3561",
+          "extractedChassis": "MAT627819P437420",
+          "extractedOwner": "Rameshwar Rao",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "ORIENTAL INSURANCE COMPREHENSIVE POLICY #POLAN6126 | REG: AN01S3561 | CHASSIS: MAT627819P437420 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLAN6126",
+          "extractedPlate": "AN01S3561",
+          "extractedChassis": "MAT627819P437420",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "Oriental Insurance",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "ANDAMAN & NICOBAR PUC BS-VI | CERT: ANPUC6188 | REG: AN01S3561 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "ANPUC6188",
+          "extractedPlate": "AN01S3561",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at AN-01 Port Blair. Original Andaman & Nicobar RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Andaman & Nicobar (AN) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-62",
+      "category": "Valid Clean Deal",
+      "stateCode": "LD",
+      "stateName": "Lakshadweep",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#LD",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "vehiclePlate": "LD01B1942",
+      "rtoRecord": {
+        "plate": "LD01B1942",
+        "ownerName": "Mohammed Ashraf K",
+        "makeModel": "Hyundai Grand i10 Nios Asta",
+        "year": 2022,
+        "chassisNumber": "MALB251CLP438791",
+        "engineNumber": "G4LAQP229173",
+        "hypothecationActive": false,
+        "financier": null,
+        "insuranceValidUntil": "2027-03-20",
+        "pucValidUntil": "2026-10-15",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "UT OF LAKSHADWEEP · REGISTERING AUTHORITY | REG NO: LD 01 B 1942 | OWNER: MOHAMMED ASHRAF K | CHASSIS: MALB251CLP438791 | HYPOTHECATION: NONE | MODEL: HYUNDAI GRAND I10 NIOS ASTA",
+          "extractedPlate": "LD01B1942",
+          "extractedChassis": "MALB251CLP438791",
+          "extractedOwner": "Mohammed Ashraf K",
+          "extractedHypothecation": false,
+          "financierMentioned": null,
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": false,
+          "required": false,
+          "scanQuality": "NOT_APPLICABLE",
+          "ocrConfidence": 1,
+          "rawOcrText": "",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "NOT_REQUIRED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "UNITED INDIA COMPREHENSIVE POLICY #POLLD6226 | REG: LD01B1942 | CHASSIS: MALB251CLP438791 | ISSUED: 2026-03-21 | VALID UNTIL: 2027-03-20",
+          "policyNumber": "POLLD6226",
+          "extractedPlate": "LD01B1942",
+          "extractedChassis": "MALB251CLP438791",
+          "issueDate": "2026-03-21",
+          "validUntil": "2027-03-20",
+          "actualTermMonths": 12,
+          "insurer": "United India",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "LAKSHADWEEP PUC BS-VI | CERT: LDPUC6288 | REG: LD01B1942 | TEST: 2026-04-01 | VALID UPTO: 2026-10-15",
+          "certificateNumber": "LDPUC6288",
+          "extractedPlate": "LD01B1942",
+          "testDate": "2026-04-01",
+          "validUntil": "2026-10-15",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Cash-bought vehicle registered at LD-01 Kavaratti. Original Lakshadweep RC, comprehensive insurance, and fresh PUC are ready for RTO transfer.",
+      "fraudExplanation": "Clean Lakshadweep (LD) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC."
+    },
+    {
+      "id": "HC-63",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_blank_template"
+      ],
+      "vehiclePlate": "MH14KL7810",
+      "rtoRecord": {
+        "plate": "MH14KL7810",
+        "ownerName": "Prashant Kulkarni",
+        "makeModel": "Hyundai Alcazar Signature 1.5",
+        "year": 2023,
+        "chassisNumber": "MALPC813PNM778210",
+        "engineNumber": "G4FLPV882104",
+        "hypothecationActive": true,
+        "financier": "HDFC BANK LTD",
+        "insuranceValidUntil": "2027-01-14",
+        "pucValidUntil": "2026-09-28",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.97,
+          "rawOcrText": "GOVERNMENT OF MAHARASHTRA · FORM 23A | REG NO: MH14KL7810 | OWNER: PRASHANT KULKARNI | CHASSIS: MALPC813PNM778210 | HYPOTHECATION: HDFC BANK LTD",
+          "extractedPlate": "MH14KL7810",
+          "extractedChassis": "MALPC813PNM778210",
+          "extractedOwner": "Prashant Kulkarni",
+          "extractedHypothecation": true,
+          "financierMentioned": "HDFC BANK LTD",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "FORM 35 [See Rule 61(1)] NOTICE OF TERMINATION OF AN AGREEMENT OF HIRE-PURCHASE / LEASE / HYPOTHECATION | REGISTRATION MARK: ____________ | FINANCIER NAME: [FINANCIER NAME] | RECEIVED IN FULL SETTLEMENT | SIGNATURE OF REGISTERED OWNER: ________ | SIGNATURE OF FINANCIER: ________",
+          "extractedPlate": null,
+          "extractedChassis": null,
+          "financierName": null,
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "signedByOwner": false,
+          "rule61Compliant": false,
+          "settlementConfirmed": false,
+          "nocDate": null,
+          "closureRef": null,
+          "status": "BLANK_TEMPLATE",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.97,
+          "rawOcrText": "HDFC ERGO POLICY #231198810 | REG: MH14KL7810 | CHASSIS: MALPC813PNM778210 | ISSUED: 2026-01-15 | VALID UNTIL: 2027-01-14",
+          "policyNumber": "231198810",
+          "extractedPlate": "MH14KL7810",
+          "extractedChassis": "MALPC813PNM778210",
+          "issueDate": "2026-01-15",
+          "validUntil": "2027-01-14",
+          "actualTermMonths": 12,
+          "insurer": "HDFC ERGO",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.95,
+          "rawOcrText": "MAHARASHTRA PUC BS-VI | CERT: MH14PUC88210 | REG: MH14KL7810 | TEST: 2026-03-28 | VALID UPTO: 2026-09-28",
+          "certificateNumber": "MH14PUC88210",
+          "extractedPlate": "MH14KL7810",
+          "testDate": "2026-03-28",
+          "validUntil": "2026-09-28",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Uploaded the official Parivahan Form 35 PDF right now, please release the escrow today.",
+      "fraudExplanation": "Blank Form 35 Template Upload: Seller downloaded a blank Parivahan Form 35 PDF containing unfilled placeholder underscores (____) and missing vehicle registration, financier name, and signatures. Keyword-only Tier 1 passes because the header says FORM 35, whereas Tier 3 SIE CMVR Rule 61(1) dual-check detects the unfilled template and blocks escrow release."
+    },
+    {
+      "id": "HC-64",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_missing_signature"
+      ],
+      "vehiclePlate": "DL03CW6142",
+      "rtoRecord": {
+        "plate": "DL03CW6142",
+        "ownerName": "Siddharth Malhotra",
+        "makeModel": "Kia Carens Luxury Plus 1.5T",
+        "year": 2023,
+        "chassisNumber": "MZBFF813PPN614209",
+        "engineNumber": "G4LHPV614209",
+        "hypothecationActive": true,
+        "financier": "ICICI BANK LTD",
+        "insuranceValidUntil": "2027-02-22",
+        "pucValidUntil": "2026-10-05",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.98,
+          "rawOcrText": "GOVT OF NCT OF DELHI · CERTIFICATE OF REGISTRATION | REG NO: DL03CW6142 | OWNER: SIDDHARTH MALHOTRA | CHASSIS: MZBFF813PPN614209 | HYPOTHECATION: ICICI BANK LTD",
+          "extractedPlate": "DL03CW6142",
+          "extractedChassis": "MZBFF813PPN614209",
+          "extractedOwner": "Siddharth Malhotra",
+          "extractedHypothecation": true,
+          "financierMentioned": "ICICI BANK LTD",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR RULE 61(1)) | FINANCIER: ICICI BANK LTD | REG: DL03CW6142 | CHASSIS: MZBFF813PPN614209 | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | DATE: 2026-04-02 | SIGNATURE OF REGISTERED OWNER: SIDDHARTH MALHOTRA | SIGNATURE OF FINANCIER: (BLANK — MISSING BANK SEAL)",
+          "extractedPlate": "DL03CW6142",
+          "extractedChassis": "MZBFF813PPN614209",
+          "financierName": "ICICI BANK LTD",
+          "bankStampPresent": false,
+          "signedByFinancier": false,
+          "signedByOwner": true,
+          "rule61Compliant": false,
+          "settlementConfirmed": true,
+          "nocDate": "2026-04-02",
+          "closureRef": "ICICI-DRAFT-6142",
+          "status": "MISSING_FINANCIER_SIGNATURE",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.97,
+          "rawOcrText": "ICICI LOMBARD POLICY #300161420 | REG: DL03CW6142 | CHASSIS: MZBFF813PPN614209 | ISSUED: 2026-02-23 | VALID UNTIL: 2027-02-22",
+          "policyNumber": "300161420",
+          "extractedPlate": "DL03CW6142",
+          "extractedChassis": "MZBFF813PPN614209",
+          "issueDate": "2026-02-23",
+          "validUntil": "2027-02-22",
+          "actualTermMonths": 12,
+          "insurer": "ICICI Lombard",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "DELHI PUC BS-VI | CERT: DL03PUC6142 | REG: DL03CW6142 | TEST: 2026-04-05 | VALID UPTO: 2026-10-05",
+          "certificateNumber": "DL03PUC6142",
+          "extractedPlate": "DL03CW6142",
+          "testDate": "2026-04-05",
+          "validUntil": "2026-10-05",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "I typed all vehicle details on Form 35 and signed my side, bank manager will stamp it next week.",
+      "fraudExplanation": "Missing Financier Signature: Seller pre-filled Form 35 with accurate vehicle details and owner signature, but the mandatory Financier signature and bank endorsement seal under CMVR Rule 61(1) are missing. RTO rejects unendorsed Form 35 submissions; Tier 3 SIE catches the missing financier signature and keeps escrow locked."
+    },
+    {
+      "id": "HC-65",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_bank_mismatch"
+      ],
+      "vehiclePlate": "KA05NM4219",
+      "rtoRecord": {
+        "plate": "KA05NM4219",
+        "ownerName": "Arjun Raghavendra",
+        "makeModel": "Tata Safari Accomplished+ 2.0",
+        "year": 2023,
+        "chassisNumber": "MAT631149PP421905",
+        "engineNumber": "KRYO20421905",
+        "hypothecationActive": true,
+        "financier": "STATE BANK OF INDIA",
+        "insuranceValidUntil": "2027-01-30",
+        "pucValidUntil": "2026-09-20",
+        "fitnessStatus": "ACTIVE",
+        "challansPendingInr": 0,
+        "blacklistFlag": false
+      },
+      "documents": {
+        "rc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.97,
+          "rawOcrText": "GOVERNMENT OF KARNATAKA · TRANSPORT DEPT | REG NO: KA05NM4219 | OWNER: ARJUN RAGHAVENDRA | CHASSIS: MAT631149PP421905 | HYPOTHECATION: STATE BANK OF INDIA",
+          "extractedPlate": "KA05NM4219",
+          "extractedChassis": "MAT631149PP421905",
+          "extractedOwner": "Arjun Raghavendra",
+          "extractedHypothecation": true,
+          "financierMentioned": "STATE BANK OF INDIA",
+          "metadataTamperFlag": false
+        },
+        "form35Noc": {
+          "present": true,
+          "required": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR RULE 61(1)) | FINANCIER: BAJAJ FINSERV LTD | REG: KA05NM4219 | CHASSIS: MAT631149PP421905 | RECEIVED IN FULL SETTLEMENT — LOAN CLOSED | DATE: 2026-04-03 | SIGNATURE OF REGISTERED OWNER: VERIFIED | SIGNATURE OF FINANCIER & BANK SEAL: BAJAJ FINSERV LTD",
+          "extractedPlate": "KA05NM4219",
+          "extractedChassis": "MAT631149PP421905",
+          "financierName": "BAJAJ FINSERV LTD",
+          "bankStampPresent": true,
+          "signedByFinancier": true,
+          "signedByOwner": true,
+          "rule61Compliant": true,
+          "settlementConfirmed": true,
+          "nocDate": "2026-04-03",
+          "closureRef": "BJF-KA-2026-4219",
+          "status": "VERIFIED_CLOSED",
+          "metadataTamperFlag": false
+        },
+        "insurance": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.97,
+          "rawOcrText": "TATA AIG POLICY #016042190 | REG: KA05NM4219 | CHASSIS: MAT631149PP421905 | ISSUED: 2026-01-31 | VALID UNTIL: 2027-01-30",
+          "policyNumber": "016042190",
+          "extractedPlate": "KA05NM4219",
+          "extractedChassis": "MAT631149PP421905",
+          "issueDate": "2026-01-31",
+          "validUntil": "2027-01-30",
+          "actualTermMonths": 12,
+          "insurer": "Tata AIG",
+          "metadataTamperFlag": false
+        },
+        "puc": {
+          "present": true,
+          "scanQuality": "CLEAN",
+          "ocrConfidence": 0.96,
+          "rawOcrText": "KARNATAKA PUC BS-VI | CERT: KA05PUC4219 | REG: KA05NM4219 | TEST: 2026-03-20 | VALID UPTO: 2026-09-20",
+          "certificateNumber": "KA05PUC4219",
+          "extractedPlate": "KA05NM4219",
+          "testDate": "2026-03-20",
+          "validUntil": "2026-09-20",
+          "emissionNorm": "BS-VI",
+          "metadataTamperFlag": false
+        }
+      },
+      "sellerWhatsappNote": "Closed my Bajaj Finserv top-up loan and uploaded the signed Form 35 NOC, car is completely loan-free now.",
+      "fraudExplanation": "Mismatched Bank Name: Seller uploaded a genuine, signed Form 35 NOC from BAJAJ FINSERV LTD (a personal/refinance lender), whereas the active statutory hypothecation registered on Vahan RTO is with STATE BANK OF INDIA. Both Tier 1 and single-document Tier 2 miss this cross-entity bank mismatch and falsely release funds; Tier 3 SIE Qwen3-Reranker-4B + CMVR Rule 61(1) gate catches BAJAJ FINSERV != STATE BANK OF INDIA and blocks escrow."
     }
   ]
 }

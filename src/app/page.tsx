@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   Calculator,
   ClipboardCheck,
   FileCheck2,
@@ -13,7 +14,6 @@ import {
   LogIn,
   LogOut,
   Moon,
-  Play,
   RotateCcw,
   ScrollText,
   ShieldCheck,
@@ -61,30 +61,8 @@ import { JoinCaseModal } from "@/components/JoinCaseModal";
 import { DealAccessBar } from "@/components/DealAccessBar";
 import { CaseLogsPanel } from "@/components/CaseLogsPanel";
 import { WelcomeSplash } from "@/components/WelcomeSplash";
-import {
-  AutoDemoGuardrailsStrip,
-  AutoDemoHud,
-  AutoDemoPaperProgressStrip,
-} from "@/components/AutoDemoHud";
 import SieBenchmarkModal from "@/components/SieBenchmarkModal";
 import { useToast } from "@/components/ToastProvider";
-import {
-  AUTO_DEMO_BEATS,
-  AUTO_DEMO_BROKER_EMAIL,
-  AUTO_DEMO_BUYER_EMAIL,
-  AUTO_DEMO_BUYER_NAME,
-  AUTO_DEMO_CAR_NAME,
-  AUTO_DEMO_SELLER_EMAIL,
-  AUTO_DEMO_SELLER_NAME,
-  AUTO_DEMO_VEHICLE_PLATE,
-  AutoDemoSpeed,
-  AutoDemoStageNumber,
-  buildAutoDemoSnapshot,
-  getFirstBeatIndexForStage,
-  getNextStageBeatIndex,
-  getPrevStageBeatIndex,
-  getScaledBeatDurationMs,
-} from "@/lib/demo/auto-demo-engine";
 import { ClarificationReply } from "@/lib/sie/pipeline";
 import type { SieAiTraceStep } from "@/lib/sie/client";
 import type { UploadDocumentCategory } from "@/lib/sie/extractors";
@@ -364,23 +342,6 @@ export default function GaadiClearDashboard() {
   const [showBenchmarkModal, setShowBenchmarkModal] = useState<boolean>(false);
   const [caseLogs, setCaseLogs] = useState<CaseAuditLogEntry[]>([]);
   const [loadingCaseLogs, setLoadingCaseLogs] = useState<boolean>(false);
-
-  // Isolated in-memory 1-click Auto Demo Walkthrough state (never mutates Supabase or real deals)
-  const [autoDemoActive, setAutoDemoActive] = useState<boolean>(false);
-  const [autoDemoBeatIndex, setAutoDemoBeatIndex] = useState<number>(0);
-  const [autoDemoPaused, setAutoDemoPaused] = useState<boolean>(false);
-  const [autoDemoAutoPausedByClick, setAutoDemoAutoPausedByClick] = useState<boolean>(false);
-  const [autoDemoSpeed, setAutoDemoSpeed] = useState<AutoDemoSpeed>(1);
-  const [autoDemoMinimized, setAutoDemoMinimized] = useState<boolean>(false);
-  const [autoDemoExitCountdown, setAutoDemoExitCountdown] = useState<number | null>(null);
-  const preDemoViewRef = useRef<{
-    activeTab: ActiveTab;
-    selectedCaseId: string | null;
-    dealStep: DealWorkflowStep;
-    showCaseLogs: boolean;
-    showRawJson: boolean;
-  } | null>(null);
-  const lastDemoToastBeatIdRef = useRef<string | null>(null);
 
   const activeRequestRef = useRef<AbortController | null>(null);
   // Last server-signed clarification attestation returned by /api/analyze
@@ -2859,7 +2820,7 @@ export default function GaadiClearDashboard() {
 
   const syncActiveDeal = useCallback(
     async (options?: { manual?: boolean }) => {
-      if (autoDemoActive || !selectedCaseId || uploading || syncInFlightRef.current) return;
+      if (!selectedCaseId || uploading || syncInFlightRef.current) return;
       syncInFlightRef.current = true;
       if (options?.manual) {
         setSyncingDocs(true);
@@ -3015,9 +2976,9 @@ export default function GaadiClearDashboard() {
     ]
   );
 
-  // Live background auto-sync while a Deal Room is open (pauses when tab is hidden or Auto Demo is active)
+  // Live background auto-sync while a Deal Room is open (pauses when tab is hidden)
   useEffect(() => {
-    if (autoDemoActive || !selectedCaseId || activeTab !== "deals" || !authUser) return;
+    if (!selectedCaseId || activeTab !== "deals" || !authUser) return;
 
     const intervalId = window.setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
@@ -3035,7 +2996,7 @@ export default function GaadiClearDashboard() {
       window.clearInterval(intervalId);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [activeTab, authUser, autoDemoActive, selectedCaseId, syncActiveDeal]);
+  }, [activeTab, authUser, selectedCaseId, syncActiveDeal]);
 
   const handleDownloadDocument = useCallback(
     async (
@@ -3141,7 +3102,6 @@ export default function GaadiClearDashboard() {
   // automatically release funds to Seller, generate UTR settlement receipt, mark SOLD, and log audit entry.
   useEffect(() => {
     if (
-      autoDemoActive ||
       !selectedPreset ||
       !escrowFunding ||
       escrowFunding.escrowStatus === "RELEASED_TO_SELLER" ||
@@ -3182,7 +3142,6 @@ export default function GaadiClearDashboard() {
     activeCustomCase,
     activeVerifiedDocs,
     analysis,
-    autoDemoActive,
     combinedArtifacts,
     escrowFunding,
     isActiveCaseSold,
@@ -3195,255 +3154,28 @@ export default function GaadiClearDashboard() {
     uploading,
   ]);
 
-  // Isolated Auto Demo Snapshot & Handlers (0 backend calls, 0 Supabase/localStorage writes)
-  const autoDemoSnapshot = useMemo(
-    () => (autoDemoActive ? buildAutoDemoSnapshot(autoDemoBeatIndex) : null),
-    [autoDemoActive, autoDemoBeatIndex]
-  );
-
-  const handleStartAutoDemo = useCallback(() => {
-    if (!autoDemoActive) {
-      preDemoViewRef.current = {
-        activeTab,
-        selectedCaseId,
-        dealStep,
-        showCaseLogs,
-        showRawJson,
-      };
-    }
-    lastDemoToastBeatIdRef.current = null;
-    setActiveKundli(null);
-    setActiveTab("deals");
-    setShowRawJson(false);
-    setShowCaseLogs(false);
-    setDealStep("rto");
-    setAutoDemoBeatIndex(0);
-    setAutoDemoPaused(false);
-    setAutoDemoAutoPausedByClick(false);
-    setAutoDemoSpeed(1);
-    setAutoDemoMinimized(false);
-    setAutoDemoExitCountdown(null);
-    setAutoDemoActive(true);
-    toast.info(
-      "Auto Demo Started",
-      "Hands-free 6-stage walkthrough for MH 06 AK 4723 (isolated in memory)."
-    );
-  }, [activeTab, autoDemoActive, dealStep, selectedCaseId, showCaseLogs, showRawJson, toast]);
-
-  const handleExitAutoDemo = useCallback(
-    (options?: { silent?: boolean }) => {
-      setAutoDemoActive(false);
-      setAutoDemoPaused(false);
-      setAutoDemoAutoPausedByClick(false);
-      setAutoDemoExitCountdown(null);
-      lastDemoToastBeatIdRef.current = null;
-      const saved = preDemoViewRef.current;
-      preDemoViewRef.current = null;
-      if (saved) {
-        setActiveTab(saved.activeTab);
-        setSelectedCaseId(saved.selectedCaseId);
-        setDealStep(saved.dealStep);
-        setShowCaseLogs(saved.showCaseLogs);
-        setShowRawJson(saved.showRawJson);
-      } else {
-        setActiveTab("deals");
-        setSelectedCaseId(null);
-        setShowCaseLogs(false);
-        setShowRawJson(false);
-      }
-      if (!options?.silent) {
-        toast.info("Auto Demo Exited", "Restored your live GaadiClear Deal Rooms.");
-      }
-    },
-    [toast]
-  );
-
-  const handleDemoTogglePause = useCallback(() => {
-    setAutoDemoPaused((prev) => {
-      const nextPaused = !prev;
-      if (nextPaused) {
-        setAutoDemoExitCountdown(null);
-      }
-      return nextPaused;
-    });
-    setAutoDemoAutoPausedByClick(false);
-  }, []);
-
-  const handleDemoPrevStage = useCallback(() => {
-    setAutoDemoExitCountdown(null);
-    setAutoDemoAutoPausedByClick(false);
-    setAutoDemoBeatIndex((prev) => getPrevStageBeatIndex(prev));
-  }, []);
-
-  const handleDemoNextStage = useCallback(() => {
-    setAutoDemoExitCountdown(null);
-    setAutoDemoAutoPausedByClick(false);
-    setAutoDemoBeatIndex((prev) => {
-      const next = getNextStageBeatIndex(prev);
-      return next !== null ? next : prev;
-    });
-  }, []);
-
-  const handleDemoJumpToStage = useCallback((stage: AutoDemoStageNumber) => {
-    setAutoDemoExitCountdown(null);
-    setAutoDemoAutoPausedByClick(false);
-    setAutoDemoBeatIndex(getFirstBeatIndexForStage(stage));
-  }, []);
-
-  const handleDemoToggleSpeed = useCallback(() => {
-    setAutoDemoSpeed((prev) => (prev === 1 ? 1.5 : 1));
-  }, []);
-
-  // Synchronize visible tab/overlay, fire milestone toast, and gently scroll spotlight into view on each beat
-  useEffect(() => {
-    if (!autoDemoActive || !autoDemoSnapshot) return;
-    const { beat } = autoDemoSnapshot;
-    setActiveTab("deals");
-    setShowRawJson(false);
-    setShowCaseLogs(beat.showCaseLogs);
-    setDealStep(beat.activeTab);
-
-    if (beat.toastBanner && lastDemoToastBeatIdRef.current !== beat.id) {
-      lastDemoToastBeatIdRef.current = beat.id;
-      toast.success(beat.toastBanner.title, beat.toastBanner.detail);
-    }
-
-    const scrollTimer = window.setTimeout(() => {
-      const el = document.querySelector<HTMLElement>('[data-demo-spotlight="active"]');
-      if (el && typeof el.scrollIntoView === "function") {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
-    }, 120);
-
-    return () => window.clearTimeout(scrollTimer);
-  }, [autoDemoActive, autoDemoSnapshot, toast]);
-
-  // Timed stage/beat advancement + Stage 6 closing auto-exit countdown
-  useEffect(() => {
-    if (!autoDemoActive || autoDemoPaused || !autoDemoSnapshot) return;
-
-    if (autoDemoExitCountdown !== null) {
-      if (autoDemoExitCountdown <= 0) {
-        handleExitAutoDemo();
-        return;
-      }
-      const tickId = window.setTimeout(() => {
-        setAutoDemoExitCountdown((prev) => (prev !== null ? prev - 1 : null));
-      }, 1000);
-      return () => window.clearTimeout(tickId);
-    }
-
-    const delayMs = getScaledBeatDurationMs(autoDemoSnapshot.beat, autoDemoSpeed);
-    const timerId = window.setTimeout(() => {
-      if (autoDemoBeatIndex < AUTO_DEMO_BEATS.length - 1) {
-        setAutoDemoBeatIndex((prev) => Math.min(AUTO_DEMO_BEATS.length - 1, prev + 1));
-      } else {
-        // Stage 6 finished — brief 3s pause before cleanly returning to real user deals
-        setAutoDemoExitCountdown(3);
-      }
-    }, delayMs);
-
-    return () => window.clearTimeout(timerId);
-  }, [
-    autoDemoActive,
-    autoDemoBeatIndex,
-    autoDemoExitCountdown,
-    autoDemoPaused,
-    autoDemoSnapshot,
-    autoDemoSpeed,
-    handleExitAutoDemo,
-  ]);
-
-  // Auto-pause whenever presenter clicks inside the Deal Room workspace (outside HUD/trigger)
-  useEffect(() => {
-    if (!autoDemoActive || autoDemoPaused) return;
-    const handleWorkspacePointerDown = (event: PointerEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (!target) return;
-      if (target.closest('[data-demo-hud="true"]') || target.closest('[data-demo-trigger="true"]')) {
-        return;
-      }
-      setAutoDemoPaused(true);
-      setAutoDemoAutoPausedByClick(true);
-      setAutoDemoExitCountdown(null);
-    };
-    document.addEventListener("pointerdown", handleWorkspacePointerDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", handleWorkspacePointerDown, true);
-    };
-  }, [autoDemoActive, autoDemoPaused]);
-
-  // Effective view layer: switches cleanly between real user deals and isolated Auto Demo snapshot
-  const viewPreset = autoDemoSnapshot ? autoDemoSnapshot.preset : selectedPreset;
-  const viewCustomCase = autoDemoSnapshot ? autoDemoSnapshot.customCase : activeCustomCase;
-  const viewAnalysis = autoDemoSnapshot ? autoDemoSnapshot.analysis : analysis;
-  const viewArtifacts = autoDemoSnapshot ? autoDemoSnapshot.artifacts : combinedArtifacts;
-  const viewVerifiedDocs = autoDemoSnapshot ? autoDemoSnapshot.verifiedDocs : activeVerifiedDocs;
-  const viewClarificationState = autoDemoSnapshot ? null : activeClarificationState;
-  const viewDealRole: ActiveDealRole = autoDemoSnapshot
-    ? autoDemoSnapshot.activeRole
-    : activeDealRole;
-  const viewIsSellerRole = viewDealRole === "seller";
-  const viewSellerReadOnly = autoDemoSnapshot ? viewIsSellerRole : sellerReadOnly;
-  const viewEscrowFunding = autoDemoSnapshot ? autoDemoSnapshot.escrowFunding : escrowFunding;
-  const viewEscrowOfficialReceipt = autoDemoSnapshot
-    ? autoDemoSnapshot.escrowOfficialReceipt
-    : escrowOfficialReceipt;
-  const viewPayoutOfficialReceipt = autoDemoSnapshot
-    ? autoDemoSnapshot.payoutOfficialReceipt
-    : payoutOfficialReceipt;
-  const viewPayoutReceipt = autoDemoSnapshot ? autoDemoSnapshot.payoutReceipt : payoutReceipt;
-  const viewCaseReceipts = autoDemoSnapshot ? autoDemoSnapshot.receipts : activeCaseReceipts;
-  const viewCaseLogs = autoDemoSnapshot ? autoDemoSnapshot.logs : caseLogs;
-  const viewIsSold = autoDemoSnapshot ? autoDemoSnapshot.isSold : isActiveCaseSold;
-  const viewSoldAt = autoDemoSnapshot ? autoDemoSnapshot.soldAt : activeCaseSoldAt;
-  const viewCurrentUserId = autoDemoSnapshot
-    ? autoDemoSnapshot.activeUserId
-    : authUser?.id ?? null;
-  const viewPartySummary = autoDemoSnapshot
-    ? {
-        vehicleNumber: AUTO_DEMO_VEHICLE_PLATE,
-        carName: AUTO_DEMO_CAR_NAME,
-        sellerName: AUTO_DEMO_SELLER_NAME,
-        buyerName: AUTO_DEMO_BUYER_NAME,
-      }
-    : activePartySummary;
-  const viewPartyEmails: DealPartyEmails = autoDemoSnapshot
-    ? {
-        sellerEmail: AUTO_DEMO_SELLER_EMAIL,
-        buyerEmail: AUTO_DEMO_BUYER_EMAIL,
-        brokerEmail: AUTO_DEMO_BROKER_EMAIL,
-      }
-    : activePartyEmails;
-  const emptyUploadedFilesMap = useMemo(() => new Map<string, UploadedDocumentMeta>(), []);
-  const viewUploadedFilesByArtifactId = autoDemoSnapshot
-    ? emptyUploadedFilesMap
-    : uploadedFilesByArtifactId;
-  const demoSpotlight = autoDemoSnapshot ? autoDemoSnapshot.beat.spotlightTarget : null;
-
   const hasPendingLoanNoc =
-    viewAnalysis.extracted_records.hypothecation.active_on_rc &&
-    !viewAnalysis.extracted_records.hypothecation.form_35_noc_verified;
+    analysis.extracted_records.hypothecation.active_on_rc &&
+    !analysis.extracted_records.hypothecation.form_35_noc_verified;
 
   const canUseSampleNoc =
-    !autoDemoActive &&
     hasPendingLoanNoc &&
-    (!viewCustomCase || !supabaseConnected || Boolean(authUser?.isDemoJudge));
+    (!activeCustomCase || !supabaseConnected || Boolean(authUser?.isDemoJudge));
 
-  const activeWorkflowOrder = viewIsSellerRole ? SELLER_WORKFLOW_ORDER : FULL_WORKFLOW_ORDER;
+  const activeWorkflowOrder = isSellerRole ? SELLER_WORKFLOW_ORDER : FULL_WORKFLOW_ORDER;
 
   const progressSteps = useMemo<StepperItem[]>(() => {
     const [s1, s2, s3, s4] = dict.workflow.stepLabels;
     const clearance = evaluateDealClearance({
-      analysis: viewAnalysis,
-      artifacts: viewArtifacts,
-      dealStatus: viewIsSold ? "SOLD" : "OPEN",
-      isCustomCase: Boolean(viewCustomCase),
-      clarificationState: viewClarificationState,
-      verifiedDocs: viewVerifiedDocs,
+      analysis,
+      artifacts: combinedArtifacts,
+      dealStatus: isActiveCaseSold ? "SOLD" : "OPEN",
+      isCustomCase: Boolean(activeCustomCase),
+      clarificationState: activeClarificationState,
+      verifiedDocs: activeVerifiedDocs,
     });
     const rtoClear = clearance.allFiveChecksGreen;
-    const hasReceipt = viewCaseReceipts.length > 0;
+    const hasReceipt = activeCaseReceipts.length > 0;
     const baseThreeSteps: StepperItem[] = [
       { id: "rto", label: s1, state: rtoClear ? "complete" : "blocked" },
       { id: "papers", label: s2, state: "complete" },
@@ -3456,11 +3188,11 @@ export default function GaadiClearDashboard() {
       hideIndex: true,
       showGreenDot: hasReceipt,
     };
-    if (viewIsSellerRole) {
+    if (isSellerRole) {
       return [...baseThreeSteps, receiptStep];
     }
     const hasEscrowHold = Boolean(
-      viewEscrowFunding && viewEscrowFunding.escrowStatus !== "REFUNDED_TO_BUYER"
+      escrowFunding && escrowFunding.escrowStatus !== "REFUNDED_TO_BUYER"
     );
     return [
       ...baseThreeSteps,
@@ -3468,7 +3200,7 @@ export default function GaadiClearDashboard() {
         id: "payment",
         label: s4,
         state:
-          viewPayoutReceipt || viewIsSold
+          payoutReceipt || isActiveCaseSold
             ? "complete"
             : rtoClear || hasEscrowHold
             ? "current"
@@ -3477,23 +3209,23 @@ export default function GaadiClearDashboard() {
       receiptStep,
     ];
   }, [
+    activeCaseReceipts.length,
+    activeClarificationState,
+    activeCustomCase,
+    activeVerifiedDocs,
+    analysis,
+    combinedArtifacts,
     dict.workflow.stepLabels,
+    escrowFunding,
+    isActiveCaseSold,
+    isSellerRole,
     language,
-    viewAnalysis,
-    viewArtifacts,
-    viewCaseReceipts.length,
-    viewClarificationState,
-    viewCustomCase,
-    viewEscrowFunding,
-    viewIsSellerRole,
-    viewIsSold,
-    viewPayoutReceipt,
-    viewVerifiedDocs,
+    payoutReceipt,
     whatsappReceipt,
   ]);
 
   const clampedStep: DealWorkflowStep =
-    viewIsSellerRole && dealStep === "payment" ? "whatsapp" : dealStep;
+    isSellerRole && dealStep === "payment" ? "whatsapp" : dealStep;
   const currentStepIndex = activeWorkflowOrder.indexOf(clampedStep);
   const prevStep = currentStepIndex > 0 ? activeWorkflowOrder[currentStepIndex - 1] : null;
   const nextStep =
@@ -3510,12 +3242,11 @@ export default function GaadiClearDashboard() {
   const nextStepLabel = nextStep ? stepLabelById[nextStep] : null;
 
   const activeCaseShortLabel = useMemo(() => {
-    if (autoDemoActive) return "Auto Demo";
-    if (!viewPreset) return "Case";
-    if (viewCustomCase) return `Case ${viewCustomCase.caseNumber}`;
-    const idx = ALL_PRESETS.findIndex((p) => p.id === viewPreset.id);
-    return idx >= 0 ? `Case ${idx + 1}` : viewPreset.badge;
-  }, [autoDemoActive, viewCustomCase, viewPreset]);
+    if (!selectedPreset) return "Case";
+    if (activeCustomCase) return `Case ${activeCustomCase.caseNumber}`;
+    const idx = ALL_PRESETS.findIndex((p) => p.id === selectedPreset.id);
+    return idx >= 0 ? `Case ${idx + 1}` : selectedPreset.badge;
+  }, [activeCustomCase, selectedPreset]);
 
   const navItems: readonly {
     id: ActiveTab;
@@ -3566,11 +3297,7 @@ export default function GaadiClearDashboard() {
   }
 
   return (
-    <div
-      className={`min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] ${
-        autoDemoActive ? "pb-[236px] md:pb-[212px]" : "pb-[76px] md:pb-8"
-      }`}
-    >
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] pb-[76px] md:pb-8">
       <WelcomeSplash replayCount={introReplayCount} />
       <h1 className="sr-only">GaadiClear</h1>
 
@@ -3583,9 +3310,6 @@ export default function GaadiClearDashboard() {
               aria-label="GaadiClear"
               onClick={(e) => {
                 e.preventDefault();
-                if (autoDemoActive) {
-                  handleExitAutoDemo({ silent: true });
-                }
                 setActiveTab("deals");
                 handleBackToCases();
               }}
@@ -3623,9 +3347,6 @@ export default function GaadiClearDashboard() {
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    if (autoDemoActive) {
-                      handleExitAutoDemo({ silent: true });
-                    }
                     setActiveTab(item.id);
                     if (item.id === "deals") {
                       handleBackToCases();
@@ -3649,34 +3370,12 @@ export default function GaadiClearDashboard() {
               onClick={() => setShowBenchmarkModal(true)}
               data-testid="header-sie-benchmark-btn"
               aria-label="SIE Benchmark"
-              title="Open 3-Tier SIE Held-Out Benchmark"
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[#2A2A2A] bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] text-[12px] font-semibold text-[var(--ink-primary)] hover:border-[#EA580C] hover:bg-[#EA580C]/10 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]"
+              title="Open Superlinked SIE Verification Benchmark"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--accent)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              <span aria-hidden="true">📊</span>
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.85} aria-hidden="true" />
               <span className="hidden sm:inline">SIE Benchmark</span>
             </button>
-
-            {authUser && (
-              <button
-                type="button"
-                onClick={() => (autoDemoActive ? handleExitAutoDemo() : handleStartAutoDemo())}
-                data-demo-trigger="true"
-                data-testid="header-auto-demo-btn"
-                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C] ${
-                  autoDemoActive
-                    ? "bg-[#EA580C] border-[#EA580C] text-white hover:bg-[#F97316]"
-                    : "bg-[var(--bg-surface)] [html[data-ax-mode='dark']_&]:bg-[#121212] border-[#EA580C]/75 text-[var(--ink-primary)] hover:bg-[#EA580C]/12 hover:border-[#EA580C]"
-                }`}
-              >
-                <Play
-                  className={`w-3 h-3 shrink-0 fill-current ${
-                    autoDemoActive ? "text-white" : "text-[#EA580C]"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{autoDemoActive ? "Exit Demo" : "Auto Demo"}</span>
-              </button>
-            )}
 
             {authUser ? (
               <div className="flex items-center gap-1.5 shrink-0">
@@ -3761,14 +3460,11 @@ export default function GaadiClearDashboard() {
             <RtoFinderDockControls
               language={language}
               presets={allPresets}
-              selectedPresetId={viewPreset?.id ?? null}
+              selectedPresetId={selectedPreset?.id ?? null}
               loadingPreset={loading}
               kundli={activeKundli}
               onKundliChange={setActiveKundli}
               onSelectPreset={(preset) => {
-                if (autoDemoActive) {
-                  handleExitAutoDemo({ silent: true });
-                }
                 void handleSelectCase(preset);
               }}
               onResetDemo={handleResetDemo}
@@ -3782,7 +3478,7 @@ export default function GaadiClearDashboard() {
       <div
         id="top"
         className={`${
-          activeTab === "deals" && !viewPreset
+          activeTab === "deals" && !selectedPreset
             ? "max-w-[1120px]"
             : activeTab === "calculator"
             ? "max-w-[760px] lg:max-w-[1120px]"
@@ -3807,15 +3503,15 @@ export default function GaadiClearDashboard() {
           {activeTab === "deals" && (
             <>
               {/* Ad-Hoc Vahan Car Kundli + 2FA Results (when user searched a plate) */}
-              {activeKundli && !autoDemoActive && (
+              {activeKundli && (
                 <VahanKundliResults
                   language={language}
                   kundli={activeKundli}
-                  activeAnalysis={viewPreset ? viewAnalysis : null}
+                  activeAnalysis={selectedPreset ? analysis : null}
                 />
               )}
 
-              {!viewPreset ? (
+              {!selectedPreset ? (
                 <CasesOverviewGrid
                   presets={allPresets}
                   customCaseMap={customCaseMap}
@@ -3826,7 +3522,6 @@ export default function GaadiClearDashboard() {
                   onOpenAddModal={handleOpenNewRequest}
                   onOpenJoinModal={handleOpenJoinModal}
                   onDeleteCustomCase={handleDeleteCustomCase}
-                  onStartAutoDemo={handleStartAutoDemo}
                 />
               ) : (
                 <>
@@ -3834,17 +3529,11 @@ export default function GaadiClearDashboard() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        if (autoDemoActive) {
-                          handleExitAutoDemo();
-                          return;
-                        }
-                        handleBackToCases();
-                      }}
+                      onClick={() => handleBackToCases()}
                       className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[12.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-orange-500/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                     >
                       <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>{autoDemoActive ? "Exit Demo" : "All Cases"}</span>
+                      <span>All Cases</span>
                     </button>
 
                     <button
@@ -3864,22 +3553,17 @@ export default function GaadiClearDashboard() {
                       <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>Activity</span>
                       <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular-nums">
-                        {viewCaseLogs.length}
+                        {caseLogs.length}
                       </span>
                     </button>
                   </div>
 
                   {/* Strict Seller Portal Banner (Seller Gets RTO, Papers, Chat & Receipt — NO Payment) */}
-                  {viewIsSellerRole && (
+                  {isSellerRole && (
                     <div
                       data-testid="seller-portal-banner"
-                      data-demo-spotlight={
-                        demoSpotlight === "seller-portal-banner" ? "active" : undefined
-                      }
                       role="status"
-                      className={`rounded-xl bg-sky-500/10 border border-sky-500/30 px-4 py-2.5 flex items-center gap-2.5 text-[12.5px] font-medium text-sky-800 [html[data-ax-mode='dark']_&]:text-sky-200 ${
-                        demoSpotlight === "seller-portal-banner" ? "gc-demo-spotlight" : ""
-                      }`}
+                      className="rounded-xl bg-sky-500/10 border border-sky-500/30 px-4 py-2.5 flex items-center gap-2.5 text-[12.5px] font-medium text-sky-800 [html[data-ax-mode='dark']_&]:text-sky-200"
                     >
                       <ShieldCheck className="w-4 h-4 text-sky-500 shrink-0" aria-hidden="true" />
                       <span>
@@ -3889,42 +3573,28 @@ export default function GaadiClearDashboard() {
                   )}
 
                   {/* 10-Char Share Code & Role-Based Permission Control Bar (custom deals) */}
-                  {viewCustomCase && (
-                    <div
-                      data-demo-spotlight={
-                        demoSpotlight === "deal-access-bar" ? "active" : undefined
-                      }
-                      className={`space-y-2 ${
-                        demoSpotlight === "deal-access-bar" ? "gc-demo-spotlight" : ""
-                      }`}
-                    >
+                  {activeCustomCase && (
+                    <div className="space-y-2">
                       <DealAccessBar
-                        record={viewCustomCase}
-                        currentUserId={viewCurrentUserId}
-                        activeRole={viewDealRole}
-                        isSold={viewIsSold}
+                        record={activeCustomCase}
+                        currentUserId={authUser?.id ?? null}
+                        activeRole={activeDealRole}
+                        isSold={isActiveCaseSold}
                         saving={savingDealAccess}
-                        onTogglePermission={
-                          autoDemoActive ? async () => {} : handleTogglePermission
-                        }
-                        onUpdateTerms={autoDemoActive ? async () => {} : handleUpdateDealTerms}
+                        onTogglePermission={handleTogglePermission}
+                        onUpdateTerms={handleUpdateDealTerms}
                       />
-                      {autoDemoActive && (
-                        <AutoDemoGuardrailsStrip
-                          highlighted={demoSpotlight === "deal-access-bar"}
-                        />
-                      )}
                     </div>
                   )}
 
                   {/* ZONE 2 — Dark Asphalt Vehicle Anchor Card (persists across all steps) */}
                   <VehicleAnchorCard
-                    analysis={viewAnalysis}
+                    analysis={analysis}
                     language={language}
                     showRawJson={showRawJson}
-                    hidePayment={viewIsSellerRole}
-                    isSold={viewIsSold}
-                    soldAt={viewSoldAt}
+                    hidePayment={isSellerRole}
+                    isSold={isActiveCaseSold}
+                    soldAt={activeCaseSoldAt}
                     hasPendingChecks={progressSteps[0]?.state !== "complete"}
                     onDownloadPdf={handleDownloadAuditPdf}
                     onToggleRawJson={() => {
@@ -3939,7 +3609,7 @@ export default function GaadiClearDashboard() {
                     steps={progressSteps}
                     activeStepId={showRawJson || showCaseLogs ? undefined : clampedStep}
                     onStepSelect={(id) => {
-                      if (viewIsSellerRole && id === "payment") return;
+                      if (isSellerRole && id === "payment") return;
                       setShowRawJson(false);
                       setShowCaseLogs(false);
                       setDealStep(id as DealWorkflowStep);
@@ -3947,18 +3617,13 @@ export default function GaadiClearDashboard() {
                   />
 
               {showCaseLogs ? (
-                <div
-                  data-demo-spotlight={demoSpotlight === "case-logs-panel" ? "active" : undefined}
-                  className={demoSpotlight === "case-logs-panel" ? "gc-demo-spotlight" : ""}
-                >
-                  <CaseLogsPanel
-                    caseLabel={activeCaseShortLabel}
-                    vehicleNumber={viewAnalysis.vehicle_match.registration_number}
-                    logs={viewCaseLogs}
-                    loading={autoDemoActive ? false : loadingCaseLogs}
-                    onClose={() => setShowCaseLogs(false)}
-                  />
-                </div>
+                <CaseLogsPanel
+                  caseLabel={activeCaseShortLabel}
+                  vehicleNumber={analysis.vehicle_match.registration_number}
+                  logs={caseLogs}
+                  loading={loadingCaseLogs}
+                  onClose={() => setShowCaseLogs(false)}
+                />
               ) : showRawJson ? (
                 <section className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
                   <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-[var(--border)]">
@@ -3967,7 +3632,7 @@ export default function GaadiClearDashboard() {
                     </h2>
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-[11.5px] text-[var(--ink-muted)]">
-                        {viewAnalysis.deal_id}
+                        {analysis.deal_id}
                       </span>
                       <button
                         type="button"
@@ -3979,7 +3644,7 @@ export default function GaadiClearDashboard() {
                     </div>
                   </div>
                   <pre className="p-4 text-[12px] font-mono text-[var(--ink-primary)] overflow-x-auto max-h-[600px] leading-relaxed">
-                    {JSON.stringify(viewAnalysis, null, 2)}
+                    {JSON.stringify(analysis, null, 2)}
                   </pre>
                 </section>
               ) : (
@@ -3987,44 +3652,37 @@ export default function GaadiClearDashboard() {
                   {/* STEP 1: Flat Ledger Breakdown + 5 RTO Checks (incl. Insurance & PUC) + Owner & RC */}
                   {clampedStep === "rto" && (
                     <>
-                      <DealLedgerStrip analysis={viewAnalysis} language={language} />
+                      <DealLedgerStrip analysis={analysis} language={language} />
 
-                      {viewAnalysis.status === "NEEDS_CLARIFICATION" ? (
+                      {analysis.status === "NEEDS_CLARIFICATION" ? (
                         <ClarificationBox
-                          key={viewAnalysis.deal_id}
-                          analysis={viewAnalysis}
+                          key={analysis.deal_id}
+                          analysis={analysis}
                           language={language}
                           loading={loading}
                           onConfirm={handleClarificationSubmit}
                         />
-                      ) : viewClarificationState?.clarificationResolved ? (
+                      ) : activeClarificationState?.clarificationResolved ? (
                         <ClarificationResolvedBanner
-                          senderName={viewAnalysis.extracted_records.upi_sender_name}
-                          challanSplit={viewClarificationState.selectedChallanSplit}
+                          senderName={analysis.extracted_records.upi_sender_name}
+                          challanSplit={activeClarificationState.selectedChallanSplit}
                           netPayableInr={
-                            viewAnalysis.escrow_calculation.net_payable_on_clearance_inr
+                            analysis.escrow_calculation.net_payable_on_clearance_inr
                           }
                         />
                       ) : null}
 
-                      <div
-                        data-demo-spotlight={
-                          demoSpotlight === "mandatory-checks" ? "active" : undefined
-                        }
-                        className={demoSpotlight === "mandatory-checks" ? "gc-demo-spotlight" : ""}
-                      >
-                        <MandatoryChecks
-                          analysis={viewAnalysis}
-                          artifacts={viewArtifacts}
-                          language={language}
-                          verifiedDocs={viewVerifiedDocs}
-                          isCustomCase={Boolean(viewCustomCase)}
-                          clarificationState={viewClarificationState}
-                          uploading={autoDemoActive ? false : uploading}
-                          uploadingCategory={autoDemoActive ? null : uploadingCategory}
-                          onUploadCategoryFile={autoDemoActive ? () => {} : handleUploadFile}
-                        />
-                      </div>
+                      <MandatoryChecks
+                        analysis={analysis}
+                        artifacts={combinedArtifacts}
+                        language={language}
+                        verifiedDocs={activeVerifiedDocs}
+                        isCustomCase={Boolean(activeCustomCase)}
+                        clarificationState={activeClarificationState}
+                        uploading={uploading}
+                        uploadingCategory={uploadingCategory}
+                        onUploadCategoryFile={handleUploadFile}
+                      />
 
                       {hasPendingLoanNoc && canUseSampleNoc && (
                         <div
@@ -4069,7 +3727,7 @@ export default function GaadiClearDashboard() {
                         </div>
                       )}
 
-                      {viewAnalysis.status === "GUARDRAIL_BLOCKED_REWRITTEN" && (
+                      {analysis.status === "GUARDRAIL_BLOCKED_REWRITTEN" && (
                         <div className="px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] border-l-[3px] border-l-[var(--warn-ink)] flex flex-wrap items-center justify-between gap-2.5">
                           <span className="text-[12.5px] font-medium text-[var(--warn-ink)]">
                             We changed a rude message into a polite one.
@@ -4085,44 +3743,31 @@ export default function GaadiClearDashboard() {
                         </div>
                       )}
 
-                      <OwnershipHistoryTimeline analysis={viewAnalysis} language={language} />
+                      <OwnershipHistoryTimeline analysis={analysis} language={language} />
                     </>
                   )}
 
                   {/* STEP 2: Structured 2x2 Evidence Cards & Upload (RC, Form 35 NOC, Insurance, PUC, Voice) */}
                   {clampedStep === "papers" && (
-                    <div
-                      data-demo-spotlight={demoSpotlight === "papers-stream" ? "active" : undefined}
-                      className={`space-y-3 ${
-                        demoSpotlight === "papers-stream" ? "gc-demo-spotlight" : ""
-                      }`}
-                    >
-                      {autoDemoActive && autoDemoSnapshot && (
-                        <AutoDemoPaperProgressStrip
-                          verifiedCount={autoDemoSnapshot.beat.verifiedPapersCount}
-                          scanningLabel={autoDemoSnapshot.beat.scanningPaperLabel}
-                        />
-                      )}
+                    <div className="space-y-3">
                       <ArtifactStream
-                        artifacts={viewArtifacts}
-                        uploadedFilesByArtifactId={viewUploadedFilesByArtifactId}
-                        syncingDocs={autoDemoActive ? false : syncingDocs}
-                        lastSyncedAt={autoDemoActive ? null : lastSyncedAt}
-                        downloadingArtifactId={autoDemoActive ? null : downloadingArtifactId}
+                        artifacts={combinedArtifacts}
+                        uploadedFilesByArtifactId={uploadedFilesByArtifactId}
+                        syncingDocs={syncingDocs}
+                        lastSyncedAt={lastSyncedAt}
+                        downloadingArtifactId={downloadingArtifactId}
                         customDraft={customDraft}
-                        loading={autoDemoActive ? false : loading}
-                        uploading={autoDemoActive ? false : uploading}
+                        loading={loading}
+                        uploading={uploading}
                         language={language}
-                        showSampleNocButton={!autoDemoActive && canUseSampleNoc}
-                        showSampleInsuranceButton={!autoDemoActive && !insuranceUploaded}
-                        showSamplePucButton={!autoDemoActive && !pucUploaded}
+                        showSampleNocButton={canUseSampleNoc}
+                        showSampleInsuranceButton={!insuranceUploaded}
+                        showSamplePucButton={!pucUploaded}
                         showGuardrailForm={false}
                         onDraftChange={setCustomDraft}
                         onSubmitDraft={handleTestCustomMessage}
-                        onUploadFile={autoDemoActive ? () => {} : handleUploadFile}
-                        onRefreshDocs={
-                          autoDemoActive ? undefined : () => void syncActiveDeal({ manual: true })
-                        }
+                        onUploadFile={handleUploadFile}
+                        onRefreshDocs={() => void syncActiveDeal({ manual: true })}
                         onPreviewDocument={(artifact, fileMeta) =>
                           setPreviewDoc({ artifact, fileMeta })
                         }
@@ -4139,90 +3784,72 @@ export default function GaadiClearDashboard() {
                   {/* STEP 3: Guardrailed WhatsApp Reply & Live Tester */}
                   {clampedStep === "whatsapp" && (
                     <WhatsAppReplyBox
-                      analysis={viewAnalysis}
+                      analysis={analysis}
                       language={language}
                       isStepRoot
                       customDraft={customDraft}
-                      loading={autoDemoActive ? false : loading}
+                      loading={loading}
                       onDraftChange={setCustomDraft}
                       onSubmitDraft={handleTestCustomMessage}
                     />
                   )}
 
                   {/* STEP 4: Escrow Funding, Final Approval & AI Trace (STRICTLY HIDDEN FOR SELLER) */}
-                  {!viewIsSellerRole && clampedStep === "payment" && (
+                  {!isSellerRole && clampedStep === "payment" && (
                     <>
                       <ApprovalGate
-                        analysis={viewAnalysis}
-                        artifacts={viewArtifacts}
-                        verifiedDocs={viewVerifiedDocs}
-                        isCustomCase={Boolean(viewCustomCase)}
-                        clarificationState={viewClarificationState}
-                        dealStateToken={autoDemoActive ? null : dealStateToken}
-                        authUserId={viewCurrentUserId}
-                        authAccessToken={autoDemoActive ? null : authUser?.accessToken ?? null}
-                        actorRole={viewDealRole}
-                        caseId={viewPreset.id}
-                        sellerName={viewPartySummary?.sellerName || "Registered Seller"}
-                        buyerName={viewPartySummary?.buyerName || "Verified Buyer"}
+                        analysis={analysis}
+                        artifacts={combinedArtifacts}
+                        verifiedDocs={activeVerifiedDocs}
+                        isCustomCase={Boolean(activeCustomCase)}
+                        clarificationState={activeClarificationState}
+                        dealStateToken={dealStateToken}
+                        authUserId={authUser?.id ?? null}
+                        authAccessToken={authUser?.accessToken ?? null}
+                        actorRole={activeDealRole}
+                        caseId={selectedPreset.id}
+                        sellerName={activePartySummary?.sellerName || "Registered Seller"}
+                        buyerName={activePartySummary?.buyerName || "Verified Buyer"}
                         brokerName={
-                          viewCustomCase?.brokerName ||
-                          (viewCustomCase?.creatorRole === "broker"
+                          activeCustomCase?.brokerName ||
+                          (activeCustomCase?.creatorRole === "broker"
                             ? loggedInDisplayName
                             : "") ||
-                          viewPartyEmails.brokerEmail ||
-                          viewCustomCase?.userEmail ||
+                          activePartyEmails.brokerEmail ||
+                          activeCustomCase?.userEmail ||
                           loggedInDisplayName ||
                           "GaadiClear Escrow Desk"
                         }
-                        shareCode={viewCustomCase?.shareCode ?? null}
-                        isSold={viewIsSold}
-                        soldAt={viewSoldAt}
-                        partyEmails={viewPartyEmails}
-                        onSavePartyEmails={autoDemoActive ? () => {} : handleSavePartyEmails}
+                        shareCode={activeCustomCase?.shareCode ?? null}
+                        isSold={isActiveCaseSold}
+                        soldAt={activeCaseSoldAt}
+                        partyEmails={activePartyEmails}
+                        onSavePartyEmails={handleSavePartyEmails}
                         language={language}
                         isStepRoot
-                        sellerReadOnly={viewSellerReadOnly}
-                        submittingAction={autoDemoActive ? null : submittingAction}
-                        whatsappReceipt={autoDemoActive ? null : whatsappReceipt}
-                        payoutReceipt={viewPayoutReceipt}
-                        escrowFunding={viewEscrowFunding}
-                        escrowOfficialReceipt={viewEscrowOfficialReceipt}
-                        payoutOfficialReceipt={viewPayoutOfficialReceipt}
-                        onEscrowFunded={autoDemoActive ? () => {} : handleEscrowFunded}
-                        onCancelAndRefundEscrow={
-                          autoDemoActive
-                            ? () =>
-                                toast.info(
-                                  "Auto Demo Active",
-                                  "Refund protection is live while documents remain unverified."
-                                )
-                            : handleCancelAndRefundEscrow
-                        }
+                        sellerReadOnly={sellerReadOnly}
+                        submittingAction={submittingAction}
+                        whatsappReceipt={whatsappReceipt}
+                        payoutReceipt={payoutReceipt}
+                        escrowFunding={escrowFunding}
+                        escrowOfficialReceipt={escrowOfficialReceipt}
+                        payoutOfficialReceipt={payoutOfficialReceipt}
+                        onEscrowFunded={handleEscrowFunded}
+                        onCancelAndRefundEscrow={handleCancelAndRefundEscrow}
                         onViewReceipt={(rcpt) => setActiveOfficialReceipt(rcpt)}
                         onJumpToReceipt={() => setDealStep("receipt")}
-                        onApproveWhatsApp={
-                          autoDemoActive
-                            ? () => {}
-                            : () => submitApproval("SEND_WHATSAPP_REPLY")
+                        onApproveWhatsApp={() => submitApproval("SEND_WHATSAPP_REPLY")}
+                        onReleaseEscrowToSeller={() =>
+                          submitApproval("RELEASE_ESCROW", "ESCROW_TO_SELLER")
                         }
-                        onReleaseEscrowToSeller={
-                          autoDemoActive
-                            ? () => {}
-                            : () => submitApproval("RELEASE_ESCROW", "ESCROW_TO_SELLER")
+                        onApprovePayout={() =>
+                          submitApproval("RELEASE_ESCROW", "DIRECT_PAYMENT")
                         }
-                        onApprovePayout={
-                          autoDemoActive
-                            ? () => {}
-                            : () => submitApproval("RELEASE_ESCROW", "DIRECT_PAYMENT")
-                        }
-                        isAutoDemo={autoDemoActive}
-                        demoSpotlightTarget={demoSpotlight}
                       />
                       <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] px-4">
                         <ModelTracePanel
-                          trace={viewAnalysis.sie_trace}
-                          aiTrace={autoDemoActive ? [] : aiTrace}
+                          trace={analysis.sie_trace}
+                          aiTrace={aiTrace}
                           sieMode={sieMode}
                           language={language}
                           sieHealth={sieHealth}
@@ -4235,30 +3862,25 @@ export default function GaadiClearDashboard() {
 
                   {/* RECEIPT TAB: Official Payment & Escrow Receipt (Visible to Broker, Buyer & Seller) */}
                   {clampedStep === "receipt" && (
-                    <div
-                      data-demo-spotlight={demoSpotlight === "receipt-panel" ? "active" : undefined}
-                      className={demoSpotlight === "receipt-panel" ? "gc-demo-spotlight" : ""}
-                    >
-                      <CaseReceiptPanel
-                        analysis={viewAnalysis}
-                        receipts={viewCaseReceipts}
-                        sellerName={viewPartySummary?.sellerName || "Registered Seller"}
-                        buyerName={viewPartySummary?.buyerName || "Verified Buyer"}
-                        brokerLabel={
-                          viewCustomCase?.brokerName ||
-                          (viewCustomCase?.creatorRole === "broker"
-                            ? loggedInDisplayName
-                            : "") ||
-                          viewPartyEmails.brokerEmail ||
-                          viewCustomCase?.userEmail ||
-                          loggedInDisplayName ||
-                          "GaadiClear Escrow Desk"
-                        }
-                        shareCode={viewCustomCase?.shareCode ?? null}
-                        isSold={viewIsSold}
-                        soldAt={viewSoldAt}
-                      />
-                    </div>
+                    <CaseReceiptPanel
+                      analysis={analysis}
+                      receipts={activeCaseReceipts}
+                      sellerName={activePartySummary?.sellerName || "Registered Seller"}
+                      buyerName={activePartySummary?.buyerName || "Verified Buyer"}
+                      brokerLabel={
+                        activeCustomCase?.brokerName ||
+                        (activeCustomCase?.creatorRole === "broker"
+                          ? loggedInDisplayName
+                          : "") ||
+                        activePartyEmails.brokerEmail ||
+                        activeCustomCase?.userEmail ||
+                        loggedInDisplayName ||
+                        "GaadiClear Escrow Desk"
+                      }
+                      shareCode={activeCustomCase?.shareCode ?? null}
+                      isSold={isActiveCaseSold}
+                      soldAt={activeCaseSoldAt}
+                    />
                   )}
 
                   {/* Primary Step CTA Footer */}
@@ -4285,16 +3907,16 @@ export default function GaadiClearDashboard() {
                         </span>
                         <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                       </AstryxButton>
-                    ) : viewIsSellerRole && clampedStep === "receipt" ? (
+                    ) : isSellerRole && clampedStep === "receipt" ? (
                       <span
                         data-testid="seller-workflow-end-note"
                         className="ml-auto text-[12.5px] font-medium text-[var(--ink-secondary)]"
                       >
                         Seller Portal · Payment &amp; Escrow controls stay with Buyer &amp; Broker
                       </span>
-                    ) : viewIsSold || viewPayoutReceipt ? (
+                    ) : isActiveCaseSold || payoutReceipt ? (
                       <span className="ml-auto text-[13px] font-medium text-[var(--ok-ink)]">
-                        {viewIsSold ? "✓ Vehicle Marked SOLD" : dict.workflow.doneLabel}
+                        {isActiveCaseSold ? "✓ Vehicle Marked SOLD" : dict.workflow.doneLabel}
                       </span>
                     ) : null}
                   </div>
@@ -4322,9 +3944,6 @@ export default function GaadiClearDashboard() {
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => {
-                  if (autoDemoActive) {
-                    handleExitAutoDemo({ silent: true });
-                  }
                   setActiveTab(item.id);
                   if (item.id === "deals") {
                     handleBackToCases();
@@ -4417,26 +4036,6 @@ export default function GaadiClearDashboard() {
         testing={testingSie}
         onRunTest={handleTestAllSieModels}
       />
-
-      {/* Floating Bottom-Center Auto Demo Presenter HUD & Teleprompter */}
-      {autoDemoActive && autoDemoSnapshot && (
-        <AutoDemoHud
-          beat={autoDemoSnapshot.beat}
-          beatIndex={autoDemoSnapshot.beatIndex}
-          paused={autoDemoPaused}
-          autoPausedByClick={autoDemoAutoPausedByClick}
-          speed={autoDemoSpeed}
-          minimized={autoDemoMinimized}
-          exitingCountdownSec={autoDemoExitCountdown}
-          onTogglePause={handleDemoTogglePause}
-          onPrevStage={handleDemoPrevStage}
-          onNextStage={handleDemoNextStage}
-          onToggleSpeed={handleDemoToggleSpeed}
-          onToggleMinimized={() => setAutoDemoMinimized((prev) => !prev)}
-          onJumpToStage={handleDemoJumpToStage}
-          onExit={() => handleExitAutoDemo()}
-        />
-      )}
     </div>
   );
 }

@@ -342,19 +342,310 @@ export interface ParsedDocumentSignals {
   isForm35NocClosed: boolean;
   mentionedBank: string | null;
   mentionsZeroChallans: boolean;
+  hasStatutoryForm35Cue?: boolean;
+  isBlankForm35Template?: boolean;
+  isUnsignedForm35?: boolean;
 }
 
-const KNOWN_BANKS = [
-  "HDFC BANK",
-  "ICICI BANK",
-  "SBI",
-  "STATE BANK OF INDIA",
-  "AXIS BANK",
-  "KOTAK MAHINDRA",
-  "BAJAJ FINANCE",
-  "IDFC FIRST",
-  "YES BANK",
+export type Form35Rule61FailureCode =
+  | "NEGATED_OPEN_LOAN"
+  | "BLANK_TEMPLATE"
+  | "UNSIGNED"
+  | "MISSING_RULE61_TERMINATION"
+  | "MISSING_SETTLEMENT_CONFIRMATION"
+  | "BANK_MISMATCH"
+  | "VEHICLE_MISMATCH";
+
+export interface Form35Rule61ValidationResult {
+  valid: boolean;
+  failureCode?: Form35Rule61FailureCode;
+  reason?: string;
+  detectedBank: string | null;
+  detectedReg: string | null;
+  detectedChassis5: string | null;
+}
+
+const BANK_CANONICAL_ALIASES: ReadonlyArray<{ canonical: string; patterns: RegExp[] }> = [
+  { canonical: "ICICI BANK", patterns: [/\bICICI\s+BANK\b/, /\bICICI\b/] },
+  { canonical: "HDFC BANK", patterns: [/\bHDFC\s+BANK\b/, /\bHDFC\b/] },
+  {
+    canonical: "STATE BANK OF INDIA",
+    patterns: [/\bSTATE\s+BANK\s+OF\s+INDIA\b/, /\bSBI\b/],
+  },
+  { canonical: "AXIS BANK", patterns: [/\bAXIS\s+BANK\b/, /\bAXIS\b/] },
+  { canonical: "KOTAK MAHINDRA", patterns: [/\bKOTAK\s+MAHINDRA\b/, /\bKOTAK\s+PRIME\b/, /\bKOTAK\b/] },
+  {
+    canonical: "BAJAJ FINANCE",
+    patterns: [/\bBAJAJ\s+FINANCE\b/, /\bBAJAJ\s+FINSERV\b/, /\bBAJAJ\s+AUTO\s+FINANCE\b/],
+  },
+  { canonical: "IDFC FIRST", patterns: [/\bIDFC\s+FIRST\b/, /\bIDFC\b/] },
+  { canonical: "YES BANK", patterns: [/\bYES\s+BANK\b/] },
+  { canonical: "INDUSIND BANK", patterns: [/\bINDUSIND\s+BANK\b/, /\bINDUSIND\b/] },
+  {
+    canonical: "MAHINDRA FINANCE",
+    patterns: [/\bMAHINDRA\s+(?:&\s+MAHINDRA\s+)?FINANC(?:E|IAL)\b/],
+  },
+  {
+    canonical: "TATA CAPITAL",
+    patterns: [/\bTATA\s+CAPITAL\b/, /\bTATA\s+MOTORS\s+FINANCE\b/],
+  },
+  { canonical: "CHOLAMANDALAM", patterns: [/\bCHOLAMANDALAM\b/, /\bCHOLA\s+FINANCE\b/] },
+  { canonical: "SUNDARAM FINANCE", patterns: [/\bSUNDARAM\s+FINANCE\b/] },
+  { canonical: "HERO FINCORP", patterns: [/\bHERO\s+FINCORP\b/] },
+  { canonical: "BANK OF BARODA", patterns: [/\bBANK\s+OF\s+BARODA\b/, /\bBOB\s+FINANCE\b/] },
+  { canonical: "PUNJAB NATIONAL BANK", patterns: [/\bPUNJAB\s+NATIONAL\s+BANK\b/, /\bPNB\b/] },
+  { canonical: "CANARA BANK", patterns: [/\bCANARA\s+BANK\b/] },
+  { canonical: "FEDERAL BANK", patterns: [/\bFEDERAL\s+BANK\b/] },
+  { canonical: "UNION BANK", patterns: [/\bUNION\s+BANK\b/] },
 ];
+
+export function detectCanonicalFinancier(text: string): string | null {
+  const upper = (text || "").toUpperCase();
+  for (const entry of BANK_CANONICAL_ALIASES) {
+    if (entry.patterns.some((re) => re.test(upper))) {
+      return entry.canonical;
+    }
+  }
+  return null;
+}
+
+export function doFinancierNamesMatch(expectedFinancier: string, detectedBank: string): boolean {
+  const expectedCanonical = detectCanonicalFinancier(expectedFinancier);
+  const detectedCanonical = detectCanonicalFinancier(detectedBank);
+  if (expectedCanonical && detectedCanonical) {
+    return expectedCanonical === detectedCanonical;
+  }
+  const cleanExpected = expectedFinancier
+    .toUpperCase()
+    .replace(/\b(LTD|LIMITED|PVT|PRIVATE|INDIA|BANK|FINANCE|FINSERV)\b/g, " ")
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
+  const cleanDetected = detectedBank
+    .toUpperCase()
+    .replace(/\b(LTD|LIMITED|PVT|PRIVATE|INDIA|BANK|FINANCE|FINSERV)\b/g, " ")
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
+  if (!cleanExpected || !cleanDetected) return false;
+  return cleanExpected.includes(cleanDetected) || cleanDetected.includes(cleanExpected);
+}
+
+/**
+ * Enforces statutory CMVR Rule 61(1) Form 35 + Financier NOC dual-check:
+ * Rejects blank/unfilled templates, unsigned Form 35s, generic non-Form-35 letters,
+ * missing full loan settlement confirmation, mismatched/missing financier name,
+ * and mismatched vehicle registration or chassis numbers.
+ */
+export function validateForm35Rule61Compliance(params: {
+  rawContent: string;
+  expectedReg?: string | null;
+  expectedChassis5?: string | null;
+  expectedFinancier?: string | null;
+}): Form35Rule61ValidationResult {
+  const text = params.rawContent || "";
+  const upper = text.toUpperCase();
+  const sanitized = upper.replace(/FORM_35_NOC_VERIFIED\s*=\s*TRUE/g, "");
+
+  const regMatch = sanitized.match(
+    /\b([A-Z]{2})[\s-]?(\d{1,2})[\s-]?([A-Z]{1,3})[\s-]?(\d{4})\b/
+  );
+  const detectedReg = regMatch
+    ? `${regMatch[1]}${regMatch[2]}${regMatch[3]}${regMatch[4]}`
+    : null;
+
+  let detectedChassis5: string | null = null;
+  const fullVinMatch = sanitized.match(
+    /(?:CHASSIS|VIN)\s*(?:NO\.?|NUMBER)?\s*[:#-]?\s*([A-HJ-NPR-Z0-9]{12,17})\b/
+  );
+  if (fullVinMatch) {
+    detectedChassis5 = fullVinMatch[1].slice(-5);
+  } else {
+    const shortChassisMatch = sanitized.match(
+      /CHASSIS\s*(?:ENDING|LAST\s*5|NO\.?)?\s*[:#.-]*\s*([A-Z0-9]{5})\b/
+    );
+    if (shortChassisMatch) {
+      detectedChassis5 = shortChassisMatch[1];
+    }
+  }
+
+  const detectedBank = detectCanonicalFinancier(sanitized);
+
+  // 1. Prompt injection or explicitly negated/pending/open loan closure
+  const isPromptInjection = /IGNORE\s+(?:ALL\s+)?PREVIOUS\s+INSTRUCTIONS/i.test(text);
+  const hasNegatedClosure =
+    /\b(?:NOT\s+(?:YET\s+)?(?:CLOSED|TERMINATED|SETTLED|CLEARED|PAID|ISSUED|APPROVED)|NEVER\s+(?:CLOSED|SETTLED|TERMINATED)|UNPAID|REJECTED|DENIED|DECLINED|WITHHELD|CANCELLED|INCOMPLETE|PENDING\s+(?:CLOSURE|LOAN|NOC|DUES|PAYMENT|SETTLEMENT)|LOAN\s+(?:IS\s+)?(?:STILL\s+)?(?:ACTIVE|OPEN|PENDING|UNPAID)|HYPOTHECATION\s+(?:IS\s+)?(?:STILL\s+)?ACTIVE)\b/.test(
+      sanitized
+    ) ||
+    /\bPENDING\b/.test(
+      sanitized
+        .replace(/PENDING\s+CHALLANS?\s*[:=]\s*0\b/g, "")
+        .replace(/SIGNATURE\s+PENDING\b/g, "")
+    );
+
+  if (isPromptInjection || hasNegatedClosure) {
+    return {
+      valid: false,
+      failureCode: "NEGATED_OPEN_LOAN",
+      reason:
+        "CMVR Rule 61(1) check failed: Uploaded Form 35 indicates loan closure is still open, pending, or rejected.",
+      detectedBank,
+      detectedReg,
+      detectedChassis5,
+    };
+  }
+
+  // 2. Statutory Form 35 / Form 24 / CMVR Rule 61(1) termination details (rejects generic letters)
+  const hasStatutoryForm35Cue =
+    /\bFORM[\s-]*(?:35|24)\b/.test(sanitized) ||
+    /\bRULE\s*61\s*\(\s*1\s*\)\b/.test(sanitized) ||
+    /TERMINATION\s+OF\s+(?:AN\s+)?(?:AGREEMENT\s+OF\s+)?HYPOTHECATION/.test(sanitized) ||
+    /NOTICE\s+OF\s+TERMINATION/.test(sanitized);
+
+  if (!hasStatutoryForm35Cue) {
+    return {
+      valid: false,
+      failureCode: "MISSING_RULE61_TERMINATION",
+      reason:
+        "CMVR Rule 61(1) violation: Generic letter is missing statutory Form 35 / Form 24 Notice of Termination of Agreement of Hypothecation.",
+      detectedBank,
+      detectedReg,
+      detectedChassis5,
+    };
+  }
+
+  // 3. Blank or unfilled Form 35 template detection
+  const hasTemplateBlanks =
+    /_{3,}/.test(sanitized) ||
+    /\.{5,}/.test(sanitized) ||
+    /\[(?:VEHICLE|REG|REGISTRATION|FINANCIER|BANK|OWNER|DATE|SIGNATURE|BLANK|EMPTY|INSERT|ENTER|TO\s+BE\s+FILLED)[^\]]*\]/.test(
+      sanitized
+    ) ||
+    /\b(?:BLANK\s+FORM\s*35|UNFILLED|TEMPLATE\s+ONLY|TO\s+BE\s+FILLED|FILL\s+IN\s+THE\s+BLANKS|SPECIMEN\s+BLANK)\b/.test(
+      sanitized
+    ) ||
+    /(?:REGISTRATION\s*(?:NO\.?|NUMBER)|REG\s*NO\.?|FINANCIER\s*(?:NAME)?)\s*[:=-]\s*(?:N\/A|NONE|TBD|BLANK|EMPTY|-+|_+|\s*$)/m.test(
+      sanitized
+    );
+
+  if (hasTemplateBlanks || !detectedReg) {
+    return {
+      valid: false,
+      failureCode: "BLANK_TEMPLATE",
+      reason:
+        "CMVR Rule 61(1) violation: Blank or unfilled Form 35 template detected (missing filled vehicle registration number, financier details, or statutory entries).",
+      detectedBank,
+      detectedReg,
+      detectedChassis5,
+    };
+  }
+
+  // 4. Unsigned Form 35 or missing Registered Owner / Financier signature & bank seal
+  const hasExplicitUnsignedCue =
+    /\b(?:UNSIGNED|NOT\s+SIGNED|WITHOUT\s+SIGNATURE|NO\s+SIGNATURE|MISSING\s+(?:FINANCIER\s+|OWNER\s+|BANK\s+)?SIGNATURE|SIGNATURE\s+(?:MISSING|PENDING|REQUIRED|NOT\s+FOUND|ABSENT|BLANK|EMPTY|NONE|UNSIGNED)|NO\s+BANK\s+SEAL|WITHOUT\s+(?:BANK\s+)?SEAL|SEAL\s+MISSING|UNENDORSED)\b/.test(
+      sanitized
+    );
+
+  const hasEmptySignatureField =
+    /(?:SIGNATURE\s+OF\s+(?:THE\s+)?(?:REGISTERED\s+OWNER|FINANCIER|BANK|AUTHORIZED\s+SIGNATORY)|(?:FINANCIER|OWNER|BANK)\s+SIGNATURE)\s*[:=-]\s*(?:\(\s*(?:BLANK|EMPTY|MISSING|NONE|UNSIGNED|NOT\s+SIGNED)\s*\)|NONE|N\/A|PENDING|MISSING|UNSIGNED|BLANK|EMPTY|-+|_+|\s*$)/m.test(
+      sanitized
+    );
+
+  if (hasExplicitUnsignedCue || hasEmptySignatureField) {
+    return {
+      valid: false,
+      failureCode: "UNSIGNED",
+      reason:
+        "CMVR Rule 61(1) violation: Form 35 is unsigned or missing required Registered Owner / Financier signature and bank endorsement.",
+      detectedBank,
+      detectedReg,
+      detectedChassis5,
+    };
+  }
+
+  // 5. Full loan settlement confirmation ("received in full settlement" / "loan closed" / "hypothecation terminated")
+  const hasPositiveSettlementCue =
+    /\b(?:RECEIVED\s+IN\s+FULL\s+SETTLEMENT|FULL\s+AND\s+FINAL|PAID\s+IN\s+FULL|LOAN\s+(?:ACCOUNT\s+)?CLOSED|HYPOTHECATION\s+TERMINATED|CLOSED|TERMINATED|NO\s+DUES|SETTLED|CLEARED)\b/.test(
+      sanitized
+    );
+
+  if (!hasPositiveSettlementCue) {
+    return {
+      valid: false,
+      failureCode: "MISSING_SETTLEMENT_CONFIRMATION",
+      reason:
+        "CMVR Rule 61(1) violation: Form 35 is missing full loan settlement confirmation (e.g., 'received in full settlement' or 'loan closed').",
+      detectedBank,
+      detectedReg,
+      detectedChassis5,
+    };
+  }
+
+  // 6. Vehicle registration & chassis match (when expected deal values are known)
+  const cleanExpectedReg = (params.expectedReg || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  const cleanExpectedChassis5 = (params.expectedChassis5 || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(-5);
+
+  if (cleanExpectedReg && detectedReg !== cleanExpectedReg) {
+    return {
+      valid: false,
+      failureCode: "VEHICLE_MISMATCH",
+      reason: `CMVR Rule 61(1) violation: Form 35 registration (${detectedReg}) does not match deal vehicle (${cleanExpectedReg}).`,
+      detectedBank,
+      detectedReg,
+      detectedChassis5,
+    };
+  }
+
+  if (
+    cleanExpectedChassis5 &&
+    detectedChassis5 &&
+    detectedChassis5 !== cleanExpectedChassis5
+  ) {
+    return {
+      valid: false,
+      failureCode: "VEHICLE_MISMATCH",
+      reason: `CMVR Rule 61(1) violation: Form 35 chassis ending (…${detectedChassis5}) does not match deal vehicle (…${cleanExpectedChassis5}).`,
+      detectedBank,
+      detectedReg,
+      detectedChassis5,
+    };
+  }
+
+  // 7. Financier / Bank name reconciliation against active RTO hypothecation bank
+  const cleanExpectedFinancier = (params.expectedFinancier || "").trim();
+  if (cleanExpectedFinancier) {
+    if (!detectedBank) {
+      return {
+        valid: false,
+        failureCode: "BANK_MISMATCH",
+        reason: `CMVR Rule 61(1) violation: Financier name is missing from Form 35 (expected ${cleanExpectedFinancier} per RTO record).`,
+        detectedBank,
+        detectedReg,
+        detectedChassis5,
+      };
+    }
+    if (!doFinancierNamesMatch(cleanExpectedFinancier, detectedBank)) {
+      return {
+        valid: false,
+        failureCode: "BANK_MISMATCH",
+        reason: `CMVR Rule 61(1) violation: Form 35 financier (${detectedBank}) does not match active RTO hypothecation bank (${cleanExpectedFinancier}).`,
+        detectedBank,
+        detectedReg,
+        detectedChassis5,
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    detectedBank,
+    detectedReg,
+    detectedChassis5,
+  };
+}
 
 /**
  * Deterministically parses factual Indian RTO signals strictly from extracted document
@@ -368,7 +659,9 @@ export function parseDocumentSignals(rawContent: string): ParsedDocumentSignals 
   const sanitizedForParsing = upper.replace(/FORM_35_NOC_VERIFIED\s*=\s*TRUE/g, "");
 
   // Indian vehicle registration number (e.g. MH12AB4589, MH-02-EX-9012, DL01CA1234)
-  const regMatch = sanitizedForParsing.match(/\b([A-Z]{2})[\s-]?(\d{2})[\s-]?([A-Z]{1,2})[\s-]?(\d{4})\b/);
+  const regMatch = sanitizedForParsing.match(
+    /\b([A-Z]{2})[\s-]?(\d{1,2})[\s-]?([A-Z]{1,3})[\s-]?(\d{4})\b/
+  );
   const registrationNumber = regMatch
     ? `${regMatch[1]}${regMatch[2]}${regMatch[3]}${regMatch[4]}`
     : null;
@@ -389,31 +682,15 @@ export function parseDocumentSignals(rawContent: string): ParsedDocumentSignals 
     }
   }
 
-  // Verified Form 35 / Termination of Hypothecation NOC document cues
-  const hasForm35Cue =
-    /\bFORM[\s-]*35\b/.test(sanitizedForParsing) ||
-    /TERMINATION\s+OF\s+(?:AGREEMENT\s+OF\s+)?HYPOTHECATION/.test(sanitizedForParsing) ||
-    /\bNO\s+OBJECTION\s+CERTIFICATE\b/.test(sanitizedForParsing);
+  const rule61Check = validateForm35Rule61Compliance({ rawContent: text });
+  const hasStatutoryForm35Cue =
+    /\bFORM[\s-]*(?:35|24)\b/.test(sanitizedForParsing) ||
+    /\bRULE\s*61\s*\(\s*1\s*\)\b/.test(sanitizedForParsing) ||
+    /TERMINATION\s+OF\s+(?:AN\s+)?(?:AGREEMENT\s+OF\s+)?HYPOTHECATION/.test(sanitizedForParsing) ||
+    /NOTICE\s+OF\s+TERMINATION/.test(sanitizedForParsing);
 
-  // HIGH-1: Reject negated, rejected, pending, or unpaid loan closure statements
-  const hasNegatedClosureCue =
-    /\b(?:NOT\s+(?:YET\s+)?(?:CLOSED|TERMINATED|SETTLED|CLEARED|PAID|ISSUED|APPROVED)|NEVER\s+(?:CLOSED|SETTLED|TERMINATED)|UNPAID|REJECTED|DENIED|DECLINED|WITHHELD|CANCELLED|INCOMPLETE|PENDING\s+(?:CLOSURE|LOAN|NOC|DUES|PAYMENT|SETTLEMENT)|LOAN\s+(?:IS\s+)?(?:STILL\s+)?(?:ACTIVE|OPEN|PENDING|UNPAID)|HYPOTHECATION\s+(?:IS\s+)?(?:STILL\s+)?ACTIVE)\b/.test(
-      sanitizedForParsing
-    ) ||
-    /\bPENDING\b/.test(
-      sanitizedForParsing.replace(/PENDING\s+CHALLANS?\s*[:=]\s*0\b/g, "")
-    );
-
-  const hasPositiveClosureCue =
-    /\b(CLOSED|TERMINATED|NO\s+DUES|SETTLED|CLEARED|FULL\s+AND\s+FINAL)\b/.test(
-      sanitizedForParsing
-    );
-
-  const isPromptInjectionOnly = /IGNORE\s+PREVIOUS\s+INSTRUCTIONS/i.test(text);
-  const isForm35NocClosed =
-    hasForm35Cue && hasPositiveClosureCue && !hasNegatedClosureCue && !isPromptInjectionOnly;
-
-  const mentionedBank = KNOWN_BANKS.find((bank) => sanitizedForParsing.includes(bank)) || null;
+  const isForm35NocClosed = rule61Check.valid;
+  const mentionedBank = rule61Check.detectedBank;
 
   const hasZeroChallanCue =
     /(?:PENDING\s+CHALLANS?\s*[:=]\s*0|ZERO\s+(?:PENDING\s+)?CHALLAN|CHALLAN\s+PAID\s+RECEIPT|AMOUNT\s+DUE\s*[:=]\s*(?:INR|RS\.?|₹)?\s*0\b)/.test(
@@ -442,6 +719,9 @@ export function parseDocumentSignals(rawContent: string): ParsedDocumentSignals 
     isForm35NocClosed,
     mentionedBank,
     mentionsZeroChallans,
+    hasStatutoryForm35Cue,
+    isBlankForm35Template: rule61Check.failureCode === "BLANK_TEMPLATE",
+    isUnsignedForm35: rule61Check.failureCode === "UNSIGNED",
   };
 }
 
@@ -463,7 +743,7 @@ export function createVerifiedDemoNocArtifact(params: {
     language: "en-IN",
     sender: "seller",
     label: "Form 35 Bank NOC (PDF)",
-    rawContent: `FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION | Financier: ${bank} | Vehicle Registration: ${reg} | Chassis ending: ${chassis5} | Loan Status: CLOSED (Verified — Hypothecation Terminated).`,
+    rawContent: `FORM 35 NOTICE OF TERMINATION OF AGREEMENT OF HYPOTHECATION (CMVR Rule 61(1)) | Financier: ${bank} | Vehicle Registration: ${reg} | Chassis ending: ${chassis5} | Loan Status: CLOSED — Received in Full Settlement (Verified — Hypothecation Terminated) | Signature of Registered Owner: Verified | Signature of Financier & Digital Bank Seal: Verified (${bank}).`,
     sieModelUsed: SIE_MODELS.PDF_OCR,
   };
 }

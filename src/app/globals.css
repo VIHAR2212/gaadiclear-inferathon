@@ -685,35 +685,12 @@ html[data-ax-mode="dark"] .gc-cases-scroll::-webkit-scrollbar-thumb:hover {
   animation: gc-reel-progress-fill 14.2s linear forwards;
 }
 
-/* Auto Demo Guided Walkthrough — Pulsing Orange Spotlight Ring (#EA580C) */
-@keyframes gc-demo-spotlight-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 2px #EA580C, 0 0 0 6px rgba(234, 88, 12, 0.22);
-  }
-  50% {
-    box-shadow: 0 0 0 2.5px #F97316, 0 0 0 11px rgba(234, 88, 12, 0.08);
-  }
-}
-
-.gc-demo-spotlight {
-  position: relative;
-  border-radius: 12px;
-  animation: gc-demo-spotlight-pulse 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  scroll-margin-top: 84px;
-  scroll-margin-bottom: 200px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
-  }
-  .gc-demo-spotlight {
-    animation: none !important;
-    box-shadow: 0 0 0 2px #EA580C;
   }
 }
 

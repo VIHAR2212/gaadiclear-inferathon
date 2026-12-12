@@ -589,10 +589,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (effectiveExpectedDocType !== "VOICE_NOTE") {
-      // 5. Strict Document-Type Validation (Keyword rules + MoritzLaurer/deberta-v3-large-zeroshot-v2.0)
+      // 5. Strict Document-Type & Statutory CMVR Rule 61(1) Validation (Keyword rules + DeBERTa-v3-large)
       const docTypeCheck = await validateDocumentTypeMatch({
         expectedDocType: effectiveExpectedDocType,
         extractedText: textForFirewall,
+        expectedReg: expectedRegNumber,
+        expectedChassis5: expectedChassisLast5,
+        expectedFinancier: selected.expectedResult.extracted_records.hypothecation.financier,
       });
       if (!docTypeCheck.valid) {
         return rejectWithFraudLog({

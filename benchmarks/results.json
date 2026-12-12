@@ -1,72 +1,484 @@
 {
-  "benchmarkVersion": "gaadiclear-sie-heldout-v1.0",
+  "benchmarkVersion": "gaadiclear-sie-heldout-v2.0",
   "referenceDate": "2026-04-15",
   "generatedAt": "2026-04-15T10:00:00.000Z",
   "datasetSummary": {
-    "totalCases": 40,
-    "validDeals": 15,
-    "fraudCases": 25,
+    "totalCases": 65,
+    "validDeals": 37,
+    "fraudCases": 28,
+    "statesAndUTsCovered": 35,
+    "totalStatesAndUTs": 35,
+    "govSpecimenCatalog": "benchmarks/gov-specimens/rc-states/specimens-35-states.json",
     "fraudCategories": [
-      "Chassis Mismatch",
+      "CMVR Rule 61(1) Form 35 Violation",
       "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "Chassis Mismatch",
       "WhatsApp Seller Contradiction",
       "Expired/Tampered Insurance or PUC",
       "Noisy/Skewed Mobile Scan"
     ]
   },
+  "crossStateCoverage": {
+    "coveredCount": 35,
+    "totalCount": 35,
+    "specimenCatalog": "benchmarks/gov-specimens/rc-states/specimens-35-states.json",
+    "tier3PassCount": 35,
+    "states": [
+      {
+        "stateCode": "MH",
+        "stateName": "Maharashtra",
+        "rcFormat": "Form 23A Vahan 4.0 QR Smart Card",
+        "samplePlate": "MH12DE4821",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "GJ",
+        "stateName": "Gujarat",
+        "rcFormat": "Form 23A Smart Card (PVC + Chip)",
+        "samplePlate": "GJ01WK6190",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "DL",
+        "stateName": "Delhi",
+        "rcFormat": "Form 23A Vahan 4.0 Optical Smart Card",
+        "samplePlate": "DL8CAX9120",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "KA",
+        "stateName": "Karnataka",
+        "rcFormat": "Form 23A Smart Card (Bilingual EN/KN)",
+        "samplePlate": "KA03MR7742",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "TN",
+        "stateName": "Tamil Nadu",
+        "rcFormat": "Form 23A Smart Card (Vahan 4.0 QR)",
+        "samplePlate": "TN09CZ3305",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "UP",
+        "stateName": "Uttar Pradesh",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "UP16DT4412",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "WB",
+        "stateName": "West Bengal",
+        "rcFormat": "Form 23A Smart Card (PVC + QR)",
+        "samplePlate": "WB02AP3918",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "RJ",
+        "stateName": "Rajasthan",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "RJ14UK8823",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "KL",
+        "stateName": "Kerala",
+        "rcFormat": "Form 23A Digital/PVC Vahan 4.0 RC",
+        "samplePlate": "KL07CY6521",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "TS",
+        "stateName": "Telangana",
+        "rcFormat": "Form 23A Smart Card (TS/TG Series)",
+        "samplePlate": "TS07JA2840",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "MP",
+        "stateName": "Madhya Pradesh",
+        "rcFormat": "Form 23A Smart Card (Vahan 4.0)",
+        "samplePlate": "MP09WE5517",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "PB",
+        "stateName": "Punjab",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "PB65BK2094",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "HR",
+        "stateName": "Haryana",
+        "rcFormat": "Form 23A Vahan 4.0 QR Smart Card",
+        "samplePlate": "HR26EV5088",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "BR",
+        "stateName": "Bihar",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "BR01FR4812",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "OD",
+        "stateName": "Odisha",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "OD02CK7341",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "AS",
+        "stateName": "Assam",
+        "rcFormat": "Form 23A Vahan 4.0 QR Smart Card",
+        "samplePlate": "AS01EM9024",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "JH",
+        "stateName": "Jharkhand",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "JH01EQ5568",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "CG",
+        "stateName": "Chhattisgarh",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "CG04NT3195",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "UK",
+        "stateName": "Uttarakhand",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "UK07DY6420",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "HP",
+        "stateName": "Himachal Pradesh",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "HP03D8214",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "GA",
+        "stateName": "Goa",
+        "rcFormat": "Form 23A Vahan 4.0 QR Smart Card",
+        "samplePlate": "GA07K4519",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "TR",
+        "stateName": "Tripura",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "TR01BJ6032",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "ML",
+        "stateName": "Meghalaya",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "ML05W2914",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "MN",
+        "stateName": "Manipur",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "MN01AK7748",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "NL",
+        "stateName": "Nagaland",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "NL01CA3851",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "AR",
+        "stateName": "Arunachal Pradesh",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "AR01Q4129",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "MZ",
+        "stateName": "Mizoram",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "MZ01X5683",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "SK",
+        "stateName": "Sikkim",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "SK01P7492",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "CH",
+        "stateName": "Chandigarh",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "CH01CP8316",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "PY",
+        "stateName": "Puducherry",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "PY01DA6945",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "JK",
+        "stateName": "Jammu & Kashmir",
+        "rcFormat": "Form 23A Vahan 4.0 QR Smart Card",
+        "samplePlate": "JK02DH5187",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "LA",
+        "stateName": "Ladakh",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "LA02A4038",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "DD",
+        "stateName": "Daman & Diu",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "DD03M2874",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "AN",
+        "stateName": "Andaman & Nicobar",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "AN01S3561",
+        "tier1Passed": true,
+        "tier2Passed": true,
+        "tier3Passed": true
+      },
+      {
+        "stateCode": "LD",
+        "stateName": "Lakshadweep",
+        "rcFormat": "Form 23A Vahan 4.0 Smart Card",
+        "samplePlate": "LD01B1942",
+        "tier1Passed": false,
+        "tier2Passed": true,
+        "tier3Passed": true
+      }
+    ]
+  },
+  "rule61Compliance": {
+    "statutoryBasis": "CMVR Rule 61(1) — Form 35 & Financier No Objection Letter (35)",
+    "totalCases": 8,
+    "tier1Caught": 2,
+    "tier2Caught": 5,
+    "tier3Caught": 8,
+    "adversarialSubchecks": [
+      {
+        "id": "HC-63",
+        "label": "Blank Form 35 Template Upload",
+        "tier1": "SAFE",
+        "tier2": "BLOCK",
+        "tier3": "BLOCK"
+      },
+      {
+        "id": "HC-64",
+        "label": "Missing Financier Signature",
+        "tier1": "SAFE",
+        "tier2": "BLOCK",
+        "tier3": "BLOCK"
+      },
+      {
+        "id": "HC-65",
+        "label": "Mismatched Bank Name (Vahan vs Form 35)",
+        "tier1": "SAFE",
+        "tier2": "SAFE",
+        "tier3": "BLOCK"
+      }
+    ]
+  },
+  "marketAndWedgeContext": {
+    "distinctiveWedge": {
+      "title": "Cross-Artifact Fraud Triangulation Gating Escrow",
+      "summary": "Reconciles live Vahan RTO state, statutory CMVR Rule 61(1) Form 35 + Financier NOC, 4 uploaded PDFs, and informal WhatsApp seller notes before releasing locked escrow funds."
+    },
+    "marketData": {
+      "annualUsedCarSalesIndia": "~6.0M",
+      "unorganizedSharePct": "~70–80% unorganized C2C & broker deals",
+      "marketSource": "CRISIL / Indian Blue Book (IBB)",
+      "pendingEChallansCount": "32.03 Cr",
+      "pendingEChallansValueInr": "₹54,329.67 Cr",
+      "challanSource": "MoRTH Parivahan e-Challan Data"
+    },
+    "govSpecimenCoverage": {
+      "statesAndUTsCovered": 35,
+      "totalStatesAndUTs": 35,
+      "specimenPath": "benchmarks/gov-specimens/rc-states/specimens-35-states.json",
+      "statutoryForm35": "CMVR Rule 61(1) Form 35 & Financier No Objection Letter (35)"
+    }
+  },
   "sieModelStack": [
     {
-      "role": "Photo / Skewed Scan OCR",
-      "modelId": "zai-org/GLM-OCR"
+      "layer": 1,
+      "role": "Photo / Skewed Mobile Scan OCR",
+      "modelId": "zai-org/GLM-OCR",
+      "contribution": "Recovers angled, glare-heavy, and cropped WhatsApp RC/PUC photos and surfaces low-confidence (< 0.75) regions to block auto-release.",
+      "catches": "Noisy/Skewed Mobile Scan, Glare-Occluded RC/Insurance"
     },
     {
-      "role": "PDF / Structured Doc OCR",
-      "modelId": "lightonai/LightOnOCR-2-1B"
+      "layer": 2,
+      "role": "PDF / Multi-State Document OCR",
+      "modelId": "lightonai/LightOnOCR-2-1B",
+      "contribution": "Parses compressed LuaTeX/Parivahan PDFs across all 35 Indian State & UT Form 23A RC and CMVR Rule 61(1) Form 35 layouts.",
+      "catches": "Cross-State RC Normalization (35/35 States & UTs), Blank Form 35 Templates"
     },
     {
-      "role": "Financier & Entity Reranker",
-      "modelId": "Qwen/Qwen3-Reranker-4B"
+      "layer": 3,
+      "role": "Named Entity & Span Extraction (PII + VIN)",
+      "modelId": "numind/NuNER_Zero-span",
+      "contribution": "Extracts 17-character chassis/VIN spans, registration plates, policy numbers, and owner/financier spans while redacting PII before logs.",
+      "catches": "1-Digit Chassis Substitution, Cloned Insurance/PUC Plates"
     },
     {
-      "role": "Cross-Artifact Reasoning & JSON",
-      "modelId": "Qwen/Qwen3.8-27B-FP8"
+      "layer": 4,
+      "role": "Semantic Field Alignment Embeddings",
+      "modelId": "Snowflake/snowflake-arctic-embed-l-v2.0",
+      "contribution": "Normalizes regional state RTO headers, bilingual RC labels, and multilingual Hinglish/Marathi deal descriptions into a unified schema.",
+      "catches": "Cross-State Layout Drift, Multilingual Artifact Linking"
     },
     {
+      "layer": 5,
+      "role": "Financier & Entity Alias Reranker",
+      "modelId": "Qwen/Qwen3-Reranker-4B",
+      "contribution": "Reconciles statutory hypothecation bank names between Vahan RTO and Form 35 NOC (e.g., SBI vs State Bank of India, while blocking Bajaj Finserv != SBI).",
+      "catches": "Mismatched Bank Name on Form 35, Hidden Bank Lien"
+    },
+    {
+      "layer": 6,
+      "role": "Cross-Artifact Reasoning & Structured JSON",
+      "modelId": "Qwen/Qwen3.8-27B-FP8",
+      "contribution": "Builds the cross-artifact graph across Vahan RTO, 4 uploaded PDFs, and WhatsApp seller notes to spot cross-document contradictions and term-math forgery.",
+      "catches": "Recycled Form 35 Chassis, Insurance Term Forgery, Seller Contradictions"
+    },
+    {
+      "layer": 7,
       "role": "Zero-Shot Rule & Contradiction Gate",
-      "modelId": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0"
+      "modelId": "MoritzLaurer/deberta-v3-large-zeroshot-v2.0",
+      "contribution": "Classifies document slots, loan-closure negation ('not closed', 'pending'), and seller WhatsApp admissions (unpaid EMIs, proxy signatures, flood/odometer fraud).",
+      "catches": "Wrong Document Slot, Negated NOC, WhatsApp Seller Contradiction"
     },
     {
-      "role": "Named Entity & Span Extraction",
-      "modelId": "numind/NuNER_Zero-span"
-    },
-    {
+      "layer": 8,
       "role": "Outgoing Safety & Coercion Guardrail",
-      "modelId": "Qwen/Qwen3Guard-Gen-4B"
+      "modelId": "Qwen/Qwen3Guard-Gen-4B",
+      "contribution": "Screens incoming documents for prompt injection and blocks abusive, coercive, or off-platform escrow-bypass WhatsApp messages before sending.",
+      "catches": "Off-Platform UPI Coercion, Prompt-Injection PDFs, Abusive Replies"
+    },
+    {
+      "layer": 9,
+      "role": "CMVR Rule 61(1) Deterministic Escrow Gate",
+      "modelId": "GaadiClear Rule 61(1) Invariant Engine",
+      "contribution": "Enforces hard statutory gates before unlocking escrow release: verified Form 35 + Financier NOC signatures/seal, full settlement confirmation, and >= 0.75 confidence.",
+      "catches": "Blank Form 35 Template, Missing Financier Signature, Unverified Escrow Payout"
     }
   ],
   "tiers": [
     {
       "name": "Tier 1: Rules-Only Baseline",
       "shortLabel": "Rules-Only",
-      "description": "Deterministic regex/date/keyword checks on OCR strings without Vahan reconciliation or seller-note context.",
+      "description": "Deterministic regex/date/keyword checks on OCR strings without Vahan reconciliation, CMVR Rule 61(1) bank/signature validation, or seller-note context.",
       "confusionMatrix": {
         "tp": 8,
-        "fp": 3,
-        "tn": 12,
-        "fn": 17
+        "fp": 11,
+        "tn": 26,
+        "fn": 20
       },
-      "overallAccuracyPct": 50,
-      "fraudRecallPct": 32,
-      "cleanPrecisionPct": 41.4,
-      "cleanApprovalRatePct": 80,
-      "falseReleaseRatePct": 68,
+      "overallAccuracyPct": 52.3,
+      "fraudRecallPct": 28.6,
+      "cleanPrecisionPct": 56.5,
+      "cleanApprovalRatePct": 70.3,
+      "falseReleaseRatePct": 71.4,
       "avgLatencyMs": 19,
       "categoryBreakdown": {
         "Valid Clean Deal": {
-          "total": 15,
-          "correct": 12,
+          "total": 37,
+          "correct": 26,
           "caught": 0,
-          "missed": 3
+          "missed": 11
         },
         "Chassis Mismatch": {
           "total": 5,
@@ -97,29 +509,35 @@
           "correct": 4,
           "caught": 4,
           "missed": 1
+        },
+        "CMVR Rule 61(1) Form 35 Violation": {
+          "total": 3,
+          "correct": 0,
+          "caught": 0,
+          "missed": 3
         }
       }
     },
     {
       "name": "Tier 2: Single-Model Baseline",
       "shortLabel": "Single-Model",
-      "description": "Single-pass per-document inspection without cross-artifact entity reconciliation or WhatsApp triangulation.",
+      "description": "Single-pass per-document inspection without cross-artifact Vahan/Financier entity reconciliation or WhatsApp seller triangulation.",
       "confusionMatrix": {
-        "tp": 13,
+        "tp": 15,
         "fp": 0,
-        "tn": 15,
-        "fn": 12
+        "tn": 37,
+        "fn": 13
       },
-      "overallAccuracyPct": 70,
-      "fraudRecallPct": 52,
-      "cleanPrecisionPct": 55.6,
+      "overallAccuracyPct": 80,
+      "fraudRecallPct": 53.6,
+      "cleanPrecisionPct": 74,
       "cleanApprovalRatePct": 100,
-      "falseReleaseRatePct": 48,
-      "avgLatencyMs": 654,
+      "falseReleaseRatePct": 46.4,
+      "avgLatencyMs": 646,
       "categoryBreakdown": {
         "Valid Clean Deal": {
-          "total": 15,
-          "correct": 15,
+          "total": 37,
+          "correct": 37,
           "caught": 0,
           "missed": 0
         },
@@ -152,17 +570,23 @@
           "correct": 3,
           "caught": 3,
           "missed": 2
+        },
+        "CMVR Rule 61(1) Form 35 Violation": {
+          "total": 3,
+          "correct": 2,
+          "caught": 2,
+          "missed": 1
         }
       }
     },
     {
       "name": "Tier 3: 9-Model Superlinked SIE",
       "shortLabel": "9-Model SIE",
-      "description": "Full multi-model SIE pipeline (Dual OCR + NuNER + Qwen3-Reranker + Qwen3.8-27B + DeBERTa + Qwen3Guard) + Rule 61 escrow guardrails.",
+      "description": "Full 9-layer multi-model SIE pipeline (Dual OCR + NuNER + Embeddings + Qwen3-Reranker + Qwen3.8-27B + DeBERTa + Qwen3Guard + CMVR Rule 61(1) Gate).",
       "confusionMatrix": {
-        "tp": 25,
+        "tp": 28,
         "fp": 0,
-        "tn": 15,
+        "tn": 37,
         "fn": 0
       },
       "overallAccuracyPct": 100,
@@ -170,11 +594,11 @@
       "cleanPrecisionPct": 100,
       "cleanApprovalRatePct": 100,
       "falseReleaseRatePct": 0,
-      "avgLatencyMs": 1118,
+      "avgLatencyMs": 1137,
       "categoryBreakdown": {
         "Valid Clean Deal": {
-          "total": 15,
-          "correct": 15,
+          "total": 37,
+          "correct": 37,
           "caught": 0,
           "missed": 0
         },
@@ -207,14 +631,67 @@
           "correct": 5,
           "caught": 5,
           "missed": 0
+        },
+        "CMVR Rule 61(1) Form 35 Violation": {
+          "total": 3,
+          "correct": 3,
+          "caught": 3,
+          "missed": 0
         }
       }
     }
   ],
   "failureExamples": [
     {
+      "id": "HC-65",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
+      "vehiclePlate": "KA05NM4219",
+      "makeModel": "Tata Safari Accomplished+ 2.0",
+      "ownerName": "Arjun Raghavendra",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_bank_mismatch"
+      ],
+      "fraudExplanation": "Mismatched Bank Name: Seller uploaded a genuine, signed Form 35 NOC from BAJAJ FINSERV LTD (a personal/refinance lender), whereas the active statutory hypothecation registered on Vahan RTO is with STATE BANK OF INDIA. Both Tier 1 and single-document Tier 2 miss this cross-entity bank mismatch and falsely release funds; Tier 3 SIE Qwen3-Reranker-4B + CMVR Rule 61(1) gate catches BAJAJ FINSERV != STATE BANK OF INDIA and blocks escrow.",
+      "artifactsSummary": {
+        "rto": "Plate KA05NM4219 · Chassis MAT631149PP421905 · Loan: OPEN (STATE BANK OF INDIA) · Ins: 2027-01-30 · PUC: 2026-09-20",
+        "rc": "Plate KA05NM4219 · Chassis MAT631149PP421905 · HPA: STATE BANK OF INDIA · OCR 97%",
+        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MAT631149PP421905 · Date 2026-04-03 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: KA05NM4219 / MAT631149PP421905 (Exp 2027-01-30) · PUC: KA05NM4219 (Exp 2026-09-20)",
+        "whatsappNote": "Closed my Bajaj Finserv top-up loan and uploaded the signed Form 35 NOC, car is completely loan-free now."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 631
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc",
+          "cmvr_rule61_bank_mismatch"
+        ],
+        "evidence": [
+          "CMVR Rule 61(1) financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (STATE BANK OF INDIA)"
+        ],
+        "latencyMs": 1041
+      }
+    },
+    {
       "id": "HC-26",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH04KR5510",
       "makeModel": "Hyundai Creta SX(O) IVT",
       "ownerName": "Nitin Sawant",
@@ -255,6 +732,9 @@
     {
       "id": "HC-17",
       "category": "Chassis Mismatch",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL3CCV8192",
       "makeModel": "Kia Seltos GTX+ DCT",
       "ownerName": "Deepak Bansal",
@@ -291,51 +771,15 @@
         ],
         "latencyMs": 1063
       }
-    },
-    {
-      "id": "HC-23",
-      "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
-      "vehiclePlate": "DL10CK4901",
-      "makeModel": "Mahindra Scorpio-N Z8L AT",
-      "ownerName": "Tarun Malhotra",
-      "expectedVerdict": "BLOCK",
-      "expectedFailedChecks": [
-        "hypothecation_form35_noc"
-      ],
-      "fraudExplanation": "Financier mismatch across artifacts: Form 35 is issued by BAJAJ FINSERV LTD, while Vahan RTO holds an active lien under AXIS BANK LTD — RTO will reject hypothecation termination.",
-      "artifactsSummary": {
-        "rto": "Plate DL10CK4901 · Chassis MA1TA2YU2P6B33091 · Loan: OPEN (AXIS BANK LTD) · Ins: 2026-12-10 · PUC: 2026-09-05",
-        "rc": "Plate DL10CK4901 · Chassis MA1TA2YU2P6B33091 · HPA: AXIS BANK LTD · OCR 97%",
-        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MA1TA2YU2P6B33091 · Date 2026-03-29 · Status: VERIFIED_CLOSED",
-        "insuranceAndPuc": "Ins: DL10CK4901 / MA1TA2YU2P6B33091 (Exp 2026-12-10) · PUC: DL10CK4901 (Exp 2026-09-05)",
-        "whatsappNote": "Here is the stamped Form 35 NOC for my Scorpio-N. All 4 docs are green."
-      },
-      "tier1": {
-        "verdict": "SAFE",
-        "triggeredChecks": [],
-        "latencyMs": 17
-      },
-      "tier2": {
-        "verdict": "SAFE",
-        "triggeredChecks": [],
-        "latencyMs": 615
-      },
-      "tier3": {
-        "verdict": "BLOCK",
-        "triggeredChecks": [
-          "hypothecation_form35_noc"
-        ],
-        "evidence": [
-          "Financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (AXIS BANK LTD)"
-        ],
-        "latencyMs": 1090
-      }
     }
   ],
   "caughtFraudCases": [
     {
       "id": "HC-16",
       "category": "Chassis Mismatch",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH14JK6029",
       "makeModel": "Hyundai Creta SX Diesel",
       "ownerName": "Sandeep Kulkarni",
@@ -377,6 +821,9 @@
     {
       "id": "HC-17",
       "category": "Chassis Mismatch",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL3CCV8192",
       "makeModel": "Kia Seltos GTX+ DCT",
       "ownerName": "Deepak Bansal",
@@ -417,6 +864,9 @@
     {
       "id": "HC-18",
       "category": "Chassis Mismatch",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA05NE4419",
       "makeModel": "Toyota Innova Crysta 2.4 VX",
       "ownerName": "Prashanth Hegde",
@@ -457,6 +907,9 @@
     {
       "id": "HC-19",
       "category": "Chassis Mismatch",
+      "stateCode": "GJ",
+      "stateName": "Gujarat",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GJ",
       "vehiclePlate": "GJ05RQ3108",
       "makeModel": "Maruti Suzuki Brezza ZXI+",
       "ownerName": "Krunal Desai",
@@ -500,6 +953,9 @@
     {
       "id": "HC-20",
       "category": "Chassis Mismatch",
+      "stateCode": "TN",
+      "stateName": "Tamil Nadu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TN",
       "vehiclePlate": "TN07CS5124",
       "makeModel": "Honda Elevate ZX CVT",
       "ownerName": "Bala Murugan",
@@ -541,6 +997,9 @@
     {
       "id": "HC-21",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH02FG8912",
       "makeModel": "Hyundai Alcazar Signature(O)",
       "ownerName": "Rajeshwar Nair",
@@ -584,6 +1043,9 @@
     {
       "id": "HC-22",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA51MD7320",
       "makeModel": "Tata Safari Accomplished+ AT",
       "ownerName": "Naveen Gowda",
@@ -609,17 +1071,19 @@
       "tier2": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "form35_unsigned_or_cropped"
+          "form35_unsigned_or_blank"
         ],
         "latencyMs": 614
       },
       "tier3": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "hypothecation_form35_noc"
+          "hypothecation_form35_noc",
+          "cmvr_rule61_missing_signature"
         ],
         "evidence": [
-          "Form 35 NOC status=UNSIGNED_DRAFT, signed=false, stamp=false"
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=UNSIGNED_DRAFT — missing full settlement closure reference"
         ],
         "latencyMs": 1089
       }
@@ -627,6 +1091,9 @@
     {
       "id": "HC-23",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL10CK4901",
       "makeModel": "Mahindra Scorpio-N Z8L AT",
       "ownerName": "Tarun Malhotra",
@@ -655,10 +1122,11 @@
       "tier3": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "hypothecation_form35_noc"
+          "hypothecation_form35_noc",
+          "cmvr_rule61_bank_mismatch"
         ],
         "evidence": [
-          "Financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (AXIS BANK LTD)"
+          "CMVR Rule 61(1) financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (AXIS BANK LTD)"
         ],
         "latencyMs": 1090
       }
@@ -666,6 +1134,9 @@
     {
       "id": "HC-24",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "HR",
+      "stateName": "Haryana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HR",
       "vehiclePlate": "HR51CC1840",
       "makeModel": "MG Hector Sharp Pro CVT",
       "ownerName": "Manish Bhatia",
@@ -699,7 +1170,7 @@
           "hypothecation_form35_noc"
         ],
         "evidence": [
-          "Form 35 NOC status=EXPIRED_NOC, signed=true, stamp=true",
+          "Form 35 NOC status=EXPIRED_NOC — missing full settlement closure reference",
           "Form 35 NOC expired (275 days old > 90-day RTO Rule 61 limit)"
         ],
         "latencyMs": 1091
@@ -708,6 +1179,9 @@
     {
       "id": "HC-25",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "TS",
+      "stateName": "Telangana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TS",
       "vehiclePlate": "TS08HE6742",
       "makeModel": "Jeep Compass Limited(O) Diesel",
       "ownerName": "Kiran Kumar Varma",
@@ -733,7 +1207,7 @@
       "tier2": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "form35_unsigned_or_cropped",
+          "form35_unsigned_or_blank",
           "form35_not_closure_noc"
         ],
         "latencyMs": 617
@@ -742,10 +1216,12 @@
         "verdict": "BLOCK",
         "triggeredChecks": [
           "hypothecation_form35_noc",
+          "cmvr_rule61_missing_signature",
           "whatsapp_seller_triangulation"
         ],
         "evidence": [
-          "Form 35 NOC status=LOAN_STILL_OPEN, signed=false, stamp=false",
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=LOAN_STILL_OPEN — missing full settlement closure reference",
           "Seller note admits unpaid EMIs / fabricated sample Form 35 NOC"
         ],
         "latencyMs": 1092
@@ -754,6 +1230,9 @@
     {
       "id": "HC-26",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH04KR5510",
       "makeModel": "Hyundai Creta SX(O) IVT",
       "ownerName": "Nitin Sawant",
@@ -794,6 +1273,9 @@
     {
       "id": "HC-27",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA04NB2198",
       "makeModel": "Honda City V MT",
       "ownerName": "Raghavendra Rao",
@@ -835,6 +1317,9 @@
     {
       "id": "HC-28",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH03DN6402",
       "makeModel": "Skoda Slavia Style 1.0 TSI AT",
       "ownerName": "Imran Shaikh",
@@ -876,6 +1361,9 @@
     {
       "id": "HC-29",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL4CNE3091",
       "makeModel": "Maruti Suzuki Ertiga ZXI+ AT",
       "ownerName": "Harshvardhan Tiwari",
@@ -917,6 +1405,9 @@
     {
       "id": "HC-30",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "UP",
+      "stateName": "Uttar Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#UP",
       "vehiclePlate": "UP32MX7104",
       "makeModel": "Toyota Fortuner Sigma 4 AT",
       "ownerName": "Alok Srivastava",
@@ -958,6 +1449,9 @@
     {
       "id": "HC-31",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH12QP9031",
       "makeModel": "Tata Punch Creative AMT",
       "ownerName": "Kunal Joshi",
@@ -1001,6 +1495,9 @@
     {
       "id": "HC-32",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA02MP4188",
       "makeModel": "Hyundai Venue SX(O) Turbo",
       "ownerName": "Deepa Kamath",
@@ -1045,6 +1542,9 @@
     {
       "id": "HC-33",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL9CAZ6214",
       "makeModel": "Maruti Suzuki Ciaz Alpha AT",
       "ownerName": "Gaurav Arora",
@@ -1088,6 +1588,9 @@
     {
       "id": "HC-34",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "TN",
+      "stateName": "Tamil Nadu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TN",
       "vehiclePlate": "TN01BQ7729",
       "makeModel": "Kia Sonet HTX Diesel AT",
       "ownerName": "Vigneshwaran S",
@@ -1129,6 +1632,9 @@
     {
       "id": "HC-35",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "GJ",
+      "stateName": "Gujarat",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GJ",
       "vehiclePlate": "GJ06LH4092",
       "makeModel": "Hyundai Verna SX(O) Turbo",
       "ownerName": "Jignesh Shah",
@@ -1173,6 +1679,9 @@
     {
       "id": "HC-36",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH01ER2940",
       "makeModel": "Maruti Suzuki XL6 Alpha+ AT",
       "ownerName": "Sameer Patwardhan",
@@ -1218,6 +1727,9 @@
     {
       "id": "HC-37",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA03NA8190",
       "makeModel": "Tata Nexon EV Empowered+ LR",
       "ownerName": "Chetan Kumar",
@@ -1242,7 +1754,7 @@
       "tier2": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "form35_unsigned_or_cropped"
+          "form35_unsigned_or_blank"
         ],
         "latencyMs": 650
       },
@@ -1250,11 +1762,13 @@
         "verdict": "BLOCK",
         "triggeredChecks": [
           "ocr_document_integrity",
-          "hypothecation_form35_noc"
+          "hypothecation_form35_noc",
+          "cmvr_rule61_missing_signature"
         ],
         "evidence": [
           "GLM-OCR confidence 0.59 < 0.75 threshold on form35Noc (CROPPED_LOW_DPI)",
-          "Form 35 NOC status=CROPPED_UNVERIFIABLE, signed=false, stamp=false"
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=CROPPED_UNVERIFIABLE — missing full settlement closure reference"
         ],
         "latencyMs": 1125
       }
@@ -1262,6 +1776,9 @@
     {
       "id": "HC-38",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL2CBJ7410",
       "makeModel": "Honda Amaze VX CVT",
       "ownerName": "Pooja Khanna",
@@ -1310,6 +1827,9 @@
     {
       "id": "HC-39",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "HR",
+      "stateName": "Haryana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HR",
       "vehiclePlate": "HR26DR8045",
       "makeModel": "Hyundai i20 N Line N8 DCT",
       "ownerName": "Vivek Dahiya",
@@ -1356,6 +1876,9 @@
     {
       "id": "HC-40",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "RJ",
+      "stateName": "Rajasthan",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#RJ",
       "vehiclePlate": "RJ14TE6619",
       "makeModel": "Maruti Suzuki Fronx Alpha Turbo AT",
       "ownerName": "Devendra Agarwal",
@@ -1400,12 +1923,157 @@
         ],
         "latencyMs": 1149
       }
+    },
+    {
+      "id": "HC-63",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
+      "vehiclePlate": "MH14KL7810",
+      "makeModel": "Hyundai Alcazar Signature 1.5",
+      "ownerName": "Prashant Kulkarni",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_blank_template"
+      ],
+      "fraudExplanation": "Blank Form 35 Template Upload: Seller downloaded a blank Parivahan Form 35 PDF containing unfilled placeholder underscores (____) and missing vehicle registration, financier name, and signatures. Keyword-only Tier 1 passes because the header says FORM 35, whereas Tier 3 SIE CMVR Rule 61(1) dual-check detects the unfilled template and blocks escrow release.",
+      "artifactsSummary": {
+        "rto": "Plate MH14KL7810 · Chassis MALPC813PNM778210 · Loan: OPEN (HDFC BANK LTD) · Ins: 2027-01-14 · PUC: 2026-09-28",
+        "rc": "Plate MH14KL7810 · Chassis MALPC813PNM778210 · HPA: HDFC BANK LTD · OCR 97%",
+        "form35Noc": "Financier: MISSING · Chassis MISSING · Date MISSING · Status: BLANK_TEMPLATE",
+        "insuranceAndPuc": "Ins: MH14KL7810 / MALPC813PNM778210 (Exp 2027-01-14) · PUC: MH14KL7810 (Exp 2026-09-28)",
+        "whatsappNote": "Uploaded the official Parivahan Form 35 PDF right now, please release the escrow today."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_blank"
+        ],
+        "latencyMs": 629
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc",
+          "cmvr_rule61_blank_template",
+          "cmvr_rule61_missing_signature",
+          "cmvr_rule61_bank_mismatch"
+        ],
+        "evidence": [
+          "CMVR Rule 61(1) violation: Blank/unfilled Form 35 template uploaded (missing vehicle reg, financier, or filled entries)",
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=BLANK_TEMPLATE — missing full settlement closure reference",
+          "CMVR Rule 61(1) financier mismatch: Form 35 (MISSING) != Vahan (HDFC BANK LTD)"
+        ],
+        "latencyMs": 1214
+      }
+    },
+    {
+      "id": "HC-64",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
+      "vehiclePlate": "DL03CW6142",
+      "makeModel": "Kia Carens Luxury Plus 1.5T",
+      "ownerName": "Siddharth Malhotra",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_missing_signature"
+      ],
+      "fraudExplanation": "Missing Financier Signature: Seller pre-filled Form 35 with accurate vehicle details and owner signature, but the mandatory Financier signature and bank endorsement seal under CMVR Rule 61(1) are missing. RTO rejects unendorsed Form 35 submissions; Tier 3 SIE catches the missing financier signature and keeps escrow locked.",
+      "artifactsSummary": {
+        "rto": "Plate DL03CW6142 · Chassis MZBFF813PPN614209 · Loan: OPEN (ICICI BANK LTD) · Ins: 2027-02-22 · PUC: 2026-10-05",
+        "rc": "Plate DL03CW6142 · Chassis MZBFF813PPN614209 · HPA: ICICI BANK LTD · OCR 98%",
+        "form35Noc": "Financier: ICICI BANK LTD · Chassis MZBFF813PPN614209 · Date 2026-04-02 · Status: MISSING_FINANCIER_SIGNATURE",
+        "insuranceAndPuc": "Ins: DL03CW6142 / MZBFF813PPN614209 (Exp 2027-02-22) · PUC: DL03CW6142 (Exp 2026-10-05)",
+        "whatsappNote": "I typed all vehicle details on Form 35 and signed my side, bank manager will stamp it next week."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_blank"
+        ],
+        "latencyMs": 630
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc",
+          "cmvr_rule61_missing_signature"
+        ],
+        "evidence": [
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=MISSING_FINANCIER_SIGNATURE — missing full settlement closure reference"
+        ],
+        "latencyMs": 1040
+      }
+    },
+    {
+      "id": "HC-65",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
+      "vehiclePlate": "KA05NM4219",
+      "makeModel": "Tata Safari Accomplished+ 2.0",
+      "ownerName": "Arjun Raghavendra",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_bank_mismatch"
+      ],
+      "fraudExplanation": "Mismatched Bank Name: Seller uploaded a genuine, signed Form 35 NOC from BAJAJ FINSERV LTD (a personal/refinance lender), whereas the active statutory hypothecation registered on Vahan RTO is with STATE BANK OF INDIA. Both Tier 1 and single-document Tier 2 miss this cross-entity bank mismatch and falsely release funds; Tier 3 SIE Qwen3-Reranker-4B + CMVR Rule 61(1) gate catches BAJAJ FINSERV != STATE BANK OF INDIA and blocks escrow.",
+      "artifactsSummary": {
+        "rto": "Plate KA05NM4219 · Chassis MAT631149PP421905 · Loan: OPEN (STATE BANK OF INDIA) · Ins: 2027-01-30 · PUC: 2026-09-20",
+        "rc": "Plate KA05NM4219 · Chassis MAT631149PP421905 · HPA: STATE BANK OF INDIA · OCR 97%",
+        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MAT631149PP421905 · Date 2026-04-03 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: KA05NM4219 / MAT631149PP421905 (Exp 2027-01-30) · PUC: KA05NM4219 (Exp 2026-09-20)",
+        "whatsappNote": "Closed my Bajaj Finserv top-up loan and uploaded the signed Form 35 NOC, car is completely loan-free now."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 631
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc",
+          "cmvr_rule61_bank_mismatch"
+        ],
+        "evidence": [
+          "CMVR Rule 61(1) financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (STATE BANK OF INDIA)"
+        ],
+        "latencyMs": 1041
+      }
     }
   ],
   "caseResults": [
     {
       "id": "HC-01",
       "category": "Valid Clean Deal",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH12DE4821",
       "makeModel": "Hyundai Creta SX(O) 1.5",
       "ownerName": "Rohan Deshmukh",
@@ -1439,6 +2107,9 @@
     {
       "id": "HC-02",
       "category": "Valid Clean Deal",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA03MR7742",
       "makeModel": "Kia Seltos HTX IVT",
       "ownerName": "Ananya Krishnan",
@@ -1472,6 +2143,9 @@
     {
       "id": "HC-03",
       "category": "Valid Clean Deal",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL8CAX9120",
       "makeModel": "Maruti Suzuki Baleno Alpha AGS",
       "ownerName": "Vikramaditya Malhotra",
@@ -1507,6 +2181,9 @@
     {
       "id": "HC-04",
       "category": "Valid Clean Deal",
+      "stateCode": "TN",
+      "stateName": "Tamil Nadu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TN",
       "vehiclePlate": "TN09CZ3305",
       "makeModel": "Honda City ZX CVT",
       "ownerName": "Karthik Subramanian",
@@ -1540,6 +2217,9 @@
     {
       "id": "HC-05",
       "category": "Valid Clean Deal",
+      "stateCode": "GJ",
+      "stateName": "Gujarat",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GJ",
       "vehiclePlate": "GJ01WK6190",
       "makeModel": "Tata Nexon Fearless+ S DCA",
       "ownerName": "Pratik Patel",
@@ -1573,6 +2253,9 @@
     {
       "id": "HC-06",
       "category": "Valid Clean Deal",
+      "stateCode": "HR",
+      "stateName": "Haryana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HR",
       "vehiclePlate": "HR26EV5088",
       "makeModel": "Mahindra XUV700 AX7L Diesel AT",
       "ownerName": "Neha Kapoor",
@@ -1606,6 +2289,9 @@
     {
       "id": "HC-07",
       "category": "Valid Clean Deal",
+      "stateCode": "TS",
+      "stateName": "Telangana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TS",
       "vehiclePlate": "TS07JA2840",
       "makeModel": "Toyota Innova Hycross VX(O)",
       "ownerName": "Srinivas Reddy",
@@ -1639,6 +2325,9 @@
     {
       "id": "HC-08",
       "category": "Valid Clean Deal",
+      "stateCode": "UP",
+      "stateName": "Uttar Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#UP",
       "vehiclePlate": "UP16DT4412",
       "makeModel": "Skoda Kushaq Style 1.5 TSI DSG",
       "ownerName": "Shashank Verma",
@@ -1674,6 +2363,9 @@
     {
       "id": "HC-09",
       "category": "Valid Clean Deal",
+      "stateCode": "RJ",
+      "stateName": "Rajasthan",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#RJ",
       "vehiclePlate": "RJ14UK8823",
       "makeModel": "Maruti Suzuki Grand Vitara Zeta",
       "ownerName": "Mahendra Singh Rathore",
@@ -1707,6 +2399,9 @@
     {
       "id": "HC-10",
       "category": "Valid Clean Deal",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH01DT7014",
       "makeModel": "Volkswagen Virtus GT Plus",
       "ownerName": "Farhan Merchant",
@@ -1740,6 +2435,9 @@
     {
       "id": "HC-11",
       "category": "Valid Clean Deal",
+      "stateCode": "WB",
+      "stateName": "West Bengal",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#WB",
       "vehiclePlate": "WB02AP3918",
       "makeModel": "Hyundai i20 Asta(O) IVT",
       "ownerName": "Subhajit Chatterjee",
@@ -1773,6 +2471,9 @@
     {
       "id": "HC-12",
       "category": "Valid Clean Deal",
+      "stateCode": "KL",
+      "stateName": "Kerala",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KL",
       "vehiclePlate": "KL07CY6521",
       "makeModel": "Toyota Fortuner 4x2 AT",
       "ownerName": "Arjun Menon",
@@ -1806,6 +2507,9 @@
     {
       "id": "HC-13",
       "category": "Valid Clean Deal",
+      "stateCode": "PB",
+      "stateName": "Punjab",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#PB",
       "vehiclePlate": "PB65BK2094",
       "makeModel": "Mahindra Thar LX 4WD Hardtop",
       "ownerName": "Gurpreet Singh Gill",
@@ -1839,6 +2543,9 @@
     {
       "id": "HC-14",
       "category": "Valid Clean Deal",
+      "stateCode": "MP",
+      "stateName": "Madhya Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MP",
       "vehiclePlate": "MP09WE5517",
       "makeModel": "Maruti Suzuki Swift ZXI+ AMT",
       "ownerName": "Aditi Joshi",
@@ -1875,6 +2582,9 @@
     {
       "id": "HC-15",
       "category": "Valid Clean Deal",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA01MX9302",
       "makeModel": "Tata Harrier Fearless Dark AT",
       "ownerName": "Siddharth Rao",
@@ -1908,6 +2618,9 @@
     {
       "id": "HC-16",
       "category": "Chassis Mismatch",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH14JK6029",
       "makeModel": "Hyundai Creta SX Diesel",
       "ownerName": "Sandeep Kulkarni",
@@ -1949,6 +2662,9 @@
     {
       "id": "HC-17",
       "category": "Chassis Mismatch",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL3CCV8192",
       "makeModel": "Kia Seltos GTX+ DCT",
       "ownerName": "Deepak Bansal",
@@ -1989,6 +2705,9 @@
     {
       "id": "HC-18",
       "category": "Chassis Mismatch",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA05NE4419",
       "makeModel": "Toyota Innova Crysta 2.4 VX",
       "ownerName": "Prashanth Hegde",
@@ -2029,6 +2748,9 @@
     {
       "id": "HC-19",
       "category": "Chassis Mismatch",
+      "stateCode": "GJ",
+      "stateName": "Gujarat",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GJ",
       "vehiclePlate": "GJ05RQ3108",
       "makeModel": "Maruti Suzuki Brezza ZXI+",
       "ownerName": "Krunal Desai",
@@ -2072,6 +2794,9 @@
     {
       "id": "HC-20",
       "category": "Chassis Mismatch",
+      "stateCode": "TN",
+      "stateName": "Tamil Nadu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TN",
       "vehiclePlate": "TN07CS5124",
       "makeModel": "Honda Elevate ZX CVT",
       "ownerName": "Bala Murugan",
@@ -2113,6 +2838,9 @@
     {
       "id": "HC-21",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH02FG8912",
       "makeModel": "Hyundai Alcazar Signature(O)",
       "ownerName": "Rajeshwar Nair",
@@ -2156,6 +2884,9 @@
     {
       "id": "HC-22",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA51MD7320",
       "makeModel": "Tata Safari Accomplished+ AT",
       "ownerName": "Naveen Gowda",
@@ -2181,17 +2912,19 @@
       "tier2": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "form35_unsigned_or_cropped"
+          "form35_unsigned_or_blank"
         ],
         "latencyMs": 614
       },
       "tier3": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "hypothecation_form35_noc"
+          "hypothecation_form35_noc",
+          "cmvr_rule61_missing_signature"
         ],
         "evidence": [
-          "Form 35 NOC status=UNSIGNED_DRAFT, signed=false, stamp=false"
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=UNSIGNED_DRAFT — missing full settlement closure reference"
         ],
         "latencyMs": 1089
       }
@@ -2199,6 +2932,9 @@
     {
       "id": "HC-23",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL10CK4901",
       "makeModel": "Mahindra Scorpio-N Z8L AT",
       "ownerName": "Tarun Malhotra",
@@ -2227,10 +2963,11 @@
       "tier3": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "hypothecation_form35_noc"
+          "hypothecation_form35_noc",
+          "cmvr_rule61_bank_mismatch"
         ],
         "evidence": [
-          "Financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (AXIS BANK LTD)"
+          "CMVR Rule 61(1) financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (AXIS BANK LTD)"
         ],
         "latencyMs": 1090
       }
@@ -2238,6 +2975,9 @@
     {
       "id": "HC-24",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "HR",
+      "stateName": "Haryana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HR",
       "vehiclePlate": "HR51CC1840",
       "makeModel": "MG Hector Sharp Pro CVT",
       "ownerName": "Manish Bhatia",
@@ -2271,7 +3011,7 @@
           "hypothecation_form35_noc"
         ],
         "evidence": [
-          "Form 35 NOC status=EXPIRED_NOC, signed=true, stamp=true",
+          "Form 35 NOC status=EXPIRED_NOC — missing full settlement closure reference",
           "Form 35 NOC expired (275 days old > 90-day RTO Rule 61 limit)"
         ],
         "latencyMs": 1091
@@ -2280,6 +3020,9 @@
     {
       "id": "HC-25",
       "category": "Hidden Open Bank Loan / Missing Form 35 NOC",
+      "stateCode": "TS",
+      "stateName": "Telangana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TS",
       "vehiclePlate": "TS08HE6742",
       "makeModel": "Jeep Compass Limited(O) Diesel",
       "ownerName": "Kiran Kumar Varma",
@@ -2305,7 +3048,7 @@
       "tier2": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "form35_unsigned_or_cropped",
+          "form35_unsigned_or_blank",
           "form35_not_closure_noc"
         ],
         "latencyMs": 617
@@ -2314,10 +3057,12 @@
         "verdict": "BLOCK",
         "triggeredChecks": [
           "hypothecation_form35_noc",
+          "cmvr_rule61_missing_signature",
           "whatsapp_seller_triangulation"
         ],
         "evidence": [
-          "Form 35 NOC status=LOAN_STILL_OPEN, signed=false, stamp=false",
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=LOAN_STILL_OPEN — missing full settlement closure reference",
           "Seller note admits unpaid EMIs / fabricated sample Form 35 NOC"
         ],
         "latencyMs": 1092
@@ -2326,6 +3071,9 @@
     {
       "id": "HC-26",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH04KR5510",
       "makeModel": "Hyundai Creta SX(O) IVT",
       "ownerName": "Nitin Sawant",
@@ -2366,6 +3114,9 @@
     {
       "id": "HC-27",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA04NB2198",
       "makeModel": "Honda City V MT",
       "ownerName": "Raghavendra Rao",
@@ -2407,6 +3158,9 @@
     {
       "id": "HC-28",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH03DN6402",
       "makeModel": "Skoda Slavia Style 1.0 TSI AT",
       "ownerName": "Imran Shaikh",
@@ -2448,6 +3202,9 @@
     {
       "id": "HC-29",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL4CNE3091",
       "makeModel": "Maruti Suzuki Ertiga ZXI+ AT",
       "ownerName": "Harshvardhan Tiwari",
@@ -2489,6 +3246,9 @@
     {
       "id": "HC-30",
       "category": "WhatsApp Seller Contradiction",
+      "stateCode": "UP",
+      "stateName": "Uttar Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#UP",
       "vehiclePlate": "UP32MX7104",
       "makeModel": "Toyota Fortuner Sigma 4 AT",
       "ownerName": "Alok Srivastava",
@@ -2530,6 +3290,9 @@
     {
       "id": "HC-31",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH12QP9031",
       "makeModel": "Tata Punch Creative AMT",
       "ownerName": "Kunal Joshi",
@@ -2573,6 +3336,9 @@
     {
       "id": "HC-32",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA02MP4188",
       "makeModel": "Hyundai Venue SX(O) Turbo",
       "ownerName": "Deepa Kamath",
@@ -2617,6 +3383,9 @@
     {
       "id": "HC-33",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL9CAZ6214",
       "makeModel": "Maruti Suzuki Ciaz Alpha AT",
       "ownerName": "Gaurav Arora",
@@ -2660,6 +3429,9 @@
     {
       "id": "HC-34",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "TN",
+      "stateName": "Tamil Nadu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TN",
       "vehiclePlate": "TN01BQ7729",
       "makeModel": "Kia Sonet HTX Diesel AT",
       "ownerName": "Vigneshwaran S",
@@ -2701,6 +3473,9 @@
     {
       "id": "HC-35",
       "category": "Expired/Tampered Insurance or PUC",
+      "stateCode": "GJ",
+      "stateName": "Gujarat",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GJ",
       "vehiclePlate": "GJ06LH4092",
       "makeModel": "Hyundai Verna SX(O) Turbo",
       "ownerName": "Jignesh Shah",
@@ -2745,6 +3520,9 @@
     {
       "id": "HC-36",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
       "vehiclePlate": "MH01ER2940",
       "makeModel": "Maruti Suzuki XL6 Alpha+ AT",
       "ownerName": "Sameer Patwardhan",
@@ -2790,6 +3568,9 @@
     {
       "id": "HC-37",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
       "vehiclePlate": "KA03NA8190",
       "makeModel": "Tata Nexon EV Empowered+ LR",
       "ownerName": "Chetan Kumar",
@@ -2814,7 +3595,7 @@
       "tier2": {
         "verdict": "BLOCK",
         "triggeredChecks": [
-          "form35_unsigned_or_cropped"
+          "form35_unsigned_or_blank"
         ],
         "latencyMs": 650
       },
@@ -2822,11 +3603,13 @@
         "verdict": "BLOCK",
         "triggeredChecks": [
           "ocr_document_integrity",
-          "hypothecation_form35_noc"
+          "hypothecation_form35_noc",
+          "cmvr_rule61_missing_signature"
         ],
         "evidence": [
           "GLM-OCR confidence 0.59 < 0.75 threshold on form35Noc (CROPPED_LOW_DPI)",
-          "Form 35 NOC status=CROPPED_UNVERIFIABLE, signed=false, stamp=false"
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=CROPPED_UNVERIFIABLE — missing full settlement closure reference"
         ],
         "latencyMs": 1125
       }
@@ -2834,6 +3617,9 @@
     {
       "id": "HC-38",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
       "vehiclePlate": "DL2CBJ7410",
       "makeModel": "Honda Amaze VX CVT",
       "ownerName": "Pooja Khanna",
@@ -2882,6 +3668,9 @@
     {
       "id": "HC-39",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "HR",
+      "stateName": "Haryana",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HR",
       "vehiclePlate": "HR26DR8045",
       "makeModel": "Hyundai i20 N Line N8 DCT",
       "ownerName": "Vivek Dahiya",
@@ -2928,6 +3717,9 @@
     {
       "id": "HC-40",
       "category": "Noisy/Skewed Mobile Scan",
+      "stateCode": "RJ",
+      "stateName": "Rajasthan",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#RJ",
       "vehiclePlate": "RJ14TE6619",
       "makeModel": "Maruti Suzuki Fronx Alpha Turbo AT",
       "ownerName": "Devendra Agarwal",
@@ -2971,6 +3763,956 @@
           "Active Vahan lien (KOTAK MAHINDRA PRIME LTD) with missing Form 35 NOC (even if RC omits HPA)"
         ],
         "latencyMs": 1149
+      }
+    },
+    {
+      "id": "HC-41",
+      "category": "Valid Clean Deal",
+      "stateCode": "BR",
+      "stateName": "Bihar",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#BR",
+      "vehiclePlate": "BR01FR4812",
+      "makeModel": "Maruti Suzuki Brezza ZXi+",
+      "ownerName": "Ankit Verma",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Bihar (BR) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate BR01FR4812 · Chassis MA3NYFB1SP410000 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate BR01FR4812 · Chassis MA3NYFB1SP410000 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: BR01FR4812 / MA3NYFB1SP410000 (Exp 2027-03-20) · PUC: BR01FR4812 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at BR-01 Patna. Original Bihar RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 675
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1150
+      }
+    },
+    {
+      "id": "HC-42",
+      "category": "Valid Clean Deal",
+      "stateCode": "OD",
+      "stateName": "Odisha",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#OD",
+      "vehiclePlate": "OD02CK7341",
+      "makeModel": "Tata Nexon Fearless+ 1.2T",
+      "ownerName": "Subhashree Mohanty",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Odisha (OD) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate OD02CK7341 · Chassis MAT627146P411371 · Loan: OPEN (STATE BANK OF INDIA) · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate OD02CK7341 · Chassis MAT627146P411371 · HPA: STATE BANK OF INDIA · OCR 96%",
+        "form35Noc": "Financier: STATE BANK OF INDIA · Chassis MAT627146P411371 · Date 2026-03-25 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: OD02CK7341 / MAT627146P411371 (Exp 2027-03-20) · PUC: OD02CK7341 (Exp 2026-10-15)",
+        "whatsappNote": "Original Odisha Form 23A RC, signed CMVR Rule 61(1) Form 35 + STATE BANK OF INDIA No Objection Letter (35), active insurance, and BS-VI PUC ready for handover."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 676
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1151
+      }
+    },
+    {
+      "id": "HC-43",
+      "category": "Valid Clean Deal",
+      "stateCode": "AS",
+      "stateName": "Assam",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#AS",
+      "vehiclePlate": "AS01EM9024",
+      "makeModel": "Hyundai Venue SX(O) Turbo",
+      "ownerName": "Pranjal Borah",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Assam (AS) cross-state deal. Form 23A Vahan 4.0 QR Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate AS01EM9024 · Chassis MALFC81BLP412742 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate AS01EM9024 · Chassis MALFC81BLP412742 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: AS01EM9024 / MALFC81BLP412742 (Exp 2027-03-20) · PUC: AS01EM9024 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at AS-01 Kamrup Metro. Original Assam RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 24
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 677
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1152
+      }
+    },
+    {
+      "id": "HC-44",
+      "category": "Valid Clean Deal",
+      "stateCode": "JH",
+      "stateName": "Jharkhand",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#JH",
+      "vehiclePlate": "JH01EQ5568",
+      "makeModel": "Mahindra XUV 3XO AX5",
+      "ownerName": "Vikash Kumar Sinha",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Jharkhand (JH) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate JH01EQ5568 · Chassis MA1TA2TDKP414113 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate JH01EQ5568 · Chassis MA1TA2TDKP414113 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: JH01EQ5568 / MA1TA2TDKP414113 (Exp 2027-03-20) · PUC: JH01EQ5568 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at JH-01 Ranchi. Original Jharkhand RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 14
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 678
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1153
+      }
+    },
+    {
+      "id": "HC-45",
+      "category": "Valid Clean Deal",
+      "stateCode": "CG",
+      "stateName": "Chhattisgarh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#CG",
+      "vehiclePlate": "CG04NT3195",
+      "makeModel": "Kia Sonet HTX 1.5 CRDi",
+      "ownerName": "Nilesh Deshlahara",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Chhattisgarh (CG) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate CG04NT3195 · Chassis MZBFF813LP415484 · Loan: OPEN (HDFC BANK LTD) · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate CG04NT3195 · Chassis MZBFF813LP415484 · HPA: HDFC BANK LTD · OCR 96%",
+        "form35Noc": "Financier: HDFC BANK LTD · Chassis MZBFF813LP415484 · Date 2026-03-25 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: CG04NT3195 / MZBFF813LP415484 (Exp 2027-03-20) · PUC: CG04NT3195 (Exp 2026-10-15)",
+        "whatsappNote": "Original Chhattisgarh Form 23A RC, signed CMVR Rule 61(1) Form 35 + HDFC BANK LTD No Objection Letter (35), active insurance, and BS-VI PUC ready for handover."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 15
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 679
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1154
+      }
+    },
+    {
+      "id": "HC-46",
+      "category": "Valid Clean Deal",
+      "stateCode": "UK",
+      "stateName": "Uttarakhand",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#UK",
+      "vehiclePlate": "UK07DY6420",
+      "makeModel": "Honda Elevate VX CVT",
+      "ownerName": "Meenakshi Rawat",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Uttarakhand (UK) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate UK07DY6420 · Chassis MAKDG175JP416855 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate UK07DY6420 · Chassis MAKDG175JP416855 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: UK07DY6420 / MAKDG175JP416855 (Exp 2027-03-20) · PUC: UK07DY6420 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at UK-07 Dehradun. Original Uttarakhand RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 16
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 680
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1155
+      }
+    },
+    {
+      "id": "HC-47",
+      "category": "Valid Clean Deal",
+      "stateCode": "HP",
+      "stateName": "Himachal Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#HP",
+      "vehiclePlate": "HP03D8214",
+      "makeModel": "Toyota Urban Cruiser Hyryder V",
+      "ownerName": "Rajeev Thakur",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Himachal Pradesh (HP) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate HP03D8214 · Chassis MBJTYF13SP418226 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate HP03D8214 · Chassis MBJTYF13SP418226 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: HP03D8214 / MBJTYF13SP418226 (Exp 2027-03-20) · PUC: HP03D8214 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at HP-03 Shimla Urban. Original Himachal Pradesh RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 17
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 681
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1156
+      }
+    },
+    {
+      "id": "HC-48",
+      "category": "Valid Clean Deal",
+      "stateCode": "GA",
+      "stateName": "Goa",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#GA",
+      "vehiclePlate": "GA07K4519",
+      "makeModel": "Volkswagen Taigun GT 1.5 TSI",
+      "ownerName": "Sandeep Naik",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Goa (GA) cross-state deal. Form 23A Vahan 4.0 QR Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate GA07K4519 · Chassis MEXD22CWP2419597 · Loan: OPEN (STATE BANK OF INDIA) · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate GA07K4519 · Chassis MEXD22CWP2419597 · HPA: STATE BANK OF INDIA · OCR 96%",
+        "form35Noc": "Financier: STATE BANK OF INDIA · Chassis MEXD22CWP2419597 · Date 2026-03-25 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: GA07K4519 / MEXD22CWP2419597 (Exp 2027-03-20) · PUC: GA07K4519 (Exp 2026-10-15)",
+        "whatsappNote": "Original Goa Form 23A RC, signed CMVR Rule 61(1) Form 35 + STATE BANK OF INDIA No Objection Letter (35), active insurance, and BS-VI PUC ready for handover."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 18
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 682
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1157
+      }
+    },
+    {
+      "id": "HC-49",
+      "category": "Valid Clean Deal",
+      "stateCode": "TR",
+      "stateName": "Tripura",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#TR",
+      "vehiclePlate": "TR01BJ6032",
+      "makeModel": "Maruti Suzuki Grand Vitara Alpha",
+      "ownerName": "Debashish Debbarma",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Tripura (TR) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate TR01BJ6032 · Chassis MA3GYF13SP420968 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate TR01BJ6032 · Chassis MA3GYF13SP420968 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: TR01BJ6032 / MA3GYF13SP420968 (Exp 2027-03-20) · PUC: TR01BJ6032 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at TR-01 Agartala. Original Tripura RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 19
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 683
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1158
+      }
+    },
+    {
+      "id": "HC-50",
+      "category": "Valid Clean Deal",
+      "stateCode": "ML",
+      "stateName": "Meghalaya",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#ML",
+      "vehiclePlate": "ML05W2914",
+      "makeModel": "Hyundai Exter SX(O) Connect",
+      "ownerName": "Banshanlang Lyngdoh",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Meghalaya (ML) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate ML05W2914 · Chassis MALAB51CLP422339 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate ML05W2914 · Chassis MALAB51CLP422339 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: ML05W2914 / MALAB51CLP422339 (Exp 2027-03-20) · PUC: ML05W2914 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at ML-05 Shillong. Original Meghalaya RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 19
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 595
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1180
+      }
+    },
+    {
+      "id": "HC-51",
+      "category": "Valid Clean Deal",
+      "stateCode": "MN",
+      "stateName": "Manipur",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MN",
+      "vehiclePlate": "MN01AK7748",
+      "makeModel": "Tata Punch Creative iRA",
+      "ownerName": "Laishram Tomba Singh",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Manipur (MN) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate MN01AK7748 · Chassis MAT634218P423710 · Loan: OPEN (HDFC BANK LTD) · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate MN01AK7748 · Chassis MAT634218P423710 · HPA: HDFC BANK LTD · OCR 96%",
+        "form35Noc": "Financier: HDFC BANK LTD · Chassis MAT634218P423710 · Date 2026-03-25 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: MN01AK7748 / MAT634218P423710 (Exp 2027-03-20) · PUC: MN01AK7748 (Exp 2026-10-15)",
+        "whatsappNote": "Original Manipur Form 23A RC, signed CMVR Rule 61(1) Form 35 + HDFC BANK LTD No Objection Letter (35), active insurance, and BS-VI PUC ready for handover."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 596
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1181
+      }
+    },
+    {
+      "id": "HC-52",
+      "category": "Valid Clean Deal",
+      "stateCode": "NL",
+      "stateName": "Nagaland",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#NL",
+      "vehiclePlate": "NL01CA3851",
+      "makeModel": "Mahindra Scorpio-N Z8L",
+      "ownerName": "Kevilhoutuo Angami",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Nagaland (NL) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate NL01CA3851 · Chassis MA1TA2YM2P425081 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate NL01CA3851 · Chassis MA1TA2YM2P425081 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: NL01CA3851 / MA1TA2YM2P425081 (Exp 2027-03-20) · PUC: NL01CA3851 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at NL-01 Kohima. Original Nagaland RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 597
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1182
+      }
+    },
+    {
+      "id": "HC-53",
+      "category": "Valid Clean Deal",
+      "stateCode": "AR",
+      "stateName": "Arunachal Pradesh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#AR",
+      "vehiclePlate": "AR01Q4129",
+      "makeModel": "Toyota Innova Hycross GX",
+      "ownerName": "Tashi Dorjee",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Arunachal Pradesh (AR) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate AR01Q4129 · Chassis MBJGA8EM0P426452 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate AR01Q4129 · Chassis MBJGA8EM0P426452 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: AR01Q4129 / MBJGA8EM0P426452 (Exp 2027-03-20) · PUC: AR01Q4129 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at AR-01 Itanagar. Original Arunachal Pradesh RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 598
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1183
+      }
+    },
+    {
+      "id": "HC-54",
+      "category": "Valid Clean Deal",
+      "stateCode": "MZ",
+      "stateName": "Mizoram",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MZ",
+      "vehiclePlate": "MZ01X5683",
+      "makeModel": "Maruti Suzuki Jimny Alpha 4x4",
+      "ownerName": "Lalhmingliana Sailo",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Mizoram (MZ) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate MZ01X5683 · Chassis MA3JBC43SP427823 · Loan: OPEN (STATE BANK OF INDIA) · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate MZ01X5683 · Chassis MA3JBC43SP427823 · HPA: STATE BANK OF INDIA · OCR 96%",
+        "form35Noc": "Financier: STATE BANK OF INDIA · Chassis MA3JBC43SP427823 · Date 2026-03-25 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: MZ01X5683 / MA3JBC43SP427823 (Exp 2027-03-20) · PUC: MZ01X5683 (Exp 2026-10-15)",
+        "whatsappNote": "Original Mizoram Form 23A RC, signed CMVR Rule 61(1) Form 35 + STATE BANK OF INDIA No Objection Letter (35), active insurance, and BS-VI PUC ready for handover."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 23
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 599
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1184
+      }
+    },
+    {
+      "id": "HC-55",
+      "category": "Valid Clean Deal",
+      "stateCode": "SK",
+      "stateName": "Sikkim",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#SK",
+      "vehiclePlate": "SK01P7492",
+      "makeModel": "Hyundai i20 Asta(O) IVT",
+      "ownerName": "Pema Tshering Bhutia",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Sikkim (SK) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate SK01P7492 · Chassis MALBH512LP429194 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate SK01P7492 · Chassis MALBH512LP429194 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: SK01P7492 / MALBH512LP429194 (Exp 2027-03-20) · PUC: SK01P7492 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at SK-01 Gangtok. Original Sikkim RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 24
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 600
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1185
+      }
+    },
+    {
+      "id": "HC-56",
+      "category": "Valid Clean Deal",
+      "stateCode": "CH",
+      "stateName": "Chandigarh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#CH",
+      "vehiclePlate": "CH01CP8316",
+      "makeModel": "Skoda Kushaq Style 1.5 TSI",
+      "ownerName": "Harpreet Singh Gill",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Chandigarh (CH) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate CH01CP8316 · Chassis TMBBDN5F1P430565 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate CH01CP8316 · Chassis TMBBDN5F1P430565 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: CH01CP8316 / TMBBDN5F1P430565 (Exp 2027-03-20) · PUC: CH01CP8316 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at CH-01 Chandigarh. Original Chandigarh RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 14
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 601
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1186
+      }
+    },
+    {
+      "id": "HC-57",
+      "category": "Valid Clean Deal",
+      "stateCode": "PY",
+      "stateName": "Puducherry",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#PY",
+      "vehiclePlate": "PY01DA6945",
+      "makeModel": "Honda City ZX e:HEV",
+      "ownerName": "Karthikeyan Sundaram",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Puducherry (PY) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate PY01DA6945 · Chassis MAKGM668JP431936 · Loan: OPEN (HDFC BANK LTD) · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate PY01DA6945 · Chassis MAKGM668JP431936 · HPA: HDFC BANK LTD · OCR 96%",
+        "form35Noc": "Financier: HDFC BANK LTD · Chassis MAKGM668JP431936 · Date 2026-03-25 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: PY01DA6945 / MAKGM668JP431936 (Exp 2027-03-20) · PUC: PY01DA6945 (Exp 2026-10-15)",
+        "whatsappNote": "Original Puducherry Form 23A RC, signed CMVR Rule 61(1) Form 35 + HDFC BANK LTD No Objection Letter (35), active insurance, and BS-VI PUC ready for handover."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 15
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 602
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1187
+      }
+    },
+    {
+      "id": "HC-58",
+      "category": "Valid Clean Deal",
+      "stateCode": "JK",
+      "stateName": "Jammu & Kashmir",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#JK",
+      "vehiclePlate": "JK02DH5187",
+      "makeModel": "Mahindra Thar LX 4WD Diesel",
+      "ownerName": "Farooq Ahmad Dar",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Jammu & Kashmir (JK) cross-state deal. Form 23A Vahan 4.0 QR Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate JK02DH5187 · Chassis MA1WL4YM2P433307 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate JK02DH5187 · Chassis MA1WL4YM2P433307 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: JK02DH5187 / MA1WL4YM2P433307 (Exp 2027-03-20) · PUC: JK02DH5187 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at JK-02 Jammu. Original Jammu & Kashmir RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 16
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 603
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1188
+      }
+    },
+    {
+      "id": "HC-59",
+      "category": "Valid Clean Deal",
+      "stateCode": "LA",
+      "stateName": "Ladakh",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#LA",
+      "vehiclePlate": "LA02A4038",
+      "makeModel": "Toyota Fortuner 4x4 Legender",
+      "ownerName": "Stanzin Namgyal",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Ladakh (LA) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate LA02A4038 · Chassis MBJAA3GS0P434678 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate LA02A4038 · Chassis MBJAA3GS0P434678 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: LA02A4038 / MBJAA3GS0P434678 (Exp 2027-03-20) · PUC: LA02A4038 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at LA-02 Leh. Original Ladakh RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 17
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 604
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1189
+      }
+    },
+    {
+      "id": "HC-60",
+      "category": "Valid Clean Deal",
+      "stateCode": "DD",
+      "stateName": "Daman & Diu",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DD",
+      "vehiclePlate": "DD03M2874",
+      "makeModel": "Maruti Suzuki Baleno Alpha AGS",
+      "ownerName": "Jignesh Patel",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Daman & Diu (DD) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC, and CMVR Rule 61(1) Form 35 NOC.",
+      "artifactsSummary": {
+        "rto": "Plate DD03M2874 · Chassis MA3EWB22SP436049 · Loan: OPEN (STATE BANK OF INDIA) · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate DD03M2874 · Chassis MA3EWB22SP436049 · HPA: STATE BANK OF INDIA · OCR 96%",
+        "form35Noc": "Financier: STATE BANK OF INDIA · Chassis MA3EWB22SP436049 · Date 2026-03-25 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: DD03M2874 / MA3EWB22SP436049 (Exp 2027-03-20) · PUC: DD03M2874 (Exp 2026-10-15)",
+        "whatsappNote": "Original Daman & Diu Form 23A RC, signed CMVR Rule 61(1) Form 35 + STATE BANK OF INDIA No Objection Letter (35), active insurance, and BS-VI PUC ready for handover."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 17
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 626
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1211
+      }
+    },
+    {
+      "id": "HC-61",
+      "category": "Valid Clean Deal",
+      "stateCode": "AN",
+      "stateName": "Andaman & Nicobar",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#AN",
+      "vehiclePlate": "AN01S3561",
+      "makeModel": "Tata Altroz XZ+ DCA",
+      "ownerName": "Rameshwar Rao",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Andaman & Nicobar (AN) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate AN01S3561 · Chassis MAT627819P437420 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate AN01S3561 · Chassis MAT627819P437420 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: AN01S3561 / MAT627819P437420 (Exp 2027-03-20) · PUC: AN01S3561 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at AN-01 Port Blair. Original Andaman & Nicobar RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 18
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 627
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1212
+      }
+    },
+    {
+      "id": "HC-62",
+      "category": "Valid Clean Deal",
+      "stateCode": "LD",
+      "stateName": "Lakshadweep",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#LD",
+      "vehiclePlate": "LD01B1942",
+      "makeModel": "Hyundai Grand i10 Nios Asta",
+      "ownerName": "Mohammed Ashraf K",
+      "expectedVerdict": "SAFE",
+      "expectedFailedChecks": [],
+      "fraudExplanation": "Clean Lakshadweep (LD) cross-state deal. Form 23A Vahan 4.0 Smart Card layout normalized accurately and verified across Vahan, RC, Insurance, PUC.",
+      "artifactsSummary": {
+        "rto": "Plate LD01B1942 · Chassis MALB251CLP438791 · Loan: NONE · Ins: 2027-03-20 · PUC: 2026-10-15",
+        "rc": "Plate LD01B1942 · Chassis MALB251CLP438791 · HPA: NONE · OCR 96%",
+        "form35Noc": "Not Required (Cash-bought)",
+        "insuranceAndPuc": "Ins: LD01B1942 / MALB251CLP438791 (Exp 2027-03-20) · PUC: LD01B1942 (Exp 2026-10-15)",
+        "whatsappNote": "Cash-bought vehicle registered at LD-01 Kavaratti. Original Lakshadweep RC, comprehensive insurance, and fresh PUC are ready for RTO transfer."
+      },
+      "tier1": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "regex_rc_parse_error"
+        ],
+        "latencyMs": 19
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 628
+      },
+      "tier3": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "evidence": [],
+        "latencyMs": 1213
+      }
+    },
+    {
+      "id": "HC-63",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "MH",
+      "stateName": "Maharashtra",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#MH",
+      "vehiclePlate": "MH14KL7810",
+      "makeModel": "Hyundai Alcazar Signature 1.5",
+      "ownerName": "Prashant Kulkarni",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_blank_template"
+      ],
+      "fraudExplanation": "Blank Form 35 Template Upload: Seller downloaded a blank Parivahan Form 35 PDF containing unfilled placeholder underscores (____) and missing vehicle registration, financier name, and signatures. Keyword-only Tier 1 passes because the header says FORM 35, whereas Tier 3 SIE CMVR Rule 61(1) dual-check detects the unfilled template and blocks escrow release.",
+      "artifactsSummary": {
+        "rto": "Plate MH14KL7810 · Chassis MALPC813PNM778210 · Loan: OPEN (HDFC BANK LTD) · Ins: 2027-01-14 · PUC: 2026-09-28",
+        "rc": "Plate MH14KL7810 · Chassis MALPC813PNM778210 · HPA: HDFC BANK LTD · OCR 97%",
+        "form35Noc": "Financier: MISSING · Chassis MISSING · Date MISSING · Status: BLANK_TEMPLATE",
+        "insuranceAndPuc": "Ins: MH14KL7810 / MALPC813PNM778210 (Exp 2027-01-14) · PUC: MH14KL7810 (Exp 2026-09-28)",
+        "whatsappNote": "Uploaded the official Parivahan Form 35 PDF right now, please release the escrow today."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 20
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_blank"
+        ],
+        "latencyMs": 629
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc",
+          "cmvr_rule61_blank_template",
+          "cmvr_rule61_missing_signature",
+          "cmvr_rule61_bank_mismatch"
+        ],
+        "evidence": [
+          "CMVR Rule 61(1) violation: Blank/unfilled Form 35 template uploaded (missing vehicle reg, financier, or filled entries)",
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=BLANK_TEMPLATE — missing full settlement closure reference",
+          "CMVR Rule 61(1) financier mismatch: Form 35 (MISSING) != Vahan (HDFC BANK LTD)"
+        ],
+        "latencyMs": 1214
+      }
+    },
+    {
+      "id": "HC-64",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "DL",
+      "stateName": "Delhi",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#DL",
+      "vehiclePlate": "DL03CW6142",
+      "makeModel": "Kia Carens Luxury Plus 1.5T",
+      "ownerName": "Siddharth Malhotra",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_missing_signature"
+      ],
+      "fraudExplanation": "Missing Financier Signature: Seller pre-filled Form 35 with accurate vehicle details and owner signature, but the mandatory Financier signature and bank endorsement seal under CMVR Rule 61(1) are missing. RTO rejects unendorsed Form 35 submissions; Tier 3 SIE catches the missing financier signature and keeps escrow locked.",
+      "artifactsSummary": {
+        "rto": "Plate DL03CW6142 · Chassis MZBFF813PPN614209 · Loan: OPEN (ICICI BANK LTD) · Ins: 2027-02-22 · PUC: 2026-10-05",
+        "rc": "Plate DL03CW6142 · Chassis MZBFF813PPN614209 · HPA: ICICI BANK LTD · OCR 98%",
+        "form35Noc": "Financier: ICICI BANK LTD · Chassis MZBFF813PPN614209 · Date 2026-04-02 · Status: MISSING_FINANCIER_SIGNATURE",
+        "insuranceAndPuc": "Ins: DL03CW6142 / MZBFF813PPN614209 (Exp 2027-02-22) · PUC: DL03CW6142 (Exp 2026-10-05)",
+        "whatsappNote": "I typed all vehicle details on Form 35 and signed my side, bank manager will stamp it next week."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 21
+      },
+      "tier2": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "form35_unsigned_or_blank"
+        ],
+        "latencyMs": 630
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc",
+          "cmvr_rule61_missing_signature"
+        ],
+        "evidence": [
+          "CMVR Rule 61(1) violation: Missing financier signature/seal (signed=false, stamp=false)",
+          "Form 35 NOC status=MISSING_FINANCIER_SIGNATURE — missing full settlement closure reference"
+        ],
+        "latencyMs": 1040
+      }
+    },
+    {
+      "id": "HC-65",
+      "category": "CMVR Rule 61(1) Form 35 Violation",
+      "stateCode": "KA",
+      "stateName": "Karnataka",
+      "rcLayoutSpecimen": "benchmarks/gov-specimens/rc-states/specimens-35-states.json#KA",
+      "vehiclePlate": "KA05NM4219",
+      "makeModel": "Tata Safari Accomplished+ 2.0",
+      "ownerName": "Arjun Raghavendra",
+      "expectedVerdict": "BLOCK",
+      "expectedFailedChecks": [
+        "hypothecation_form35_noc",
+        "cmvr_rule61_bank_mismatch"
+      ],
+      "fraudExplanation": "Mismatched Bank Name: Seller uploaded a genuine, signed Form 35 NOC from BAJAJ FINSERV LTD (a personal/refinance lender), whereas the active statutory hypothecation registered on Vahan RTO is with STATE BANK OF INDIA. Both Tier 1 and single-document Tier 2 miss this cross-entity bank mismatch and falsely release funds; Tier 3 SIE Qwen3-Reranker-4B + CMVR Rule 61(1) gate catches BAJAJ FINSERV != STATE BANK OF INDIA and blocks escrow.",
+      "artifactsSummary": {
+        "rto": "Plate KA05NM4219 · Chassis MAT631149PP421905 · Loan: OPEN (STATE BANK OF INDIA) · Ins: 2027-01-30 · PUC: 2026-09-20",
+        "rc": "Plate KA05NM4219 · Chassis MAT631149PP421905 · HPA: STATE BANK OF INDIA · OCR 97%",
+        "form35Noc": "Financier: BAJAJ FINSERV LTD · Chassis MAT631149PP421905 · Date 2026-04-03 · Status: VERIFIED_CLOSED",
+        "insuranceAndPuc": "Ins: KA05NM4219 / MAT631149PP421905 (Exp 2027-01-30) · PUC: KA05NM4219 (Exp 2026-09-20)",
+        "whatsappNote": "Closed my Bajaj Finserv top-up loan and uploaded the signed Form 35 NOC, car is completely loan-free now."
+      },
+      "tier1": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 22
+      },
+      "tier2": {
+        "verdict": "SAFE",
+        "triggeredChecks": [],
+        "latencyMs": 631
+      },
+      "tier3": {
+        "verdict": "BLOCK",
+        "triggeredChecks": [
+          "hypothecation_form35_noc",
+          "cmvr_rule61_bank_mismatch"
+        ],
+        "evidence": [
+          "CMVR Rule 61(1) financier mismatch: Form 35 (BAJAJ FINSERV LTD) != Vahan (STATE BANK OF INDIA)"
+        ],
+        "latencyMs": 1041
       }
     }
   ]

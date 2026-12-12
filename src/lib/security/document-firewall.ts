@@ -5,7 +5,10 @@ import {
   isLiveSieEnabled,
   SIE_MODELS,
 } from "@/lib/sie/client";
-import type { UploadDocumentCategory } from "@/lib/sie/extractors";
+import {
+  validateForm35Rule61Compliance,
+  type UploadDocumentCategory,
+} from "@/lib/sie/extractors";
 import { buildFiveMandatoryChecks } from "@/lib/ui/plain-labels";
 import type { DealCompletionStatus } from "@/lib/cases/custom-cases";
 import { INDIAN_STATE_CODES } from "@/lib/rto/kundli";
@@ -450,6 +453,9 @@ export async function classifyDocumentType(
 export async function validateDocumentTypeMatch(params: {
   expectedDocType: ExpectedDocType;
   extractedText: string;
+  expectedReg?: string | null;
+  expectedChassis5?: string | null;
+  expectedFinancier?: string | null;
 }): Promise<{
   valid: boolean;
   detectedType: DetectedDocumentType;
@@ -476,19 +482,21 @@ export async function validateDocumentTypeMatch(params: {
     };
   }
 
-  // Enforce mandatory negation check for FORM_35_NOC (never allow rejected/not closed NOC)
+  // Enforce statutory CMVR Rule 61(1) Form 35 + Financier NOC dual-check
   if (expected === "FORM_35_NOC") {
-    const upper = params.extractedText.toUpperCase();
-    const isNegated =
-      /\b(?:NOT\s+(?:YET\s+)?(?:CLOSED|TERMINATED|SETTLED|CLEARED|PAID)|REJECTED|DENIED|DECLINED|WITHHELD|CANCELLED|PENDING\s+(?:CLOSURE|LOAN|NOC|DUES)|LOAN\s+(?:IS\s+)?(?:STILL\s+)?ACTIVE)\b/.test(
-        upper
-      );
-    if (isNegated) {
+    const rule61 = validateForm35Rule61Compliance({
+      rawContent: params.extractedText,
+      expectedReg: params.expectedReg,
+      expectedChassis5: params.expectedChassis5,
+      expectedFinancier: params.expectedFinancier,
+    });
+    if (!rule61.valid) {
       return {
         valid: false,
         detectedType: "FORM_35_NOC",
         error:
-          "Invalid Form 35 NOC: Uploaded document states loan closure is pending, active, or rejected.",
+          rule61.reason ||
+          "Invalid Form 35 NOC: Document failed statutory CMVR Rule 61(1) verification.",
       };
     }
   }

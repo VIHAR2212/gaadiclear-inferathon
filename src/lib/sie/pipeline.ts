@@ -11,7 +11,7 @@ import {
 } from "./client";
 import { enforceDealInvariants } from "@/lib/rules/rto-engine";
 import { matchVehicleWithSie } from "./matcher";
-import { parseDocumentSignals } from "./extractors";
+import { parseDocumentSignals, validateForm35Rule61Compliance } from "./extractors";
 
 export type ChallanSplitOption = "50_50" | "100_seller" | "0_buyer";
 
@@ -274,32 +274,38 @@ function applyUploadedEvidenceToDeal(
       }
     }
 
-    // 2. Form 35 Bank Hypothecation NOC clearance (HIGH-1: requires PDF or photo OCR, never raw .txt)
-    if (
+    // 2. Statutory CMVR Rule 61(1) Form 35 + Financier NOC Dual-Check (requires PDF or photo OCR, never raw .txt)
+    const isNocCandidate =
       isDocumentOcrArtifact &&
-      (!evidenceKinds?.nocArtifactIds || evidenceKinds.nocArtifactIds.has(artifact.id)) &&
       result.extracted_records.hypothecation.active_on_rc &&
       !result.extracted_records.hypothecation.form_35_noc_verified &&
-      signals.isForm35NocClosed
-    ) {
-      const regMatches = !signals.registrationNumber || signals.registrationNumber === expectedReg;
-      const chassisMatches = !signals.chassisLast5 || signals.chassisLast5 === expectedChassis5;
-      const bankMatches =
-        !expectedFinancier ||
-        !signals.mentionedBank ||
-        expectedFinancier.includes(signals.mentionedBank) ||
-        signals.mentionedBank.includes(expectedFinancier.split(" ")[0]);
+      (Boolean(evidenceKinds?.nocArtifactIds?.has(artifact.id)) ||
+        /\b(?:FORM[\s-]*(?:35|24)|NO\s+OBJECTION|NOC|HYPOTHECATION|FINANCIER|LOAN\s+(?:CLOSED|CLOSURE|SETTLEMENT))\b/i.test(
+          `${artifact.label} ${artifact.rawContent}`
+        ));
 
-      if (regMatches && chassisMatches && bankMatches && (signals.registrationNumber || signals.chassisLast5)) {
+    if (isNocCandidate) {
+      const rule61 = validateForm35Rule61Compliance({
+        rawContent: artifact.rawContent,
+        expectedReg,
+        expectedChassis5,
+        expectedFinancier: expectedFinancier || null,
+      });
+
+      const nocIdx = result.rule_evaluations.findIndex((r) => r.rule_id === "RTO_NOC_MANDATORY");
+
+      if (
+        rule61.valid &&
+        (!evidenceKinds?.nocArtifactIds || evidenceKinds.nocArtifactIds.has(artifact.id))
+      ) {
         result.extracted_records.hypothecation.form_35_noc_verified = true;
-        const nocIdx = result.rule_evaluations.findIndex((r) => r.rule_id === "RTO_NOC_MANDATORY");
         const passedRule = {
           rule_id: "RTO_NOC_MANDATORY" as const,
           passed: true,
           confidence: 0.98,
           model_used: SIE_MODELS.RULE_DECIDER,
-          reason: `Form 35 Bank NOC verified · Loan cleared (${
-            result.extracted_records.hypothecation.financier || "Bank"
+          reason: `CMVR Rule 61(1) Form 35 + Financier NOC verified · Loan cleared (${
+            result.extracted_records.hypothecation.financier || rule61.detectedBank || "Bank"
           }, ${expectedReg}).`,
         };
         if (nocIdx >= 0) {
@@ -307,15 +313,37 @@ function applyUploadedEvidenceToDeal(
         } else {
           result.rule_evaluations.push(passedRule);
         }
-        result.outgoing_message.text = `Form 35 NOC for ${expectedReg} verified. All mandatory RTO checks passed — ₹${result.escrow_calculation.net_payable_on_clearance_inr.toLocaleString(
+        result.outgoing_message.text = `Form 35 NOC (CMVR Rule 61(1)) for ${expectedReg} verified. All mandatory RTO checks passed — ₹${result.escrow_calculation.net_payable_on_clearance_inr.toLocaleString(
           "en-IN"
         )} is now unlocked for buyer approval.`;
         result.sie_trace.push({
-          step: "Form 35 NOC Verification",
+          step: "CMVR Rule 61(1) Form 35 NOC Verification",
           model: SIE_MODELS.RULE_DECIDER,
           latency_ms: 28,
           status: "ok",
-          summary: `Form 35 Bank NOC uploaded & verified for ${expectedReg} — Loan NOC unlocked.`,
+          summary: `Form 35 + Financier NOC verified for ${expectedReg} (${
+            result.extracted_records.hypothecation.financier || rule61.detectedBank || "Bank"
+          }) — Loan NOC unlocked.`,
+        });
+      } else if (!rule61.valid && rule61.reason) {
+        const failedRule = {
+          rule_id: "RTO_NOC_MANDATORY" as const,
+          passed: false,
+          confidence: 0.99,
+          model_used: SIE_MODELS.RULE_DECIDER,
+          reason: rule61.reason,
+        };
+        if (nocIdx >= 0) {
+          result.rule_evaluations[nocIdx] = failedRule;
+        } else {
+          result.rule_evaluations.push(failedRule);
+        }
+        result.sie_trace.push({
+          step: "CMVR Rule 61(1) Form 35 NOC Verification",
+          model: SIE_MODELS.RULE_DECIDER,
+          latency_ms: 22,
+          status: "blocked",
+          summary: rule61.reason,
         });
       }
     }
