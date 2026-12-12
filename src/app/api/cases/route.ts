@@ -46,6 +46,8 @@ import { isGenericPartyPlaceholder } from "@/lib/auth/display-name";
 import {
   CASE_STARTED_LOG_ACTION,
   evaluateDealPartyReadiness,
+  hasConflictingBuyerSellerIdentity,
+  SAME_PARTY_ACCOUNT_ERROR,
 } from "@/lib/rules/deal-guardrails";
 import { recordCaseAuditLogServer } from "@/lib/logs/server-case-logs";
 
@@ -469,6 +471,24 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  if (
+    hasConflictingBuyerSellerIdentity({
+      buyerUserId: creatorRole === "buyer" ? actor.userId : buyerEmailCheck?.userId,
+      sellerUserId: creatorRole === "seller" ? actor.userId : sellerEmailCheck?.userId,
+      buyerEmail: rawBuyerEmail,
+      sellerEmail: rawSellerEmail,
+    })
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "SAME_BUYER_SELLER",
+        error: SAME_PARTY_ACCOUNT_ERROR,
+      },
+      { status: 400 }
+    );
+  }
+
   let boundSellerName =
     creatorRole === "seller" && resolvedCreatorName
       ? resolvedCreatorName
@@ -854,6 +874,33 @@ export async function PATCH(req: NextRequest) {
     (!nextBuyerName || isGenericPartyPlaceholder(nextBuyerName))
   ) {
     nextBuyerName = buyerEmailCheck.displayName;
+  }
+
+  const nextSellerUserId =
+    sellerEmailCheck?.exists && sellerEmailCheck.userId && !existing.sellerUserId
+      ? sellerEmailCheck.userId
+      : existing.sellerUserId;
+  const nextBuyerUserId =
+    buyerEmailCheck?.exists && buyerEmailCheck.userId && !existing.buyerUserId
+      ? buyerEmailCheck.userId
+      : existing.buyerUserId;
+
+  if (
+    hasConflictingBuyerSellerIdentity({
+      buyerUserId: nextBuyerUserId,
+      sellerUserId: nextSellerUserId,
+      buyerEmail: nextBuyerEmail,
+      sellerEmail: nextSellerEmail,
+    })
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "SAME_BUYER_SELLER",
+        error: SAME_PARTY_ACCOUNT_ERROR,
+      },
+      { status: 400 }
+    );
   }
 
   const wasReadyBefore = evaluateDealPartyReadiness(existing, {

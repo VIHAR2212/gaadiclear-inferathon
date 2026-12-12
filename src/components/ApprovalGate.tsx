@@ -668,6 +668,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                   <SellerDirectPayConfirmCard
                     claim={directPaymentClaim}
                     fallbackAmountInr={escrowAmountInr}
+                    buyerName={buyerName}
                     vehicleModel={analysis.vehicle_match.model_name}
                     registrationNumber={analysis.vehicle_match.registration_number}
                     submitting={directPaySubmitting}

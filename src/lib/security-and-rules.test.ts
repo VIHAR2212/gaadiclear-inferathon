@@ -5684,6 +5684,230 @@ test("Guardrail 2: Two-Step Seller Confirmation for Paid Directly to Seller (Ini
   }
 });
 
+test("Guardrail 2B: Distinct Buyer & Seller Account Enforcement + No Self-Confirmation + Exact Waiting Copy", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  const { POST: directPayPost } = await import("../app/api/direct-pay/route");
+  const {
+    buildDirectPayInitiatedLogText,
+    buildDirectPayWaitingBannerText,
+    SAME_PARTY_ACCOUNT_ERROR,
+    SELF_CONFIRM_DIRECT_PAY_ERROR,
+    validateDirectPaySellerDecision,
+  } = await import("./rules/deal-guardrails");
+
+  try {
+    // 1. Exact user-facing waiting banner & audit log copy
+    assert.equal(
+      buildDirectPayWaitingBannerText("Rohan Deshmukh", 435000),
+      "Direct payment of ₹4,35,000 marked as sent. Waiting for Seller (Rohan Deshmukh) to confirm receipt before generating receipt."
+    );
+    assert.equal(
+      buildDirectPayInitiatedLogText(435000, "buyer"),
+      "Buyer marked ₹4,35,000 as paid directly · Awaiting Seller confirmation"
+    );
+    assert.equal(
+      buildDirectPayInitiatedLogText(435000, "broker"),
+      "Broker marked ₹4,35,000 as paid directly · Awaiting Seller confirmation"
+    );
+
+    // 2. Creating a deal where Buyer & Seller share the same email is rejected with HTTP 400
+    const sameEmailCreate = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "MH 12 SC 1122",
+          carName: "Maruti Baleno Zeta (2022)",
+          agreedPriceInr: 720000,
+          creatorRole: "buyer",
+          userId: "user-same-acct-1",
+          userEmail: "rohit.sharma@gaadiclear.in",
+          userName: "Rohit Sharma",
+          sellerEmail: "ROHIT.SHARMA@gaadiclear.in",
+        }),
+      })
+    );
+    const sameEmailCreateJson = await sameEmailCreate.json();
+    assert.equal(sameEmailCreate.status, 400);
+    assert.equal(sameEmailCreateJson.code, "SAME_BUYER_SELLER");
+    assert.equal(sameEmailCreateJson.error, SAME_PARTY_ACCOUNT_ERROR);
+
+    // 3. Create valid single-party deal as Buyer, then verify PATCH & JOIN block the same account from taking Seller slot
+    const buyerId = "user-distinct-buyer-9";
+    const buyerEmail = "rohit.sharma@gaadiclear.in";
+    const createRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "MH 12 SC 3344",
+          carName: "Tata Nexon XZ+ (2023)",
+          agreedPriceInr: 890000,
+          creatorRole: "buyer",
+          userId: buyerId,
+          userEmail: buyerEmail,
+          userName: "Rohit Sharma",
+        }),
+      })
+    );
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+    const caseId = created.case.id as string;
+    const shareCode = created.case.shareCode as string;
+
+    // PATCH /api/cases assigning buyer's own email as Seller -> HTTP 400
+    const selfAssignPatch = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: caseId,
+          userId: buyerId,
+          userEmail: buyerEmail,
+          sellerEmail: buyerEmail,
+        }),
+      })
+    );
+    const selfAssignJson = await selfAssignPatch.json();
+    assert.equal(selfAssignPatch.status, 400);
+    assert.equal(selfAssignJson.code, "SAME_BUYER_SELLER");
+    assert.equal(selfAssignJson.error, SAME_PARTY_ACCOUNT_ERROR);
+
+    // POST /api/cases/join with same userId as Seller -> HTTP 409
+    const selfJoinById = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode,
+          role: "seller",
+          userId: buyerId,
+          userEmail: "vivek.nair@gaadiclear.in",
+          userName: "Rohit Clone",
+        }),
+      })
+    );
+    const selfJoinByIdJson = await selfJoinById.json();
+    assert.equal(selfJoinById.status, 409);
+    assert.equal(selfJoinByIdJson.code, "SAME_BUYER_SELLER");
+
+    // POST /api/cases/join with same email (different userId) as Seller -> HTTP 409
+    const selfJoinByEmail = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode,
+          role: "seller",
+          userId: "user-other-id-99",
+          userEmail: buyerEmail.toUpperCase(),
+          userName: "Same Email User",
+        }),
+      })
+    );
+    assert.equal(selfJoinByEmail.status, 409);
+    assert.equal((await selfJoinByEmail.json()).code, "SAME_BUYER_SELLER");
+
+    // 4. Pure guardrail self-confirmation check blocks confirming actor matching initiator userId or email on custom deals
+    const selfConfirmByUserId = validateDirectPaySellerDecision({
+      role: "seller",
+      dealStatus: "ACTIVE",
+      currentStatus: "PENDING_SELLER_CONFIRMATION",
+      hasBothParties: true,
+      isCustomCase: true,
+      actorUserId: "user-abc",
+      actorEmail: "seller@gaadiclear.in",
+      claim: {
+        amountInr: 435000,
+        initiatedByRole: "buyer",
+        initiatedByName: "Buyer",
+        initiatedByUserId: "user-abc",
+        initiatedByEmail: "buyer@gaadiclear.in",
+        initiatedAt: new Date().toISOString(),
+      },
+    });
+    assert.equal(selfConfirmByUserId.ok, false);
+    assert.equal(selfConfirmByUserId.status, 403);
+    assert.equal(selfConfirmByUserId.error, SELF_CONFIRM_DIRECT_PAY_ERROR);
+
+    const selfConfirmByEmail = validateDirectPaySellerDecision({
+      role: "seller",
+      dealStatus: "ACTIVE",
+      currentStatus: "PENDING_SELLER_CONFIRMATION",
+      hasBothParties: true,
+      isCustomCase: true,
+      actorUserId: "user-seller-2",
+      actorEmail: "ROHIT.SHARMA@gaadiclear.in",
+      claim: {
+        amountInr: 435000,
+        initiatedByRole: "broker",
+        initiatedByName: "Broker",
+        initiatedByUserId: "user-broker-1",
+        initiatedByEmail: "rohit.sharma@gaadiclear.in",
+        initiatedAt: new Date().toISOString(),
+      },
+    });
+    assert.equal(selfConfirmByEmail.ok, false);
+    assert.equal(selfConfirmByEmail.status, 403);
+    assert.equal(selfConfirmByEmail.error, SELF_CONFIRM_DIRECT_PAY_ERROR);
+
+    // Demo case single-screen role switcher (isCustomCase: false) still allows reviewer testing
+    const demoSwitchConfirm = validateDirectPaySellerDecision({
+      role: "seller",
+      dealStatus: "ACTIVE",
+      currentStatus: "PENDING_SELLER_CONFIRMATION",
+      hasBothParties: true,
+      isCustomCase: false,
+      actorUserId: "demo-judge",
+      actorEmail: "judge@gaadiclear.demo",
+      claim: {
+        amountInr: 435000,
+        initiatedByRole: "buyer",
+        initiatedByName: "Aditya Joshi",
+        initiatedByUserId: "demo-judge",
+        initiatedByEmail: "judge@gaadiclear.demo",
+        initiatedAt: new Date().toISOString(),
+      },
+    });
+    assert.equal(demoSwitchConfirm.ok, true);
+
+    // 5. Distinct Seller joins cleanly -> cleanup
+    const sellerId = "user-distinct-seller-9";
+    const joinOk = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode,
+          role: "seller",
+          userId: sellerId,
+          userEmail: "vivek.nair@gaadiclear.in",
+          userName: "Vivek Nair",
+        }),
+      })
+    );
+    assert.equal(joinOk.status, 200);
+
+    // Clean up custom test case
+    await casesDelete(
+      new NextRequest(
+        `http://localhost:3000/api/cases?id=${encodeURIComponent(caseId)}&userId=${encodeURIComponent(buyerId)}`,
+        { method: "DELETE" }
+      )
+    );
+    assert.equal(typeof directPayPost, "function");
+  } finally {
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
+});
+
 
 
 

@@ -35,6 +35,7 @@ interface CaseReceiptPanelProps {
   shareCode?: string | null;
   isSold: boolean;
   soldAt?: string | null;
+  pendingSellerConfirmation?: boolean;
 }
 
 export function CaseReceiptPanel({
@@ -46,6 +47,7 @@ export function CaseReceiptPanel({
   shareCode,
   isSold,
   soldAt,
+  pendingSellerConfirmation = false,
 }: CaseReceiptPanelProps) {
   const toast = useToast();
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
@@ -106,14 +108,22 @@ export function CaseReceiptPanel({
 
         <div className="px-5 py-8 text-center space-y-3">
           <div className="w-11 h-11 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border)] flex items-center justify-center mx-auto">
-            <Receipt className="w-5 h-5 text-[var(--ink-muted)]" aria-hidden="true" />
+            {pendingSellerConfirmation ? (
+              <Lock className="w-5 h-5 text-amber-500" aria-hidden="true" />
+            ) : (
+              <Receipt className="w-5 h-5 text-[var(--ink-muted)]" aria-hidden="true" />
+            )}
           </div>
           <div className="space-y-1 max-w-md mx-auto">
             <h3 className="text-[15px] font-semibold text-[var(--ink-primary)]">
-              No receipt yet
+              {pendingSellerConfirmation
+                ? "Receipt unlocks after Seller confirms payment"
+                : "No receipt yet"}
             </h3>
             <p className="text-[12.5px] text-[var(--ink-secondary)] leading-relaxed">
-              Your receipt will show here after the payment is made.
+              {pendingSellerConfirmation
+                ? `Waiting for Seller (${sellerName}) to confirm receiving direct payment before generating the official Direct Deal Settlement Receipt.`
+                : "Your receipt will show here after the payment is made."}
             </p>
           </div>
           <div className="inline-flex flex-wrap items-center justify-center gap-2 pt-1 text-[11.5px] text-[var(--ink-muted)] font-mono">

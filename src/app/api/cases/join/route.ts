@@ -26,6 +26,8 @@ import { getSandboxId } from "@/lib/security/sandbox";
 import {
   CASE_STARTED_LOG_ACTION,
   evaluateDealPartyReadiness,
+  hasConflictingBuyerSellerIdentity,
+  SAME_PARTY_ACCOUNT_ERROR,
 } from "@/lib/rules/deal-guardrails";
 
 function sanitizeCaseForClient(record: CustomCaseRecord): CustomCaseRecord {
@@ -215,6 +217,55 @@ export async function POST(req: NextRequest) {
 
     const actorId = actor.userId;
     const isCreator = Boolean(record.userId && record.userId === actorId);
+
+    // Distinct Account Guard: prevent the same user account (userId or email) from occupying
+    // BOTH Buyer and Seller roles on the same deal.
+    if (role === "seller") {
+      const candidateBuyerId =
+        record.buyerUserId || (record.creatorRole === "buyer" ? record.userId : undefined);
+      const candidateBuyerEmail =
+        record.buyerEmail || (record.creatorRole === "buyer" ? record.userEmail : undefined);
+      if (
+        hasConflictingBuyerSellerIdentity({
+          buyerUserId: candidateBuyerId,
+          buyerEmail: candidateBuyerEmail,
+          sellerUserId: actorId,
+          sellerEmail: actor.userEmail,
+        })
+      ) {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: "SAME_BUYER_SELLER",
+            error: SAME_PARTY_ACCOUNT_ERROR,
+          },
+          { status: 409 }
+        );
+      }
+    }
+    if (role === "buyer") {
+      const candidateSellerId =
+        record.sellerUserId || (record.creatorRole === "seller" ? record.userId : undefined);
+      const candidateSellerEmail =
+        record.sellerEmail || (record.creatorRole === "seller" ? record.userEmail : undefined);
+      if (
+        hasConflictingBuyerSellerIdentity({
+          buyerUserId: actorId,
+          buyerEmail: actor.userEmail,
+          sellerUserId: candidateSellerId,
+          sellerEmail: candidateSellerEmail,
+        })
+      ) {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: "SAME_BUYER_SELLER",
+            error: SAME_PARTY_ACCOUNT_ERROR,
+          },
+          { status: 409 }
+        );
+      }
+    }
 
     if (!isCreator) {
       if (

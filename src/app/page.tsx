@@ -11,6 +11,7 @@ import {
   FileCheck2,
   History,
   Loader2,
+  Lock,
   LogIn,
   LogOut,
   Moon,
@@ -1084,6 +1085,7 @@ export default function GaadiClearDashboard() {
 
       if (!options?.silent) {
         setLoading(true);
+        setDealStateToken(null);
         setWhatsappReceipt(null);
         setPayoutReceipt(null);
       }
@@ -3467,6 +3469,9 @@ export default function GaadiClearDashboard() {
   const activeWorkflowOrder =
     isSellerRole && !sellerCanViewPayStep ? SELLER_WORKFLOW_ORDER : FULL_WORKFLOW_ORDER;
 
+  const receiptTabLocked =
+    isPendingDirectSellerConfirm && activeCaseReceipts.length === 0;
+
   const progressSteps = useMemo<StepperItem[]>(() => {
     const [s1, s2, s3, s4] = dict.workflow.stepLabels;
     const clearance = evaluateDealClearance({
@@ -3490,6 +3495,10 @@ export default function GaadiClearDashboard() {
       state: hasReceipt ? "complete" : "upcoming",
       hideIndex: true,
       showGreenDot: hasReceipt,
+      disabled: receiptTabLocked,
+      disabledTooltip: receiptTabLocked
+        ? "Receipt unlocks after Seller confirms payment"
+        : undefined,
     };
     if (isSellerRole && !sellerCanViewPayStep) {
       return [...baseThreeSteps, receiptStep];
@@ -3527,12 +3536,19 @@ export default function GaadiClearDashboard() {
     isSellerRole,
     language,
     payoutReceipt,
+    receiptTabLocked,
     sellerCanViewPayStep,
     whatsappReceipt,
   ]);
 
   const clampedStep: DealWorkflowStep =
-    isSellerRole && !sellerCanViewPayStep && dealStep === "payment" ? "whatsapp" : dealStep;
+    isSellerRole && !sellerCanViewPayStep && dealStep === "payment"
+      ? "whatsapp"
+      : receiptTabLocked && dealStep === "receipt"
+      ? isSellerRole && !sellerCanViewPayStep
+        ? "whatsapp"
+        : "payment"
+      : dealStep;
   const currentStepIndex = activeWorkflowOrder.indexOf(clampedStep);
   const prevStep = currentStepIndex > 0 ? activeWorkflowOrder[currentStepIndex - 1] : null;
   const nextStep =
@@ -3955,6 +3971,7 @@ export default function GaadiClearDashboard() {
                       fallbackAmountInr={
                         analysis.escrow_calculation.net_payable_on_clearance_inr
                       }
+                      buyerName={activePartySummary?.buyerName || "Verified Buyer"}
                       vehicleModel={analysis.vehicle_match.model_name}
                       registrationNumber={analysis.vehicle_match.registration_number}
                       submitting={directPaySubmitting}
@@ -3987,6 +4004,7 @@ export default function GaadiClearDashboard() {
                     activeStepId={showRawJson || showCaseLogs ? undefined : clampedStep}
                     onStepSelect={(id) => {
                       if (isSellerRole && !sellerCanViewPayStep && id === "payment") return;
+                      if (id === "receipt" && receiptTabLocked) return;
                       setShowRawJson(false);
                       setShowCaseLogs(false);
                       setDealStep(id as DealWorkflowStep);
@@ -4297,6 +4315,7 @@ export default function GaadiClearDashboard() {
                       shareCode={activeCustomCase?.shareCode ?? null}
                       isSold={isActiveCaseSold}
                       soldAt={activeCaseSoldAt}
+                      pendingSellerConfirmation={isPendingDirectSellerConfirm}
                     />
                   )}
 
@@ -4313,7 +4332,15 @@ export default function GaadiClearDashboard() {
                       </AstryxButton>
                     )}
 
-                    {nextStep && nextStepLabel ? (
+                    {nextStep === "receipt" && receiptTabLocked ? (
+                      <div
+                        data-testid="receipt-locked-footer-note"
+                        className="flex-1 h-12 px-4 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300 flex items-center justify-center gap-2 text-[13px] font-medium"
+                      >
+                        <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Receipt unlocks after Seller confirms payment</span>
+                      </div>
+                    ) : nextStep && nextStepLabel ? (
                       <AstryxButton
                         variant="primary"
                         onClick={() => setDealStep(nextStep)}

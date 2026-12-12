@@ -9,6 +9,8 @@ export interface DirectPaymentClaim {
   amountInr: number;
   initiatedByRole: "buyer" | "broker";
   initiatedByName: string;
+  initiatedByUserId?: string;
+  initiatedByEmail?: string;
   initiatedAt: string;
   sellerConfirmedAt?: string;
   sellerConfirmedByName?: string;
@@ -39,7 +41,71 @@ export const PARTIES_NOT_READY_ERROR =
 export const CASE_STARTED_LOG_ACTION =
   "Case Started · Both Buyer and Seller present in Deal Room";
 
+export const SAME_PARTY_ACCOUNT_ERROR =
+  "The same account cannot be both Buyer and Seller on a deal. Please use two distinct accounts.";
+
+export const SELF_CONFIRM_DIRECT_PAY_ERROR =
+  "A distinct Seller account must confirm receipt — you cannot confirm a direct payment that you initiated.";
+
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function normalizeIdentityId(raw?: string | null): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || isGenericPartyPlaceholder(trimmed)) return "";
+  return trimmed;
+}
+
+function normalizeIdentityEmail(raw?: string | null): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || !SIMPLE_EMAIL_RE.test(trimmed) || isGenericPartyPlaceholder(trimmed)) return "";
+  return trimmed;
+}
+
+/**
+ * Returns true if the same user account (`userId` OR `email`) is assigned as BOTH
+ * Buyer and Seller on the same deal.
+ */
+export function hasConflictingBuyerSellerIdentity(params: {
+  buyerId?: string | null;
+  buyerUserId?: string | null;
+  buyerEmail?: string | null;
+  sellerId?: string | null;
+  sellerUserId?: string | null;
+  sellerEmail?: string | null;
+}): boolean {
+  const bId = normalizeIdentityId(params.buyerUserId ?? params.buyerId);
+  const sId = normalizeIdentityId(params.sellerUserId ?? params.sellerId);
+  if (bId && sId && bId === sId) return true;
+
+  const bEmail = normalizeIdentityEmail(params.buyerEmail);
+  const sEmail = normalizeIdentityEmail(params.sellerEmail);
+  if (bEmail && sEmail && bEmail === sEmail) return true;
+
+  return false;
+}
+
+/**
+ * Returns true if the actor attempting Seller confirmation/rejection is the exact same
+ * user account (`userId` OR `email`) who initiated the direct payment claim.
+ */
+export function isSelfConfirmingDirectPay(params: {
+  actorUserId?: string | null;
+  actorEmail?: string | null;
+  claim?: DirectPaymentClaim | null;
+}): boolean {
+  if (!params.claim) return false;
+  const actorId = normalizeIdentityId(params.actorUserId);
+  const initId = normalizeIdentityId(params.claim.initiatedByUserId);
+  if (actorId && initId && actorId === initId) return true;
+
+  const actorEmail = normalizeIdentityEmail(params.actorEmail);
+  const initEmail = normalizeIdentityEmail(params.claim.initiatedByEmail);
+  if (actorEmail && initEmail && actorEmail === initEmail) return true;
+
+  return false;
+}
 
 export function isValidPartyEmail(raw?: string | null): boolean {
   if (typeof raw !== "string") return false;
@@ -151,10 +217,24 @@ export function parseDirectPaymentClaim(raw: unknown): DirectPaymentClaim | unde
       ? String(obj.sellerConfirmedByName ?? obj.seller_confirmed_by_name).trim().slice(0, 80)
       : undefined;
 
+  const initiatedByUserId =
+    typeof (obj.initiatedByUserId ?? obj.initiated_by_user_id) === "string" &&
+    String(obj.initiatedByUserId ?? obj.initiated_by_user_id).trim()
+      ? String(obj.initiatedByUserId ?? obj.initiated_by_user_id).trim().slice(0, 128)
+      : undefined;
+
+  const initiatedByEmail =
+    typeof (obj.initiatedByEmail ?? obj.initiated_by_email) === "string" &&
+    String(obj.initiatedByEmail ?? obj.initiated_by_email).trim()
+      ? String(obj.initiatedByEmail ?? obj.initiated_by_email).trim().toLowerCase().slice(0, 160)
+      : undefined;
+
   return {
     amountInr,
     initiatedByRole,
     initiatedByName: initiatedByName || (initiatedByRole === "buyer" ? "Buyer" : "Broker"),
+    ...(initiatedByUserId ? { initiatedByUserId } : {}),
+    ...(initiatedByEmail ? { initiatedByEmail } : {}),
     initiatedAt,
     ...(sellerConfirmedAt ? { sellerConfirmedAt } : {}),
     ...(sellerConfirmedByName ? { sellerConfirmedByName } : {}),
@@ -171,7 +251,7 @@ export function buildDirectPayInitiatedLogText(
   initiatorRole: "buyer" | "broker"
 ): string {
   const roleLabel = initiatorRole === "buyer" ? "Buyer" : "Broker";
-  return `Direct payment of ${formatInrAmount(amountInr)} marked by ${roleLabel} · Waiting for Seller confirmation`;
+  return `${roleLabel} marked ${formatInrAmount(amountInr)} as paid directly · Awaiting Seller confirmation`;
 }
 
 export function buildDirectPayWaitingBannerText(
@@ -179,7 +259,7 @@ export function buildDirectPayWaitingBannerText(
   amountInr: number
 ): string {
   const cleanSeller = sellerName.trim() || "Seller";
-  return `Waiting for Seller (${cleanSeller}) to confirm receipt of ${formatInrAmount(amountInr)}`;
+  return `Direct payment of ${formatInrAmount(amountInr)} marked as sent. Waiting for Seller (${cleanSeller}) to confirm receipt before generating receipt.`;
 }
 
 export function buildDirectPaySellerRejectedLogText(amountInr: number): string {
@@ -247,6 +327,11 @@ export function validateDirectPaySellerDecision(params: {
   role: string | null | undefined;
   dealStatus: "ACTIVE" | "SOLD";
   currentStatus?: DirectPaymentStatus;
+  isCustomCase?: boolean;
+  actorUserId?: string | null;
+  actorEmail?: string | null;
+  claim?: DirectPaymentClaim | null;
+  dealParties?: DealPartyIdentityLike | null;
 }): DirectPayValidationResult {
   if (!params.hasBothParties) {
     return { ok: false, status: 403, error: PARTIES_NOT_READY_ERROR };
@@ -258,6 +343,20 @@ export function validateDirectPaySellerDecision(params: {
       status: 403,
       error: "Only the Seller can confirm or reject receipt of direct payment.",
     };
+  }
+  if (params.isCustomCase) {
+    if (params.dealParties && hasConflictingBuyerSellerIdentity(params.dealParties)) {
+      return { ok: false, status: 403, error: SAME_PARTY_ACCOUNT_ERROR };
+    }
+    if (
+      isSelfConfirmingDirectPay({
+        actorUserId: params.actorUserId,
+        actorEmail: params.actorEmail,
+        claim: params.claim,
+      })
+    ) {
+      return { ok: false, status: 403, error: SELF_CONFIRM_DIRECT_PAY_ERROR };
+    }
   }
   if (params.dealStatus === "SOLD" || params.currentStatus === "DIRECT_PAID_CONFIRMED") {
     return {

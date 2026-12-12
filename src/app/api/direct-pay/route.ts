@@ -33,6 +33,8 @@ import {
   DirectPaymentStatus,
   evaluateDealPartyReadiness,
   formatInrAmount,
+  hasConflictingBuyerSellerIdentity,
+  SAME_PARTY_ACCOUNT_ERROR,
   validateDirectPayInitiation,
   validateDirectPaySellerDecision,
 } from "@/lib/rules/deal-guardrails";
@@ -228,16 +230,31 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (ctx.isCustom && ctx.record && hasConflictingBuyerSellerIdentity(ctx.record)) {
+        return NextResponse.json(
+          { ok: false, code: "SAME_BUYER_SELLER", error: SAME_PARTY_ACCOUNT_ERROR },
+          { status: 403 }
+        );
+      }
+
       const initiatedAt = new Date().toISOString();
       const initiatedByRole: "buyer" | "broker" =
         effectiveRole === "buyer" ? "buyer" : "broker";
       const initiatedByName =
         actor.displayName || (initiatedByRole === "buyer" ? buyerName : brokerName);
+      const initiatedByEmail =
+        (actor.userEmail ||
+          (initiatedByRole === "buyer" ? ctx.record?.buyerEmail : ctx.record?.brokerEmail) ||
+          "")
+          .trim()
+          .toLowerCase() || undefined;
 
       const claim: DirectPaymentClaim = {
         amountInr: netPayable,
         initiatedByRole,
         initiatedByName,
+        ...(actor.userId ? { initiatedByUserId: actor.userId } : {}),
+        ...(initiatedByEmail ? { initiatedByEmail } : {}),
         initiatedAt,
       };
 
@@ -285,6 +302,11 @@ export async function POST(req: NextRequest) {
         role: effectiveRole,
         dealStatus: ctx.dealStatus,
         currentStatus,
+        isCustomCase: ctx.isCustom,
+        actorUserId: actor.userId,
+        actorEmail: actor.userEmail || ctx.record?.sellerEmail,
+        claim: existingClaim,
+        dealParties: ctx.record,
       });
       if (!check.ok) {
         return NextResponse.json({ ok: false, error: check.error }, { status: check.status });
@@ -329,6 +351,11 @@ export async function POST(req: NextRequest) {
       role: effectiveRole,
       dealStatus: ctx.dealStatus,
       currentStatus,
+      isCustomCase: ctx.isCustom,
+      actorUserId: actor.userId,
+      actorEmail: actor.userEmail || ctx.record?.sellerEmail,
+      claim: existingClaim,
+      dealParties: ctx.record,
     });
     if (!confirmCheck.ok) {
       return NextResponse.json(
@@ -416,6 +443,12 @@ export async function POST(req: NextRequest) {
       amountInr: confirmedAmount,
       initiatedByRole: existingClaim?.initiatedByRole ?? "buyer",
       initiatedByName: existingClaim?.initiatedByName ?? buyerName,
+      ...(existingClaim?.initiatedByUserId
+        ? { initiatedByUserId: existingClaim.initiatedByUserId }
+        : {}),
+      ...(existingClaim?.initiatedByEmail
+        ? { initiatedByEmail: existingClaim.initiatedByEmail }
+        : {}),
       initiatedAt: existingClaim?.initiatedAt ?? confirmedAt,
       sellerConfirmedAt: confirmedAt,
       sellerConfirmedByName: confirmingSellerName,

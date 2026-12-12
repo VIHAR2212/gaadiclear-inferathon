@@ -175,6 +175,8 @@ export interface StepperItem {
   state: "complete" | "current" | "blocked" | "upcoming";
   hideIndex?: boolean;
   showGreenDot?: boolean;
+  disabled?: boolean;
+  disabledTooltip?: string;
 }
 
 export function AstryxStepper({
@@ -202,11 +204,19 @@ export function AstryxStepper({
       {steps.map((step, index) => {
         const isActive = activeStepId ? step.id === activeStepId : false;
 
-        const buttonClasses = isActive
+        const buttonClasses = step.disabled
+          ? "text-[var(--ink-muted)] opacity-60 cursor-not-allowed"
+          : isActive
           ? "text-[var(--ink-primary)]"
           : "text-[var(--ink-secondary)] gc-hover-ink";
 
-        const indicator = step.hideIndex ? null : !isActive && step.state === "complete" ? (
+        const indicator = step.disabled ? (
+          <Lock
+            className="w-3 h-3 text-amber-500 shrink-0"
+            strokeWidth={2.25}
+            aria-hidden="true"
+          />
+        ) : step.hideIndex ? null : !isActive && step.state === "complete" ? (
           <Check
             className="w-3.5 h-3.5 text-[var(--ok-ink)] shrink-0"
             strokeWidth={2.25}
@@ -236,7 +246,7 @@ export function AstryxStepper({
               <span className="text-[12px] sm:text-[12.5px] font-medium leading-none">
                 {step.label}
               </span>
-              {step.showGreenDot && (
+              {step.showGreenDot && !step.disabled && (
                 <span
                   aria-label="Receipt ready"
                   data-testid={`stepper-green-dot-${step.id}`}
@@ -244,7 +254,7 @@ export function AstryxStepper({
                 />
               )}
             </span>
-            {isActive && (
+            {isActive && !step.disabled && (
               <span
                 aria-hidden="true"
                 className="absolute inset-x-1.5 bottom-[-1px] h-[2.5px] rounded-t-full bg-[var(--accent)]"
@@ -258,15 +268,22 @@ export function AstryxStepper({
             {onStepSelect ? (
               <button
                 type="button"
+                disabled={Boolean(step.disabled)}
+                title={step.disabled ? step.disabledTooltip : undefined}
+                aria-disabled={step.disabled || undefined}
                 data-testid={`stepper-tab-${step.id}`}
                 aria-current={isActive ? "step" : undefined}
-                onClick={() => onStepSelect(step.id)}
+                onClick={() => {
+                  if (step.disabled) return;
+                  onStepSelect(step.id);
+                }}
                 className={`relative w-full flex items-center justify-center px-1 pt-1.5 pb-2.5 min-h-[40px] transition-colors ${buttonClasses}`}
               >
                 {content}
               </button>
             ) : (
               <div
+                title={step.disabled ? step.disabledTooltip : undefined}
                 className={`relative w-full flex items-center justify-center px-1 pt-1.5 pb-2.5 min-h-[40px] ${buttonClasses}`}
               >
                 {content}
