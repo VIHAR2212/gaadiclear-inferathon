@@ -18,6 +18,10 @@ import {
   scopeFingerprint,
 } from "@/lib/escrow/funding";
 import { rateLimitOrNull } from "@/lib/security/rate-limit";
+import {
+  evaluateDealPartyReadiness,
+  PARTIES_NOT_READY_ERROR,
+} from "@/lib/rules/deal-guardrails";
 
 const RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders";
 
@@ -149,6 +153,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: resolved.error }, { status: resolved.status });
   }
   const ctx = resolved.ctx;
+  if (
+    ctx.isCustom &&
+    !evaluateDealPartyReadiness(ctx.record, { isCustomCase: true }).hasBothParties
+  ) {
+    return NextResponse.json(
+      { ok: false, error: PARTIES_NOT_READY_ERROR, waitingForParties: true },
+      { status: 403 }
+    );
+  }
   const dealId = rawDealId || ctx.preset.expectedResult.deal_id;
 
   // Zero-Trust Role Gate: custom deals use the server-resolved role only; built-in demo

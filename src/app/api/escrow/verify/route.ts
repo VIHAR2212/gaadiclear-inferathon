@@ -34,6 +34,10 @@ import {
 import { buildOfficialReceiptCore, issueReceiptToken } from "@/lib/receipts/server-receipts";
 import { recordCaseAuditLogServer } from "@/lib/logs/server-case-logs";
 import { rateLimitOrNull } from "@/lib/security/rate-limit";
+import {
+  evaluateDealPartyReadiness,
+  PARTIES_NOT_READY_ERROR,
+} from "@/lib/rules/deal-guardrails";
 
 function computeCanonicalNetPayable(deal: {
   extracted_records: {
@@ -133,6 +137,15 @@ export async function POST(req: NextRequest) {
     );
   }
   const ctx = resolved.ctx;
+  if (
+    ctx.isCustom &&
+    !evaluateDealPartyReadiness(ctx.record, { isCustomCase: true }).hasBothParties
+  ) {
+    return NextResponse.json(
+      { ok: false, verified: false, error: PARTIES_NOT_READY_ERROR, waitingForParties: true },
+      { status: 403 }
+    );
+  }
   const dealId = rawDealId || ctx.preset.expectedResult.deal_id;
   const effectiveRole = ctx.isCustom ? ctx.serverRole : rawActorRole || "broker";
   if (!effectiveRole || !isPaymentRoleAuthorized(effectiveRole)) {

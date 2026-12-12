@@ -2832,6 +2832,8 @@ test("Form 35 NOC, Insurance & PUC Upload Sync: binary PDF uploads immediately v
           carName: "Tata Nexon XZ+ 2022",
           sellerName: "Vivek Nair",
           buyerName: "Rohit Sharma",
+          sellerEmail: "vivek.nair@gaadiclear.in",
+          buyerEmail: "rohit.sharma@gaadiclear.in",
           agreedPriceInr: 950000,
           tokenPaidInr: 50000,
           userId: "user-noc-persist",
@@ -3266,6 +3268,8 @@ test("Two-Line Vahan Kundli + Physical Paper Checks, Custom RC Gate, Physical Pa
           carName: "2023 Tata Nexon XZ+",
           sellerName: "Amit Kulkarni",
           buyerName: "Pooja Joshi",
+          sellerEmail: "amit.kulkarni@gaadiclear.in",
+          buyerEmail: "pooja.joshi@gaadiclear.in",
           agreedPriceInr: 1_050_000,
           tokenPaidInr: 50_000,
           loanActive: false,
@@ -3892,6 +3896,8 @@ test("Real generated PDFs (LuaTeX, compressed CID fonts): RC, Form 35 NOC, Insur
             carName: "Kia Seltos HTX (2021)",
             sellerName: "Rajesh Sharma",
             buyerName: "Amit Kulkarni",
+            sellerEmail: "rajesh.sharma@gaadiclear.in",
+            buyerEmail: "amit.kulkarni@gaadiclear.in",
             agreedPriceInr: 500000,
             tokenPaidInr: 50000,
             userId,
@@ -5182,6 +5188,500 @@ test("Statutory CMVR Rule 61(1) Form 35 + Financier NOC Dual-Check: rejects blan
   ]);
   assert.equal(approved.extracted_records.hypothecation.form_35_noc_verified, true);
   assert.equal(approved.escrow_calculation.payout_unlocked, true);
+});
+
+test("Guardrail 1: Gate Case Start, Uploads & Payments Until BOTH Buyer and Seller Are Present (+ Auto-Unlock Case Started Log)", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  const {
+    evaluateDealPartyReadiness,
+    CASE_STARTED_LOG_ACTION,
+    PARTIES_NOT_READY_ERROR,
+  } = await import("./rules/deal-guardrails");
+  const { POST: directPayPost } = await import("../app/api/direct-pay/route");
+  const { GET: caseLogsGet } = await import("../app/api/case-logs/route");
+
+  try {
+    // 1. Pure readiness checks reject placeholders & missing parties
+    const missingSeller = evaluateDealPartyReadiness(
+      {
+        buyerUserId: "buyer-1",
+        buyerEmail: "buyer@gaadiclear.in",
+        sellerUserId: null,
+        sellerEmail: "",
+        sellerName: "Pending Seller (Share Code)",
+      },
+      { isCustomCase: true }
+    );
+    assert.equal(missingSeller.hasBothParties, false);
+    assert.equal(missingSeller.hasBuyer, true);
+    assert.equal(missingSeller.hasSeller, false);
+    assert.deepEqual(missingSeller.missingBadgeLabels, ["Seller: Pending"]);
+
+    const placeholderIds = evaluateDealPartyReadiness(
+      {
+        buyerId: "Pending Buyer (Share Code)",
+        sellerId: "Pending Seller (Share Code)",
+      },
+      { isCustomCase: true }
+    );
+    assert.equal(placeholderIds.hasBothParties, false);
+    assert.deepEqual(placeholderIds.missingParties, ["seller", "buyer"]);
+
+    const demoReady = evaluateDealPartyReadiness(null, { isCustomCase: false });
+    assert.equal(demoReady.hasBothParties, true);
+
+    // 2. Buyer creates a custom deal with Seller still Pending
+    const buyerId = "user-gate-buyer-1";
+    const sellerId = "user-gate-seller-2";
+    const createRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "KA 03 MN 4411",
+          carName: "Hyundai Creta SX (2023)",
+          creatorRole: "buyer",
+          userId: buyerId,
+          userEmail: "rohit.sharma@gaadiclear.in",
+          userName: "Rohit Sharma",
+          agreedPriceInr: 1_250_000,
+          tokenPaidInr: 50_000,
+        }),
+      })
+    );
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+    const caseId: string = created.case.id;
+    const shareCode: string = created.case.shareCode;
+
+    assert.equal(
+      evaluateDealPartyReadiness(created.case, { isCustomCase: true }).hasBothParties,
+      false
+    );
+
+    // 3. Backend strictly blocks /api/upload, /api/escrow/order, /api/direct-pay, and /api/approve while Seller is Pending
+    const blockedFd = new FormData();
+    blockedFd.append("caseId", caseId);
+    blockedFd.append("userId", buyerId);
+    blockedFd.append("demoSample", "insurance_policy_pdf");
+    const blockedUpload = await uploadPost(
+      new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: blockedFd })
+    );
+    assert.equal(blockedUpload.status, 403);
+    const blockedUploadJson = await blockedUpload.json();
+    assert.equal(blockedUploadJson.waitingForParties, true);
+    assert.equal(blockedUploadJson.error, PARTIES_NOT_READY_ERROR);
+
+    const blockedEscrowOrder = await escrowOrderPost(
+      new NextRequest("http://localhost:3000/api/escrow/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caseId, userId: buyerId, mode: "escrow_hold" }),
+      })
+    );
+    assert.equal(blockedEscrowOrder.status, 403);
+    assert.equal((await blockedEscrowOrder.json()).waitingForParties, true);
+
+    const blockedDirectPay = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caseId, userId: buyerId, action: "INITIATE" }),
+      })
+    );
+    assert.equal(blockedDirectPay.status, 403);
+
+    const blockedApprove = await approvePost(
+      new NextRequest("http://localhost:3000/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseId,
+          dealId: buildCustomCasePreset(created.case).expectedResult.deal_id,
+          userId: buyerId,
+          action: "RELEASE_ESCROW",
+        }),
+      })
+    );
+    assert.equal(blockedApprove.status, 403);
+
+    // 4. Assigning an unregistered email via PATCH /api/cases is rejected with HTTP 400
+    const badEmailPatch = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: caseId,
+          userId: buyerId,
+          sellerEmail: "unregistered.stranger@unknown-domain.xyz",
+        }),
+      })
+    );
+    assert.equal(badEmailPatch.status, 400);
+
+    // 5. Seller joins via Share Code -> auto-unlocks Deal Room & logs "Case Started · Both Buyer and Seller present in Deal Room"
+    const joinRes = await casesJoinPost(
+      new NextRequest("http://localhost:3000/api/cases/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shareCode,
+          role: "seller",
+          userId: sellerId,
+          userEmail: "vivek.nair@gaadiclear.in",
+          userName: "Vivek Nair",
+        }),
+      })
+    );
+    assert.equal(joinRes.status, 200);
+    const joinJson = await joinRes.json();
+    assert.equal(
+      evaluateDealPartyReadiness(joinJson.case, { isCustomCase: true }).hasBothParties,
+      true
+    );
+    assert.equal(joinJson.caseStartedLog?.action, CASE_STARTED_LOG_ACTION);
+
+    const logsRes = await caseLogsGet(
+      new NextRequest(
+        `http://localhost:3000/api/case-logs?caseId=${encodeURIComponent(caseId)}&userId=${encodeURIComponent(buyerId)}`
+      )
+    );
+    const logsJson = await logsRes.json();
+    assert.ok(
+      logsJson.logs.some((entry: { action: string }) => entry.action === CASE_STARTED_LOG_ACTION),
+      "Case Started audit log must be durably recorded"
+    );
+
+    // 6. Now uploads & advance escrow hold succeed!
+    const unlockedFd = new FormData();
+    unlockedFd.append("caseId", caseId);
+    unlockedFd.append("userId", sellerId);
+    unlockedFd.append("demoSample", "insurance_policy_pdf");
+    const unlockedUpload = await uploadPost(
+      new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: unlockedFd })
+    );
+    assert.equal(unlockedUpload.status, 200);
+
+    const unlockedEscrow = await escrowOrderPost(
+      new NextRequest("http://localhost:3000/api/escrow/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caseId, userId: buyerId, mode: "escrow_hold" }),
+      })
+    );
+    assert.equal(unlockedEscrow.status, 200);
+
+    await casesDelete(
+      new NextRequest(
+        `http://localhost:3000/api/cases?id=${encodeURIComponent(caseId)}&userId=${encodeURIComponent(buyerId)}`,
+        { method: "DELETE" }
+      )
+    );
+  } finally {
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
+});
+
+test("Guardrail 2: Two-Step Seller Confirmation for Paid Directly to Seller (Initiate -> Seller 403 Guard -> Reject -> Confirm -> SOLD & Official Receipt)", async () => {
+  const prevSupaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  const { POST: directPayPost } = await import("../app/api/direct-pay/route");
+  const {
+    buildDirectPayInitiatedLogText,
+    buildDirectPaySellerConfirmedLogText,
+    buildDirectPaySellerRejectedLogText,
+  } = await import("./rules/deal-guardrails");
+
+  const buyerId = "user-dp-buyer-1";
+  const sellerId = "user-dp-seller-2";
+  const brokerId = "user-dp-broker-3";
+
+  try {
+    // 1. Create a 2-party deal and satisfy all 5/5 checks
+    const createRes = await casesPost(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicleNumber: "MH 12 DP 7788",
+          carName: "Honda City VX (2022)",
+          creatorRole: "broker",
+          userId: brokerId,
+          userEmail: "broker@gaadiclear.in",
+          userName: "Desk Broker",
+          sellerName: "Vivek Nair",
+          sellerEmail: "vivek.nair@gaadiclear.in",
+          buyerName: "Rohit Sharma",
+          buyerEmail: "rohit.sharma@gaadiclear.in",
+          agreedPriceInr: 700_000,
+          tokenPaidInr: 50_000,
+        }),
+      })
+    );
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+    const caseId: string = created.case.id;
+    const shareCode: string = created.case.shareCode;
+
+    // Attach Buyer and Seller userIds via Share Code join
+    assert.equal(
+      (
+        await casesJoinPost(
+          new NextRequest("http://localhost:3000/api/cases/join", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              shareCode,
+              role: "buyer",
+              userId: buyerId,
+              userEmail: "rohit.sharma@gaadiclear.in",
+              userName: "Rohit Sharma",
+            }),
+          })
+        )
+      ).status,
+      200
+    );
+    assert.equal(
+      (
+        await casesJoinPost(
+          new NextRequest("http://localhost:3000/api/cases/join", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              shareCode,
+              role: "seller",
+              userId: sellerId,
+              userEmail: "vivek.nair@gaadiclear.in",
+              userName: "Vivek Nair",
+            }),
+          })
+        )
+      ).status,
+      200
+    );
+
+    // Attempt INITIATE before 5/5 checks are green -> HTTP 403
+    const prematureInit = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caseId, userId: buyerId, action: "INITIATE" }),
+      })
+    );
+    assert.equal(prematureInit.status, 403);
+
+    // Upload RC, NOC (if active), Insurance, PUC to reach 5/5 green checks
+    const basePreset = buildCustomCasePreset(created.case);
+    const chassis5 = basePreset.expectedResult.vehicle_match.chassis_last_5;
+    const uploadDoc = async (fields: Record<string, string>, file?: File) => {
+      const fd = new FormData();
+      fd.append("caseId", caseId);
+      fd.append("userId", sellerId);
+      for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+      if (file) fd.append("file", file);
+      const res = await uploadPost(
+        new NextRequest("http://localhost:3000/api/upload", { method: "POST", body: fd })
+      );
+      return { status: res.status, data: await res.json() };
+    };
+    const rcUp = await uploadDoc(
+      { docCategory: "rc", expectedDocType: "RC" },
+      new File(
+        [
+          Buffer.from(
+            `%PDF-1.4\nFORM 23A CERTIFICATE OF REGISTRATION\nREG NO: MH12DP7788\nCHASSIS NO: MAKGM251M00${chassis5}\nOWNER: VIVEK NAIR\n%%EOF`,
+            "latin1"
+          ),
+        ],
+        "rc-dp.pdf",
+        { type: "application/pdf" }
+      )
+    );
+    assert.equal(rcUp.status, 200, JSON.stringify(rcUp.data));
+    if (basePreset.expectedResult.extracted_records.hypothecation.active_on_rc) {
+      assert.equal((await uploadDoc({ demoSample: "form35_noc_pdf" })).status, 200);
+    }
+    assert.equal((await uploadDoc({ demoSample: "insurance_policy_pdf" })).status, 200);
+    const pucUp = await uploadDoc({ demoSample: "puc_certificate_pdf" });
+    assert.equal(pucUp.status, 200);
+
+    // 2. Seller attempting INITIATE is hard-blocked (HTTP 403)
+    const sellerInit = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caseId, userId: sellerId, action: "INITIATE" }),
+      })
+    );
+    assert.equal(sellerInit.status, 403);
+
+    // 3. Buyer initiates "Paid Directly to Seller" -> PENDING_SELLER_CONFIRMATION, NOT SOLD, NO receipt yet
+    const initRes = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseId,
+          userId: buyerId,
+          userEmail: "rohit.sharma@gaadiclear.in",
+          userName: "Rohit Sharma",
+          action: "INITIATE",
+        }),
+      })
+    );
+    const initJson = await initRes.json();
+    assert.equal(initRes.status, 200, JSON.stringify(initJson));
+    assert.equal(initJson.directPaymentStatus, "PENDING_SELLER_CONFIRMATION");
+    assert.equal(initJson.dealStatus, "ACTIVE");
+    assert.equal(initJson.officialReceipt, undefined);
+    assert.equal(initJson.case.dealStatus, "ACTIVE");
+    assert.equal(
+      initJson.log.action,
+      buildDirectPayInitiatedLogText(initJson.netPayable, "buyer")
+    );
+
+    // 4. Buyer & Broker attempting SELLER_CONFIRM or SELLER_REJECT are hard-blocked (HTTP 403)
+    const buyerConfirmAttempt = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caseId, userId: buyerId, action: "SELLER_CONFIRM" }),
+      })
+    );
+    assert.equal(buyerConfirmAttempt.status, 403);
+
+    const brokerConfirmAttempt = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseId,
+          userId: brokerId,
+          actorRole: "seller", // forged client role must be ignored
+          action: "SELLER_CONFIRM",
+        }),
+      })
+    );
+    assert.equal(brokerConfirmAttempt.status, 403);
+
+    // Client attempting to spoof directPaymentStatus via PATCH /api/cases is ignored
+    const spoofPatch = await casesPatch(
+      new NextRequest("http://localhost:3000/api/cases", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: caseId,
+          userId: brokerId,
+          directPaymentStatus: "DIRECT_PAID_CONFIRMED",
+          dealStatus: "SOLD",
+        }),
+      })
+    );
+    assert.equal(spoofPatch.status, 200);
+    const spoofJson = await spoofPatch.json();
+    assert.ok(spoofJson.ignoredFields.includes("directPaymentStatus"));
+    assert.equal(spoofJson.case.directPaymentStatus, "PENDING_SELLER_CONFIRMATION");
+    assert.equal(spoofJson.case.dealStatus, "ACTIVE");
+
+    // 5. Seller clicks "✕ Not Received" -> resets status to READY and logs rejection
+    const rejectRes = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseId,
+          userId: sellerId,
+          userEmail: "vivek.nair@gaadiclear.in",
+          userName: "Vivek Nair",
+          action: "SELLER_REJECT",
+        }),
+      })
+    );
+    const rejectJson = await rejectRes.json();
+    assert.equal(rejectRes.status, 200, JSON.stringify(rejectJson));
+    assert.equal(rejectJson.directPaymentStatus, "READY");
+    assert.equal(rejectJson.directPaymentClaim, null);
+    assert.equal(rejectJson.dealStatus, "ACTIVE");
+    assert.equal(
+      rejectJson.log.action,
+      buildDirectPaySellerRejectedLogText(rejectJson.netPayable)
+    );
+
+    // 6. Broker re-initiates -> Seller clicks "✓ Yes, Payment Received" -> DIRECT_PAID_CONFIRMED + SOLD + Official Receipt
+    const reInitRes = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseId,
+          userId: brokerId,
+          userName: "Desk Broker",
+          action: "INITIATE",
+        }),
+      })
+    );
+    assert.equal(reInitRes.status, 200);
+
+    const confirmRes = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          caseId,
+          userId: sellerId,
+          userEmail: "vivek.nair@gaadiclear.in",
+          userName: "Vivek Nair",
+          action: "SELLER_CONFIRM",
+        }),
+      })
+    );
+    const confirmJson = await confirmRes.json();
+    assert.equal(confirmRes.status, 200, JSON.stringify(confirmJson));
+    assert.equal(confirmJson.directPaymentStatus, "DIRECT_PAID_CONFIRMED");
+    assert.equal(confirmJson.dealStatus, "SOLD");
+    assert.equal(confirmJson.case.dealStatus, "SOLD");
+    assert.ok(confirmJson.officialReceipt?.receiptId);
+    assert.equal(confirmJson.officialReceipt.flowType, "DIRECT_PAYMENT");
+    assert.equal(confirmJson.officialReceipt.dealSold, true);
+    assert.ok(confirmJson.case.caseReceipts?.length >= 1);
+    assert.equal(
+      confirmJson.log.action,
+      buildDirectPaySellerConfirmedLogText("Vivek Nair", confirmJson.officialReceipt.amountInr)
+    );
+
+    // 7. Replay SELLER_CONFIRM is rejected with HTTP 409
+    const replayConfirm = await directPayPost(
+      new NextRequest("http://localhost:3000/api/direct-pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caseId, userId: sellerId, action: "SELLER_CONFIRM" }),
+      })
+    );
+    assert.equal(replayConfirm.status, 409);
+
+    await casesDelete(
+      new NextRequest(
+        `http://localhost:3000/api/cases?id=${encodeURIComponent(caseId)}&userId=${encodeURIComponent(brokerId)}`,
+        { method: "DELETE" }
+      )
+    );
+  } finally {
+    if (prevSupaUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevSupaUrl;
+    else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (prevSupaKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    else delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  }
 });
 
 

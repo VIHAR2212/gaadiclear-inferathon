@@ -496,6 +496,8 @@ export function buildAdaptiveDealCaseDbRow(
       record.soldAt ||
       record.escrowStatus ||
       record.escrowLockedAmount !== undefined ||
+      record.directPaymentStatus ||
+      record.directPaymentClaim ||
       (record.caseReceipts && record.caseReceipts.length > 0) ||
       (record.uploadedArtifacts && record.uploadedArtifacts.length > 0) ||
       (record.uploadedFiles && record.uploadedFiles.length > 0) ||
@@ -518,6 +520,10 @@ export function buildAdaptiveDealCaseDbRow(
               ...(record.escrowLockedAmount !== undefined
                 ? { escrowLockedAmount: record.escrowLockedAmount }
                 : {}),
+              ...(record.directPaymentStatus
+                ? { directPaymentStatus: record.directPaymentStatus }
+                : {}),
+              directPaymentClaim: record.directPaymentClaim ?? null,
               caseReceipts: record.caseReceipts ?? [],
               uploadedArtifacts: record.uploadedArtifacts ?? [],
               uploadedFiles: record.uploadedFiles ?? [],
@@ -675,6 +681,18 @@ export function mapDbRowToCustomCase(raw: unknown): CustomCaseRecord | null {
       row.escrowLockedAmount ??
       nested?.escrowLockedAmount ??
       ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.escrowLockedAmount ??
+      undefined,
+    directPaymentStatus:
+      row.direct_payment_status ??
+      row.directPaymentStatus ??
+      nested?.directPaymentStatus ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.directPaymentStatus ??
+      undefined,
+    directPaymentClaim:
+      row.direct_payment_claim ??
+      row.directPaymentClaim ??
+      nested?.directPaymentClaim ??
+      ((row.analysis_json as Record<string, unknown> | undefined)?._gaadiclear_sync as Record<string, unknown> | undefined)?.directPaymentClaim ??
       undefined,
     verifiedDocs:
       row.verified_docs ??

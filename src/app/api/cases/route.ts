@@ -43,13 +43,18 @@ import {
   verifyRegisteredUserEmail,
 } from "@/lib/auth/verify-registered-email";
 import { isGenericPartyPlaceholder } from "@/lib/auth/display-name";
+import {
+  CASE_STARTED_LOG_ACTION,
+  evaluateDealPartyReadiness,
+} from "@/lib/rules/deal-guardrails";
+import { recordCaseAuditLogServer } from "@/lib/logs/server-case-logs";
 
 const BUILTIN_CASE_ID_PATTERN = /^case-[1-5]$/i;
 
 /**
  * Fields that only the server may change (via /api/upload, /api/analyze, /api/approve,
- * /api/escrow/verify, /api/receipts/send). PATCH silently ignores them so older clients
- * that still echo state keep working without being able to forge verification.
+ * /api/escrow/verify, /api/direct-pay, /api/receipts/send). PATCH silently ignores them so
+ * older clients that still echo state keep working without being able to forge verification.
  */
 const SERVER_OWNED_FIELDS = [
   "verifiedDocs",
@@ -68,6 +73,14 @@ const SERVER_OWNED_FIELDS = [
   "deal_status",
   "soldAt",
   "sold_at",
+  "escrowStatus",
+  "escrow_status",
+  "escrowLockedAmount",
+  "escrow_locked_amount",
+  "directPaymentStatus",
+  "direct_payment_status",
+  "directPaymentClaim",
+  "direct_payment_claim",
   "caseReceipts",
   "case_receipts",
   "uploadedFiles",
@@ -664,7 +677,12 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  const actor = await resolveRequestActor(req, body?.userId ?? body?.user_id);
+  const actor = await resolveRequestActor(
+    req,
+    body?.userId ?? body?.user_id,
+    body?.userEmail ?? body?.user_email,
+    body?.userName ?? body?.user_name
+  );
   if (actor.rejectedUnsignedIdentity) {
     return NextResponse.json(
       { ok: false, error: "Valid authentication token required to update this deal." },
@@ -762,6 +780,86 @@ export async function PATCH(req: NextRequest) {
   const pick = <T,>(camel: unknown, snake: unknown, fallback: T): T =>
     (camel !== undefined ? camel : snake !== undefined ? snake : fallback) as T;
 
+  const hasSellerEmailPatch = body?.sellerEmail !== undefined || body?.seller_email !== undefined;
+  const hasBuyerEmailPatch = body?.buyerEmail !== undefined || body?.buyer_email !== undefined;
+  const hasBrokerEmailPatch = body?.brokerEmail !== undefined || body?.broker_email !== undefined;
+
+  const nextSellerEmail = hasSellerEmailPatch
+    ? String(body?.sellerEmail ?? body?.seller_email ?? "").trim()
+    : existing.sellerEmail || "";
+  const nextBuyerEmail = hasBuyerEmailPatch
+    ? String(body?.buyerEmail ?? body?.buyer_email ?? "").trim()
+    : existing.buyerEmail || "";
+  const nextBrokerEmail = hasBrokerEmailPatch
+    ? String(body?.brokerEmail ?? body?.broker_email ?? "").trim()
+    : existing.brokerEmail || "";
+
+  // Verify any newly assigned or modified party emails against active registered GaadiClear users
+  const emailVerifyOpts = {
+    callerEmail: actor.userEmail,
+    callerDisplayName: actor.displayName,
+  };
+  const [sellerEmailCheck, buyerEmailCheck, brokerEmailCheck] = await Promise.all([
+    hasSellerEmailPatch &&
+    nextSellerEmail &&
+    nextSellerEmail.toLowerCase() !== (existing.sellerEmail || "").toLowerCase()
+      ? verifyRegisteredUserEmail(nextSellerEmail, emailVerifyOpts)
+      : Promise.resolve(null),
+    hasBuyerEmailPatch &&
+    nextBuyerEmail &&
+    nextBuyerEmail.toLowerCase() !== (existing.buyerEmail || "").toLowerCase()
+      ? verifyRegisteredUserEmail(nextBuyerEmail, emailVerifyOpts)
+      : Promise.resolve(null),
+    hasBrokerEmailPatch &&
+    nextBrokerEmail &&
+    nextBrokerEmail.toLowerCase() !== (existing.brokerEmail || "").toLowerCase()
+      ? verifyRegisteredUserEmail(nextBrokerEmail, emailVerifyOpts)
+      : Promise.resolve(null),
+  ]);
+
+  if (sellerEmailCheck && !sellerEmailCheck.exists) {
+    return NextResponse.json(
+      { ok: false, error: buildUnregisteredEmailError(nextSellerEmail), field: "sellerEmail" },
+      { status: 400 }
+    );
+  }
+  if (buyerEmailCheck && !buyerEmailCheck.exists) {
+    return NextResponse.json(
+      { ok: false, error: buildUnregisteredEmailError(nextBuyerEmail), field: "buyerEmail" },
+      { status: 400 }
+    );
+  }
+  if (brokerEmailCheck && !brokerEmailCheck.exists) {
+    return NextResponse.json(
+      { ok: false, error: buildUnregisteredEmailError(nextBrokerEmail), field: "brokerEmail" },
+      { status: 400 }
+    );
+  }
+
+  let nextSellerName =
+    typeof body?.sellerName === "string" ? body.sellerName : existing.sellerName;
+  let nextBuyerName =
+    typeof body?.buyerName === "string" ? body.buyerName : existing.buyerName;
+
+  if (
+    sellerEmailCheck?.exists &&
+    sellerEmailCheck.displayName &&
+    (!nextSellerName || isGenericPartyPlaceholder(nextSellerName))
+  ) {
+    nextSellerName = sellerEmailCheck.displayName;
+  }
+  if (
+    buyerEmailCheck?.exists &&
+    buyerEmailCheck.displayName &&
+    (!nextBuyerName || isGenericPartyPlaceholder(nextBuyerName))
+  ) {
+    nextBuyerName = buyerEmailCheck.displayName;
+  }
+
+  const wasReadyBefore = evaluateDealPartyReadiness(existing, {
+    isCustomCase: true,
+  }).hasBothParties;
+
   const updated = parseCustomCaseRecord({
     ...existing,
     buyerCanEdit:
@@ -778,20 +876,20 @@ export async function PATCH(req: NextRequest) {
       body?.tokenPaidInr !== undefined ? Number(body.tokenPaidInr) : existing.tokenPaidInr,
     sellerNote: typeof body?.sellerNote === "string" ? body.sellerNote : existing.sellerNote,
     carName: typeof body?.carName === "string" ? body.carName : existing.carName,
-    sellerName: typeof body?.sellerName === "string" ? body.sellerName : existing.sellerName,
-    buyerName: typeof body?.buyerName === "string" ? body.buyerName : existing.buyerName,
-    sellerEmail:
-      body?.sellerEmail !== undefined || body?.seller_email !== undefined
-        ? String(body?.sellerEmail ?? body?.seller_email ?? "")
-        : existing.sellerEmail || "",
-    buyerEmail:
-      body?.buyerEmail !== undefined || body?.buyer_email !== undefined
-        ? String(body?.buyerEmail ?? body?.buyer_email ?? "")
-        : existing.buyerEmail || "",
-    brokerEmail:
-      body?.brokerEmail !== undefined || body?.broker_email !== undefined
-        ? String(body?.brokerEmail ?? body?.broker_email ?? "")
-        : existing.brokerEmail || "",
+    sellerName: nextSellerName,
+    buyerName: nextBuyerName,
+    sellerEmail: nextSellerEmail,
+    buyerEmail: nextBuyerEmail,
+    brokerEmail: nextBrokerEmail,
+    ...(sellerEmailCheck?.exists && sellerEmailCheck.userId && !existing.sellerUserId
+      ? { sellerUserId: sellerEmailCheck.userId }
+      : {}),
+    ...(buyerEmailCheck?.exists && buyerEmailCheck.userId && !existing.buyerUserId
+      ? { buyerUserId: buyerEmailCheck.userId }
+      : {}),
+    ...(brokerEmailCheck?.exists && brokerEmailCheck.userId && !existing.brokerUserId
+      ? { brokerUserId: brokerEmailCheck.userId }
+      : {}),
   });
 
   if (!updated) {
@@ -806,18 +904,38 @@ export async function PATCH(req: NextRequest) {
 
   const ignoredFields = SERVER_OWNED_FIELDS.filter((key) => body[key] !== undefined);
   const signed = signCaseRecord(updated);
+  const isNowReady = evaluateDealPartyReadiness(signed, { isCustomCase: true }).hasBothParties;
+
+  const maybeRecordCaseStartedLog = async (targetCase: CustomCaseRecord) => {
+    if (wasReadyBefore || !isNowReady) return null;
+    const { entry } = await recordCaseAuditLogServer(
+      {
+        caseId: targetCase.id,
+        role: isCreator && targetCase.creatorRole === "buyer" ? "buyer" : isCreator && targetCase.creatorRole === "seller" ? "seller" : "broker",
+        actorEmail: actor.userEmail || targetCase.userEmail || "system@gaadiclear.in",
+        actorName: actor.displayName || "Deal Coordinator",
+        shareCode: targetCase.shareCode,
+        action: CASE_STARTED_LOG_ACTION,
+        details: `Buyer (${targetCase.buyerName || targetCase.buyerEmail || "Verified Buyer"}) and Seller (${targetCase.sellerName || targetCase.sellerEmail || "Verified Seller"}) are both present · Deal Room workflow unlocked.`,
+      },
+      { sandboxId: getSandboxId(req) }
+    );
+    return entry;
+  };
 
   if (!supabase) {
     setFallbackCasesStore([
       ...getFallbackCasesStore().filter((c) => c.id !== signed.id),
       signed,
     ]);
+    const caseStartedLog = await maybeRecordCaseStartedLog(signed);
     return NextResponse.json({
       ok: true,
       persisted: "local",
       supabaseConnected: false,
       case: signed,
       ignoredFields,
+      ...(caseStartedLog ? { caseStartedLog } : {}),
     });
   }
 
@@ -847,12 +965,14 @@ export async function PATCH(req: NextRequest) {
       ...getFallbackCasesStore().filter((c) => c.id !== saved.id),
       saved,
     ]);
+    const caseStartedLog = await maybeRecordCaseStartedLog(saved);
     return NextResponse.json({
       ok: true,
       persisted: "supabase",
       supabaseConnected: true,
       case: saved,
       ignoredFields,
+      ...(caseStartedLog ? { caseStartedLog } : {}),
     });
   } catch (err) {
     console.error("Unexpected error in PATCH /api/cases:", err);

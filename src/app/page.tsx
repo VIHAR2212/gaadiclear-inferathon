@@ -60,9 +60,17 @@ import { AuthModal } from "@/components/AuthModal";
 import { JoinCaseModal } from "@/components/JoinCaseModal";
 import { DealAccessBar } from "@/components/DealAccessBar";
 import { CaseLogsPanel } from "@/components/CaseLogsPanel";
+import { WaitingForPartiesCard } from "@/components/WaitingForPartiesCard";
+import { SellerDirectPayConfirmCard } from "@/components/SellerDirectPayConfirmCard";
 import { WelcomeSplash } from "@/components/WelcomeSplash";
 import SieBenchmarkModal from "@/components/SieBenchmarkModal";
 import { useToast } from "@/components/ToastProvider";
+import {
+  buildDirectPayWaitingBannerText,
+  DirectPaymentClaim,
+  DirectPaymentStatus,
+  evaluateDealPartyReadiness,
+} from "@/lib/rules/deal-guardrails";
 import { ClarificationReply } from "@/lib/sie/pipeline";
 import type { SieAiTraceStep } from "@/lib/sie/client";
 import type { UploadDocumentCategory } from "@/lib/sie/extractors";
@@ -286,6 +294,8 @@ export default function GaadiClearDashboard() {
   const [addModalOpen, setAddModalOpen] = useState<boolean>(false);
   const [joinModalOpen, setJoinModalOpen] = useState<boolean>(false);
   const [savingDealAccess, setSavingDealAccess] = useState<boolean>(false);
+  const [assigningPartyEmail, setAssigningPartyEmail] = useState<boolean>(false);
+  const [directPaySubmitting, setDirectPaySubmitting] = useState<boolean>(false);
   const [sieHealth, setSieHealth] = useState<SieHealthResponse | null>(null);
   const [testingSie, setTestingSie] = useState<boolean>(false);
   const [aiTrace, setAiTrace] = useState<SieAiTraceStep[]>([]);
@@ -719,12 +729,37 @@ export default function GaadiClearDashboard() {
 
   const isSellerRole = activeDealRole === "seller";
 
-  // Hard clamp: Seller can NEVER access Step 4 ("payment")
+  const activePartyReadiness = useMemo(
+    () =>
+      evaluateDealPartyReadiness(activeCustomCase, {
+        isCustomCase: Boolean(activeCustomCase),
+      }),
+    [activeCustomCase]
+  );
+  const hasBothParties = activePartyReadiness.hasBothParties;
+  const canAssignPartyEmail = Boolean(
+    activeCustomCase &&
+      authUser &&
+      !isActiveCaseSold &&
+      (activeCustomCase.userId === authUser.id || activeDealRole === "broker")
+  );
+  const activeDirectPaymentStatus: DirectPaymentStatus =
+    (activeCustomCase
+      ? activeCustomCase.directPaymentStatus
+      : activeDemoState?.directPaymentStatus) ?? "READY";
+  const activeDirectPaymentClaim: DirectPaymentClaim | null =
+    (activeCustomCase
+      ? activeCustomCase.directPaymentClaim
+      : activeDemoState?.directPaymentClaim) ?? null;
+  const isPendingDirectSellerConfirm =
+    !isActiveCaseSold && activeDirectPaymentStatus === "PENDING_SELLER_CONFIRMATION";
+
+  // Hard clamp: Seller can NEVER access Step 4 ("payment") unless confirming a pending direct payment
   useEffect(() => {
-    if (isSellerRole && dealStep === "payment") {
+    if (isSellerRole && dealStep === "payment" && !isPendingDirectSellerConfirm) {
       setDealStep("whatsapp");
     }
-  }, [dealStep, isSellerRole]);
+  }, [dealStep, isPendingDirectSellerConfirm, isSellerRole]);
 
   // Fetch immutable per-case audit logs whenever a case is opened
   useEffect(() => {
@@ -1621,6 +1656,7 @@ export default function GaadiClearDashboard() {
       let joined: CustomCaseRecord | null = null;
       let resolvedRole: ActiveDealRole = cleanRole;
       let serverJoinLog: CaseAuditLogEntry | null = null;
+      let serverCaseStartedLog: CaseAuditLogEntry | null = null;
       let serverError: string | null = null;
       let hardRejected = false;
 
@@ -1653,6 +1689,9 @@ export default function GaadiClearDashboard() {
               : "buyer";
           if (data.joinLog && typeof data.joinLog === "object") {
             serverJoinLog = data.joinLog as CaseAuditLogEntry;
+          }
+          if (data.caseStartedLog && typeof data.caseStartedLog === "object") {
+            serverCaseStartedLog = data.caseStartedLog as CaseAuditLogEntry;
           }
         } else {
           serverError = data?.error || "Deal Share Code not found.";
@@ -1735,7 +1774,7 @@ export default function GaadiClearDashboard() {
       );
       upsertCaseInLocalStorage(joined);
 
-      // Immediately persist & prepend participant join audit log before opening Deal Room
+      // Immediately persist & prepend participant join audit log (+ Case Started log if 2nd party joined)
       if (serverJoinLog) {
         appendLocalCaseLog(serverJoinLog);
         setCaseLogs((prev) => mergeAndSortCaseLogs([serverJoinLog!], prev));
@@ -1748,6 +1787,10 @@ export default function GaadiClearDashboard() {
           shareCode: joined.shareCode,
         });
         void appendCaseLog(joinLogInput);
+      }
+      if (serverCaseStartedLog) {
+        appendLocalCaseLog(serverCaseStartedLog);
+        setCaseLogs((prev) => mergeAndSortCaseLogs([serverCaseStartedLog!], prev));
       }
 
       setActiveTab("deals");
@@ -1893,6 +1936,8 @@ export default function GaadiClearDashboard() {
           body: JSON.stringify({
             id: activeCustomCase.id,
             userId: authUser.id,
+            ...(authUser.email ? { userEmail: authUser.email } : {}),
+            ...(loggedInDisplayName ? { userName: loggedInDisplayName } : {}),
             ...patch,
           }),
         });
@@ -1907,6 +1952,11 @@ export default function GaadiClearDashboard() {
           prev.map((item) => (item.id === updatedRecord.id ? updatedRecord : item))
         );
         upsertCaseInLocalStorage(updatedRecord);
+        if (data.caseStartedLog && typeof data.caseStartedLog === "object") {
+          const startedLog = data.caseStartedLog as CaseAuditLogEntry;
+          appendLocalCaseLog(startedLog);
+          setCaseLogs((prev) => mergeAndSortCaseLogs([startedLog], prev));
+        }
         const changes: string[] = [];
         if (oldPrice !== updatedRecord.agreedPriceInr) {
           changes.push(`Price changed: ${formatInr(oldPrice)} → ${formatInr(updatedRecord.agreedPriceInr)}`);
@@ -1937,7 +1987,219 @@ export default function GaadiClearDashboard() {
         setSavingDealAccess(false);
       }
     },
-    [activeCustomCase, appendCaseLog, authUser, runPipeline, toast, uploadedArtifacts.length]
+    [activeCustomCase, appendCaseLog, authUser, loggedInDisplayName, runPipeline, toast, uploadedArtifacts.length]
+  );
+
+  const handleAssignPartyEmail = useCallback(
+    async (role: "buyer" | "seller", rawEmail: string): Promise<boolean> => {
+      if (!activeCustomCase || !authUser) return false;
+      const email = rawEmail.trim().toLowerCase();
+      if (!email) return false;
+      setAssigningPartyEmail(true);
+      try {
+        const headers: HeadersInit = { "Content-Type": "application/json" };
+        if (authUser.accessToken) {
+          headers.Authorization = `Bearer ${authUser.accessToken}`;
+        }
+        const res = await fetch("/api/cases", {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({
+            id: activeCustomCase.id,
+            userId: authUser.id,
+            ...(authUser.email ? { userEmail: authUser.email } : {}),
+            ...(loggedInDisplayName ? { userName: loggedInDisplayName } : {}),
+            ...(role === "seller" ? { sellerEmail: email } : { buyerEmail: email }),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok || !data.case) {
+          toast.error(
+            "Active User Email Required",
+            data?.error || "Only active registered GaadiClear users can be assigned."
+          );
+          return false;
+        }
+        const updatedRecord = parseCustomCaseRecord(data.case);
+        if (!updatedRecord) return false;
+        setCustomCases((prev) =>
+          prev.map((item) => (item.id === updatedRecord.id ? updatedRecord : item))
+        );
+        upsertCaseInLocalStorage(updatedRecord);
+        if (data.caseStartedLog && typeof data.caseStartedLog === "object") {
+          const startedLog = data.caseStartedLog as CaseAuditLogEntry;
+          appendLocalCaseLog(startedLog);
+          setCaseLogs((prev) => mergeAndSortCaseLogs([startedLog], prev));
+        }
+        invalidateAnalyzeCacheForCase(updatedRecord.id);
+        const nowReady = evaluateDealPartyReadiness(updatedRecord, {
+          isCustomCase: true,
+        }).hasBothParties;
+        toast.success(
+          nowReady ? "Case Started · Deal Room Unlocked" : `${role === "seller" ? "Seller" : "Buyer"} Assigned`,
+          nowReady
+            ? "Both Buyer and Seller are present. Checks, uploads, and payments are now unlocked."
+            : `${email} verified and added to this Deal Room.`
+        );
+        return true;
+      } catch {
+        toast.error("Could not assign user", "Network error while verifying active user email.");
+        return false;
+      } finally {
+        setAssigningPartyEmail(false);
+      }
+    },
+    [activeCustomCase, authUser, loggedInDisplayName, toast]
+  );
+
+  const handleDirectPayAction = useCallback(
+    async (action: "INITIATE" | "SELLER_CONFIRM" | "SELLER_REJECT") => {
+      if (!selectedPreset) return;
+      setDirectPaySubmitting(true);
+      try {
+        const headers: HeadersInit = { "Content-Type": "application/json" };
+        if (authUser?.accessToken) {
+          headers.Authorization = `Bearer ${authUser.accessToken}`;
+        }
+        const res = await fetch("/api/direct-pay", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            caseId: selectedPreset.id,
+            dealId: analysis.deal_id,
+            action,
+            actorRole: activeDealRole,
+            ...(authUser?.id ? { userId: authUser.id } : {}),
+            ...(authUser?.email ? { userEmail: authUser.email } : {}),
+            ...(loggedInDisplayName ? { userName: loggedInDisplayName } : {}),
+            ...(dealStateToken ? { dealStateToken } : {}),
+            ...(activeCustomCase ? { customCase: activeCustomCase } : {}),
+            ...(activeDemoState ? { persistedState: activeDemoState } : {}),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          toast.error(
+            "Direct Payment Action Blocked",
+            data?.error || "Could not complete direct payment confirmation."
+          );
+          return;
+        }
+
+        if (data.log && typeof data.log === "object") {
+          const serverLog = data.log as CaseAuditLogEntry;
+          appendLocalCaseLog(serverLog);
+          setCaseLogs((prev) => mergeAndSortCaseLogs([serverLog], prev));
+        }
+
+        if (data.case && isCustomCaseId(selectedPreset.id)) {
+          const parsedCase = parseCustomCaseRecord(data.case);
+          if (parsedCase) {
+            setCustomCases((prev) =>
+              prev.map((item) => (item.id === parsedCase.id ? parsedCase : item))
+            );
+            upsertCaseInLocalStorage(parsedCase);
+          }
+        } else if (isBuiltInDemoCaseId(selectedPreset.id)) {
+          const nextStatus = data.directPaymentStatus as DirectPaymentStatus;
+          const nextClaim = (data.directPaymentClaim ?? null) as DirectPaymentClaim | null;
+          setDemoCaseStates((prev) => {
+            const merged = mergePersistedCaseStates(prev[selectedPreset.id], {
+              caseId: selectedPreset.id,
+              directPaymentStatus: nextStatus,
+              directPaymentClaim: nextClaim,
+              ...(data.dealStatus === "SOLD"
+                ? {
+                    dealStatus: "SOLD" as const,
+                    soldAt: (data.soldAt as string) || new Date().toISOString(),
+                    escrowStatus: "RELEASED_TO_SELLER" as EscrowPaymentStatus,
+                  }
+                : {}),
+              ...(data.officialReceipt
+                ? { caseReceipts: [data.officialReceipt as OfficialReceiptRecord] }
+                : {}),
+            });
+            savePersistedCaseStateToStorage(merged);
+            return { ...prev, [selectedPreset.id]: merged };
+          });
+        }
+
+        if (action === "INITIATE") {
+          const sellerLabel =
+            (typeof data.sellerName === "string" && data.sellerName.trim()) ||
+            getCasePartySummary(selectedPreset, customCaseMap).sellerName ||
+            "Seller";
+          const amountInr =
+            typeof data.netPayable === "number"
+              ? data.netPayable
+              : analysis.escrow_calculation.net_payable_on_clearance_inr;
+          toast.success(
+            "Waiting for Seller Confirmation",
+            buildDirectPayWaitingBannerText(sellerLabel, amountInr)
+          );
+          return;
+        }
+
+        if (action === "SELLER_REJECT") {
+          toast.warning(
+            "Direct Payment Marked Not Received",
+            "Payment status has been reset to READY and logged in Activity."
+          );
+          if (isSellerRole && dealStep === "payment") {
+            setDealStep("whatsapp");
+          }
+          return;
+        }
+
+        // SELLER_CONFIRM -> SOLD + Official Receipt
+        const soldTs =
+          typeof data.soldAt === "string" ? data.soldAt : new Date().toISOString();
+        saveSoldDealToStorage(selectedPreset.id, soldTs);
+        setSoldDealsByCase((prev) => ({ ...prev, [selectedPreset.id]: soldTs }));
+
+        if (data.receipt) {
+          setPayoutReceipt(data.receipt as ClientAuditReceipt);
+        }
+        if (data.officialReceipt) {
+          const official = data.officialReceipt as OfficialReceiptRecord;
+          saveOfficialReceiptToStorage(official);
+          setOfficialReceiptsById((prev) => ({ ...prev, [official.receiptId]: official }));
+          setPayoutOfficialReceipt(official);
+          setActiveOfficialReceipt(official);
+        }
+        toast.success(
+          "Payment Confirmed · Vehicle Marked SOLD",
+          "Official Receipt generated and available in the Receipt tab."
+        );
+        if (isSellerRole) {
+          setDealStep("receipt");
+        }
+      } catch {
+        toast.error(
+          "Direct Payment Request Failed",
+          "Network error while syncing direct payment confirmation."
+        );
+      } finally {
+        setDirectPaySubmitting(false);
+      }
+    },
+    [
+      activeCustomCase,
+      activeDealRole,
+      activeDemoState,
+      customCaseMap,
+      analysis.deal_id,
+      analysis.escrow_calculation.net_payable_on_clearance_inr,
+      authUser?.accessToken,
+      authUser?.email,
+      authUser?.id,
+      dealStateToken,
+      dealStep,
+      isSellerRole,
+      loggedInDisplayName,
+      selectedPreset,
+      toast,
+    ]
   );
 
   const handleDeleteCustomCase = useCallback(
@@ -2858,8 +3120,27 @@ export default function GaadiClearDashboard() {
             (f) => !uploadedFilesByArtifactId.has(f.artifactId)
           );
           const dealJustSold = fresh.dealStatus === "SOLD" && !isActiveCaseSold;
+          const prevCustom = customCaseMap.get(fresh.id);
+          const partiesChanged =
+            Boolean(prevCustom) &&
+            (prevCustom?.buyerUserId !== fresh.buyerUserId ||
+              prevCustom?.sellerUserId !== fresh.sellerUserId ||
+              prevCustom?.buyerEmail !== fresh.buyerEmail ||
+              prevCustom?.sellerEmail !== fresh.sellerEmail);
+          const directPayChanged =
+            Boolean(prevCustom) &&
+            (prevCustom?.directPaymentStatus !== fresh.directPaymentStatus ||
+              prevCustom?.directPaymentClaim?.initiatedAt !==
+                fresh.directPaymentClaim?.initiatedAt);
 
-          if (newlyArrived.length > 0 || hasNewFiles || dealJustSold || options?.manual) {
+          if (
+            newlyArrived.length > 0 ||
+            hasNewFiles ||
+            dealJustSold ||
+            partiesChanged ||
+            directPayChanged ||
+            options?.manual
+          ) {
             setCustomCases((prev) =>
               prev.map((item) => (item.id === fresh.id ? fresh : item))
             );
@@ -2909,6 +3190,14 @@ export default function GaadiClearDashboard() {
                 : `${newlyArrived.length} new papers synced`,
               formatCleanArtifactTitle(firstNew.label)
             );
+          } else if (
+            partiesChanged &&
+            evaluateDealPartyReadiness(fresh, { isCustomCase: true }).hasBothParties
+          ) {
+            toast.success(
+              "Case Started · Deal Room Unlocked",
+              "Both Buyer and Seller are now present in this Deal Room."
+            );
           } else if (options?.manual) {
             toast.success("Papers up to date", "All uploaded documents are synced.");
           }
@@ -2931,8 +3220,16 @@ export default function GaadiClearDashboard() {
             const hasNewFiles = incomingFiles.some(
               (f) => !uploadedFilesByArtifactId.has(f.artifactId)
             );
+            const demoDirectPayChanged =
+              parsedDemo.directPaymentStatus !== activeDemoState?.directPaymentStatus ||
+              parsedDemo.dealStatus !== activeDemoState?.dealStatus;
 
-            if (newlyArrived.length > 0 || hasNewFiles || options?.manual) {
+            if (
+              newlyArrived.length > 0 ||
+              hasNewFiles ||
+              demoDirectPayChanged ||
+              options?.manual
+            ) {
               setDemoCaseStates((prev) => {
                 const merged = mergePersistedCaseStates(prev[targetCaseId], parsedDemo);
                 savePersistedCaseStateToStorage(merged);
@@ -2966,8 +3263,11 @@ export default function GaadiClearDashboard() {
       }
     },
     [
+      activeDemoState?.dealStatus,
+      activeDemoState?.directPaymentStatus,
       authUser?.accessToken,
       authUser?.id,
+      customCaseMap,
       isActiveCaseSold,
       selectedCaseId,
       toast,
@@ -3159,10 +3459,13 @@ export default function GaadiClearDashboard() {
     !analysis.extracted_records.hypothecation.form_35_noc_verified;
 
   const canUseSampleNoc =
+    hasBothParties &&
     hasPendingLoanNoc &&
     (!activeCustomCase || !supabaseConnected || Boolean(authUser?.isDemoJudge));
 
-  const activeWorkflowOrder = isSellerRole ? SELLER_WORKFLOW_ORDER : FULL_WORKFLOW_ORDER;
+  const sellerCanViewPayStep = isSellerRole && isPendingDirectSellerConfirm;
+  const activeWorkflowOrder =
+    isSellerRole && !sellerCanViewPayStep ? SELLER_WORKFLOW_ORDER : FULL_WORKFLOW_ORDER;
 
   const progressSteps = useMemo<StepperItem[]>(() => {
     const [s1, s2, s3, s4] = dict.workflow.stepLabels;
@@ -3177,9 +3480,9 @@ export default function GaadiClearDashboard() {
     const rtoClear = clearance.allFiveChecksGreen;
     const hasReceipt = activeCaseReceipts.length > 0;
     const baseThreeSteps: StepperItem[] = [
-      { id: "rto", label: s1, state: rtoClear ? "complete" : "blocked" },
-      { id: "papers", label: s2, state: "complete" },
-      { id: "whatsapp", label: s3, state: whatsappReceipt ? "complete" : "current" },
+      { id: "rto", label: s1, state: !hasBothParties ? "upcoming" : rtoClear ? "complete" : "blocked" },
+      { id: "papers", label: s2, state: !hasBothParties ? "upcoming" : "complete" },
+      { id: "whatsapp", label: s3, state: !hasBothParties ? "upcoming" : whatsappReceipt ? "complete" : "current" },
     ];
     const receiptStep: StepperItem = {
       id: "receipt",
@@ -3188,7 +3491,7 @@ export default function GaadiClearDashboard() {
       hideIndex: true,
       showGreenDot: hasReceipt,
     };
-    if (isSellerRole) {
+    if (isSellerRole && !sellerCanViewPayStep) {
       return [...baseThreeSteps, receiptStep];
     }
     const hasEscrowHold = Boolean(
@@ -3199,12 +3502,13 @@ export default function GaadiClearDashboard() {
       {
         id: "payment",
         label: s4,
-        state:
-          payoutReceipt || isActiveCaseSold
-            ? "complete"
-            : rtoClear || hasEscrowHold
-            ? "current"
-            : "current",
+        state: !hasBothParties
+          ? "upcoming"
+          : payoutReceipt || isActiveCaseSold
+          ? "complete"
+          : rtoClear || hasEscrowHold || isPendingDirectSellerConfirm
+          ? "current"
+          : "current",
       },
       receiptStep,
     ];
@@ -3217,15 +3521,18 @@ export default function GaadiClearDashboard() {
     combinedArtifacts,
     dict.workflow.stepLabels,
     escrowFunding,
+    hasBothParties,
     isActiveCaseSold,
+    isPendingDirectSellerConfirm,
     isSellerRole,
     language,
     payoutReceipt,
+    sellerCanViewPayStep,
     whatsappReceipt,
   ]);
 
   const clampedStep: DealWorkflowStep =
-    isSellerRole && dealStep === "payment" ? "whatsapp" : dealStep;
+    isSellerRole && !sellerCanViewPayStep && dealStep === "payment" ? "whatsapp" : dealStep;
   const currentStepIndex = activeWorkflowOrder.indexOf(clampedStep);
   const prevStep = currentStepIndex > 0 ? activeWorkflowOrder[currentStepIndex - 1] : null;
   const nextStep =
@@ -3536,26 +3843,68 @@ export default function GaadiClearDashboard() {
                       <span>All Cases</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowRawJson(false);
-                        setShowCaseLogs((prev) => !prev);
-                      }}
-                      data-testid="case-logs-toggle-btn"
-                      aria-pressed={showCaseLogs}
-                      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-[12.5px] font-medium transition-colors ${
-                        showCaseLogs
-                          ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]"
-                          : "bg-[var(--bg-surface)] border-[var(--border)] text-[var(--ink-primary)] hover:border-[var(--accent)]"
-                      }`}
-                    >
-                      <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Activity</span>
-                      <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular-nums">
-                        {caseLogs.length}
-                      </span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!activeCustomCase && selectedPreset && (
+                        <div
+                          role="group"
+                          aria-label="Demo role view"
+                          data-testid="demo-role-switcher"
+                          className="inline-flex items-center h-8 p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] text-[11.5px]"
+                        >
+                          {(["broker", "buyer", "seller"] as const).map((roleOption) => {
+                            const active = activeDealRole === roleOption;
+                            return (
+                              <button
+                                key={roleOption}
+                                type="button"
+                                onClick={() => {
+                                  const roleScopeId = authUser?.id || "guest";
+                                  saveJoinedRoleToStorage(
+                                    selectedPreset.id,
+                                    roleScopeId,
+                                    roleOption
+                                  );
+                                  setJoinedRoleByCase((prev) => ({
+                                    ...prev,
+                                    [selectedPreset.id]: roleOption,
+                                  }));
+                                }}
+                                aria-pressed={active}
+                                data-testid={`demo-role-btn-${roleOption}`}
+                                className={`h-7 px-2.5 rounded-md font-medium capitalize transition-colors ${
+                                  active
+                                    ? "bg-[var(--accent)] text-white"
+                                    : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                                }`}
+                              >
+                                {roleOption}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowRawJson(false);
+                          setShowCaseLogs((prev) => !prev);
+                        }}
+                        data-testid="case-logs-toggle-btn"
+                        aria-pressed={showCaseLogs}
+                        className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-[12.5px] font-medium transition-colors ${
+                          showCaseLogs
+                            ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]"
+                            : "bg-[var(--bg-surface)] border-[var(--border)] text-[var(--ink-primary)] hover:border-[var(--accent)]"
+                        }`}
+                      >
+                        <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Activity</span>
+                        <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular-nums">
+                          {caseLogs.length}
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Strict Seller Portal Banner (Seller Gets RTO, Papers, Chat & Receipt — NO Payment) */}
@@ -3587,6 +3936,34 @@ export default function GaadiClearDashboard() {
                     </div>
                   )}
 
+                  {/* Guardrail 1: Gate Case Start Until BOTH Buyer & Seller Are Present */}
+                  {activeCustomCase && !hasBothParties && (
+                    <WaitingForPartiesCard
+                      readiness={activePartyReadiness}
+                      shareCode={activeCustomCase.shareCode}
+                      canAssignEmail={canAssignPartyEmail}
+                      assigning={assigningPartyEmail}
+                      onAssignEmail={handleAssignPartyEmail}
+                      variant="header"
+                    />
+                  )}
+
+                  {/* Guardrail 2: Prominent Seller Direct Payment Confirmation Card in Deal Room Header */}
+                  {isSellerRole && isPendingDirectSellerConfirm && (
+                    <SellerDirectPayConfirmCard
+                      claim={activeDirectPaymentClaim}
+                      fallbackAmountInr={
+                        analysis.escrow_calculation.net_payable_on_clearance_inr
+                      }
+                      vehicleModel={analysis.vehicle_match.model_name}
+                      registrationNumber={analysis.vehicle_match.registration_number}
+                      submitting={directPaySubmitting}
+                      onConfirmReceived={() => void handleDirectPayAction("SELLER_CONFIRM")}
+                      onNotReceived={() => void handleDirectPayAction("SELLER_REJECT")}
+                      location="header"
+                    />
+                  )}
+
                   {/* ZONE 2 — Dark Asphalt Vehicle Anchor Card (persists across all steps) */}
                   <VehicleAnchorCard
                     analysis={analysis}
@@ -3604,12 +3981,12 @@ export default function GaadiClearDashboard() {
                     onReplayIntro={() => setIntroReplayCount((prev) => prev + 1)}
                   />
 
-                  {/* ZONE 3 — Flush Horizontal Underline Step Bar (Seller: 3 Steps; Broker/Buyer: 4 Steps) */}
+                  {/* ZONE 3 — Flush Horizontal Underline Step Bar (Seller: 3 Steps + Receipt, or 4 Pay when confirming direct pay) */}
                   <AstryxStepper
                     steps={progressSteps}
                     activeStepId={showRawJson || showCaseLogs ? undefined : clampedStep}
                     onStepSelect={(id) => {
-                      if (isSellerRole && id === "payment") return;
+                      if (isSellerRole && !sellerCanViewPayStep && id === "payment") return;
                       setShowRawJson(false);
                       setShowCaseLogs(false);
                       setDealStep(id as DealWorkflowStep);
@@ -3652,9 +4029,21 @@ export default function GaadiClearDashboard() {
                   {/* STEP 1: Flat Ledger Breakdown + 5 RTO Checks (incl. Insurance & PUC) + Owner & RC */}
                   {clampedStep === "rto" && (
                     <>
+                      {activeCustomCase && !hasBothParties && (
+                        <WaitingForPartiesCard
+                          readiness={activePartyReadiness}
+                          shareCode={activeCustomCase.shareCode}
+                          canAssignEmail={canAssignPartyEmail}
+                          assigning={assigningPartyEmail}
+                          onAssignEmail={handleAssignPartyEmail}
+                          variant="tab"
+                          tabLabel="1 Check"
+                        />
+                      )}
+
                       <DealLedgerStrip analysis={analysis} language={language} />
 
-                      {analysis.status === "NEEDS_CLARIFICATION" ? (
+                      {hasBothParties && analysis.status === "NEEDS_CLARIFICATION" ? (
                         <ClarificationBox
                           key={analysis.deal_id}
                           analysis={analysis}
@@ -3681,10 +4070,11 @@ export default function GaadiClearDashboard() {
                         clarificationState={activeClarificationState}
                         uploading={uploading}
                         uploadingCategory={uploadingCategory}
+                        caseLockedWaitingParties={!hasBothParties}
                         onUploadCategoryFile={handleUploadFile}
                       />
 
-                      {hasPendingLoanNoc && canUseSampleNoc && (
+                      {hasBothParties && hasPendingLoanNoc && canUseSampleNoc && (
                         <div
                           data-testid="pending-noc-alert-banner"
                           className="px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2.5"
@@ -3750,6 +4140,17 @@ export default function GaadiClearDashboard() {
                   {/* STEP 2: Structured 2x2 Evidence Cards & Upload (RC, Form 35 NOC, Insurance, PUC, Voice) */}
                   {clampedStep === "papers" && (
                     <div className="space-y-3">
+                      {activeCustomCase && !hasBothParties && (
+                        <WaitingForPartiesCard
+                          readiness={activePartyReadiness}
+                          shareCode={activeCustomCase.shareCode}
+                          canAssignEmail={canAssignPartyEmail}
+                          assigning={assigningPartyEmail}
+                          onAssignEmail={handleAssignPartyEmail}
+                          variant="tab"
+                          tabLabel="2 Papers"
+                        />
+                      )}
                       <ArtifactStream
                         artifacts={combinedArtifacts}
                         uploadedFilesByArtifactId={uploadedFilesByArtifactId}
@@ -3761,8 +4162,9 @@ export default function GaadiClearDashboard() {
                         uploading={uploading}
                         language={language}
                         showSampleNocButton={canUseSampleNoc}
-                        showSampleInsuranceButton={!insuranceUploaded}
-                        showSamplePucButton={!pucUploaded}
+                        showSampleInsuranceButton={hasBothParties && !insuranceUploaded}
+                        showSamplePucButton={hasBothParties && !pucUploaded}
+                        caseLockedWaitingParties={!hasBothParties}
                         showGuardrailForm={false}
                         onDraftChange={setCustomDraft}
                         onSubmitDraft={handleTestCustomMessage}
@@ -3794,8 +4196,8 @@ export default function GaadiClearDashboard() {
                     />
                   )}
 
-                  {/* STEP 4: Escrow Funding, Final Approval & AI Trace (STRICTLY HIDDEN FOR SELLER) */}
-                  {!isSellerRole && clampedStep === "payment" && (
+                  {/* STEP 4: Escrow Funding, Final Approval & Two-Step Direct Pay Confirmation */}
+                  {(!isSellerRole || sellerCanViewPayStep) && clampedStep === "payment" && (
                     <>
                       <ApprovalGate
                         analysis={analysis}
@@ -3842,21 +4244,36 @@ export default function GaadiClearDashboard() {
                         onReleaseEscrowToSeller={() =>
                           submitApproval("RELEASE_ESCROW", "ESCROW_TO_SELLER")
                         }
-                        onApprovePayout={() =>
-                          submitApproval("RELEASE_ESCROW", "DIRECT_PAYMENT")
+                        onApprovePayout={() => void handleDirectPayAction("INITIATE")}
+                        hasBothParties={hasBothParties}
+                        partyReadiness={activePartyReadiness}
+                        canAssignPartyEmail={canAssignPartyEmail}
+                        assigningPartyEmail={assigningPartyEmail}
+                        onAssignPartyEmail={handleAssignPartyEmail}
+                        directPaymentStatus={activeDirectPaymentStatus}
+                        directPaymentClaim={activeDirectPaymentClaim}
+                        directPaySubmitting={directPaySubmitting}
+                        onInitiateDirectPay={() => void handleDirectPayAction("INITIATE")}
+                        onSellerConfirmDirectPay={() =>
+                          void handleDirectPayAction("SELLER_CONFIRM")
+                        }
+                        onSellerRejectDirectPay={() =>
+                          void handleDirectPayAction("SELLER_REJECT")
                         }
                       />
-                      <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] px-4">
-                        <ModelTracePanel
-                          trace={analysis.sie_trace}
-                          aiTrace={aiTrace}
-                          sieMode={sieMode}
-                          language={language}
-                          sieHealth={sieHealth}
-                          testingSie={testingSie}
-                          onTestAllSie={handleTestAllSieModels}
-                        />
-                      </div>
+                      {!isSellerRole && (
+                        <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] px-4">
+                          <ModelTracePanel
+                            trace={analysis.sie_trace}
+                            aiTrace={aiTrace}
+                            sieMode={sieMode}
+                            language={language}
+                            sieHealth={sieHealth}
+                            testingSie={testingSie}
+                            onTestAllSie={handleTestAllSieModels}
+                          />
+                        </div>
+                      )}
                     </>
                   )}
 

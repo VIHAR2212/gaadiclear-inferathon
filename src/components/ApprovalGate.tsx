@@ -32,6 +32,16 @@ import type {
 } from "@/lib/cases/custom-cases";
 import { computeNetEscrowPayable } from "@/lib/escrow/razorpay";
 import { EscrowUpiQrPanel } from "@/components/EscrowUpiQrPanel";
+import type {
+  DealPartyReadiness,
+  DirectPaymentClaim,
+  DirectPaymentStatus,
+} from "@/lib/rules/deal-guardrails";
+import { WaitingForPartiesCard } from "@/components/WaitingForPartiesCard";
+import {
+  BuyerDirectPayWaitingBanner,
+  SellerDirectPayConfirmCard,
+} from "@/components/SellerDirectPayConfirmCard";
 
 /** Plain names for the checks that still block payment. */
 const PLAIN_CHECK_NAMES: Record<string, string> = {
@@ -143,6 +153,17 @@ interface ApprovalGateProps {
   onApproveWhatsApp: () => void;
   onReleaseEscrowToSeller: () => void;
   onApprovePayout: () => void;
+  hasBothParties?: boolean;
+  partyReadiness?: DealPartyReadiness;
+  canAssignPartyEmail?: boolean;
+  assigningPartyEmail?: boolean;
+  onAssignPartyEmail?: (role: "buyer" | "seller", email: string) => Promise<boolean> | boolean | void;
+  directPaymentStatus?: DirectPaymentStatus;
+  directPaymentClaim?: DirectPaymentClaim | null;
+  directPaySubmitting?: boolean;
+  onInitiateDirectPay?: () => void;
+  onSellerConfirmDirectPay?: () => void;
+  onSellerRejectDirectPay?: () => void;
 }
 
 export const ApprovalGate = React.memo(function ApprovalGate({
@@ -178,6 +199,17 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   onApproveWhatsApp,
   onReleaseEscrowToSeller,
   onApprovePayout,
+  hasBothParties = true,
+  partyReadiness,
+  canAssignPartyEmail = false,
+  assigningPartyEmail = false,
+  onAssignPartyEmail,
+  directPaymentStatus = "READY",
+  directPaymentClaim = null,
+  directPaySubmitting = false,
+  onInitiateDirectPay,
+  onSellerConfirmDirectPay,
+  onSellerRejectDirectPay,
 }: ApprovalGateProps) {
   const dict = getDictionary(language);
   const toast = useToast();
@@ -195,7 +227,10 @@ export const ApprovalGate = React.memo(function ApprovalGate({
     [analysis, artifacts, clarificationState, isCustomCase, isSold, verifiedDocs]
   );
   const isRoleBlocked = sellerReadOnly || actorRole === "seller";
+  const isPendingSellerConfirm =
+    !isSold && directPaymentStatus === "PENDING_SELLER_CONFIRMATION";
   const canPay =
+    hasBothParties &&
     !isRoleBlocked &&
     clearance.isDealFullyCleared &&
     analysis.escrow_calculation.payout_unlocked &&
@@ -370,6 +405,13 @@ export const ApprovalGate = React.memo(function ApprovalGate({
   };
 
   const handleLockEscrowFunds = async () => {
+    if (!hasBothParties) {
+      toast.error(
+        "Waiting for Buyer & Seller",
+        "Both Buyer and Seller must join the Deal Room before locking funds in escrow."
+      );
+      return;
+    }
     if (isRoleBlocked || isSold) {
       toast.error(
         "Escrow Lock Restricted",
@@ -525,6 +567,22 @@ export const ApprovalGate = React.memo(function ApprovalGate({
     partyEmails.brokerEmail,
   ].filter(Boolean).length;
 
+  if (!hasBothParties && partyReadiness) {
+    return (
+      <div className="space-y-3" data-testid="payment-gated-waiting-parties">
+        <WaitingForPartiesCard
+          readiness={partyReadiness}
+          shareCode={shareCode}
+          canAssignEmail={canAssignPartyEmail}
+          assigning={assigningPartyEmail}
+          onAssignEmail={onAssignPartyEmail}
+          variant="tab"
+          tabLabel="Payment, Escrow, and Direct Pay"
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
       {/* Flat Approval & Escrow Card directly on canvas */}
@@ -540,6 +598,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] font-medium ${
               isSold
                 ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 font-semibold"
+                : isPendingSellerConfirm
+                ? "bg-amber-500/15 text-amber-700 [html[data-ax-mode='dark']_&]:text-amber-300 border border-amber-500/35 font-semibold"
                 : activeEscrowHold
                 ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 font-semibold"
                 : canPay
@@ -557,6 +617,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
             <span>
               {isSold
                 ? "SOLD · Settled"
+                : isPendingSellerConfirm
+                ? "Pending Seller Confirmation"
                 : activeEscrowHold
                 ? "HELD IN ESCROW"
                 : canPay
@@ -599,8 +661,32 @@ export const ApprovalGate = React.memo(function ApprovalGate({
           </div>
         ) : (
           <>
-            {/* Zero-Trust 5-Check Checklist Banner (applies to Direct Instant Payout; Escrow Lock stays open) */}
-            {!canPay && clearance.missingCheckNames.length > 0 && (
+            {/* Two-Step Direct Payment Confirmation Banner (Seller sees confirm/reject; Buyer/Broker sees waiting banner) */}
+            {isPendingSellerConfirm && (
+              <div className="px-4 py-3.5 border-b border-[var(--border)]">
+                {isRoleBlocked && onSellerConfirmDirectPay && onSellerRejectDirectPay ? (
+                  <SellerDirectPayConfirmCard
+                    claim={directPaymentClaim}
+                    fallbackAmountInr={escrowAmountInr}
+                    vehicleModel={analysis.vehicle_match.model_name}
+                    registrationNumber={analysis.vehicle_match.registration_number}
+                    submitting={directPaySubmitting}
+                    onConfirmReceived={onSellerConfirmDirectPay}
+                    onNotReceived={onSellerRejectDirectPay}
+                    location="pay"
+                  />
+                ) : (
+                  <BuyerDirectPayWaitingBanner
+                    sellerName={sellerName}
+                    amountInr={directPaymentClaim?.amountInr || escrowAmountInr}
+                    initiatedAt={directPaymentClaim?.initiatedAt}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* Zero-Trust 5-Check Checklist Banner (applies to Direct Payout; Escrow Lock stays open) */}
+            {!canPay && !isRoleBlocked && clearance.missingCheckNames.length > 0 && (
               <div
                 role="status"
                 data-testid="payment-locked-checklist-banner"
@@ -609,7 +695,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                 <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-amber-800 [html[data-ax-mode='dark']_&]:text-amber-300">
                   <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>
-                    Direct instant payout requires 5/5 verified checks — you can still lock funds safely in Escrow now:
+                    Direct payout requires 5/5 verified checks — you can still lock funds safely in Escrow now:
                   </span>
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -626,7 +712,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               </div>
             )}
 
-            {/* STAGE 1 — Escrow-First Advance Hold (Allowed BEFORE Documents Are Verified) */}
+            {/* STAGE 1 — Escrow-First Advance Hold (Allowed BEFORE Documents Are Verified; hidden for Seller) */}
+            {!isRoleBlocked && (
             <div className="px-4 py-3.5 border-b border-[var(--border)] space-y-3">
               {activeEscrowHold ? (
                 <div
@@ -725,6 +812,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                       variant="primary"
                       disabled={
                         isRoleBlocked ||
+                        isPendingSellerConfirm ||
                         escrowAmountInr <= 0 ||
                         fundingLoading ||
                         submittingAction !== null
@@ -742,7 +830,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                     </AstryxButton>
                   </div>
 
-                  {!isRoleBlocked && (
+                  {!isRoleBlocked && !isPendingSellerConfirm && (
                     <EscrowUpiQrPanel
                       escrowAmountInr={escrowAmountInr}
                       dealId={analysis.deal_id}
@@ -756,6 +844,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                 </>
               )}
             </div>
+            )}
 
             {/* STAGE 2 — Release Escrow to Seller (Visible once Escrow is funded AND all 5 checks pass) */}
             {activeEscrowHold && canPay && !payoutReceipt && !sellerReadOnly && (
@@ -780,7 +869,7 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               </div>
             )}
 
-            {sellerReadOnly && (
+            {sellerReadOnly && !isPendingSellerConfirm && (
               <div
                 role="status"
                 data-testid="seller-escrow-lock"
@@ -790,7 +879,8 @@ export const ApprovalGate = React.memo(function ApprovalGate({
               </div>
             )}
 
-            {/* STAGE 3 — Approve WhatsApp + Direct Instant Payout (Locked until 5/5 checks pass) */}
+            {/* STAGE 3 — Approve WhatsApp + Two-Step Paid Directly to Seller (Locked until 5/5 checks pass; hidden for Seller) */}
+            {!isRoleBlocked && (
             <div className="p-4 flex flex-col sm:flex-row gap-2.5">
               <AstryxButton
                 variant="secondary"
@@ -819,11 +909,22 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                 <AstryxButton
                   variant="secondary"
                   disabled={
-                    sellerReadOnly || !canPay || Boolean(payoutReceipt) || submittingAction !== null
+                    isRoleBlocked ||
+                    !canPay ||
+                    isPendingSellerConfirm ||
+                    Boolean(payoutReceipt) ||
+                    submittingAction !== null ||
+                    directPaySubmitting
                   }
-                  onClick={onApprovePayout}
+                  onClick={onInitiateDirectPay ?? onApprovePayout}
                   data-testid="direct-pay-payout-btn"
-                  title={!canPay ? "Verify all papers first before direct instant payout" : undefined}
+                  title={
+                    isPendingSellerConfirm
+                      ? "Waiting for Seller to confirm receipt"
+                      : !canPay
+                      ? "Verify all 5 checks first before marking direct payment"
+                      : "Marks direct payment and asks Seller to confirm receipt before marking SOLD"
+                  }
                   className="flex-1 h-12"
                 >
                   {payoutReceipt ? (
@@ -833,6 +934,11 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                         {dict.paidPrefix} {formattedNet}
                       </span>
                     </>
+                  ) : isPendingSellerConfirm ? (
+                    <>
+                      <ShieldCheck className="w-4 h-4 shrink-0 text-amber-500" aria-hidden="true" />
+                      <span className="tabular-nums">Waiting for Seller Confirmation…</span>
+                    </>
                   ) : (
                     <>
                       {canPay ? (
@@ -841,17 +947,18 @@ export const ApprovalGate = React.memo(function ApprovalGate({
                         <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
                       )}
                       <span className="tabular-nums">
-                        {submittingAction === "RELEASE_ESCROW"
-                          ? dict.processingPayout
+                        {directPaySubmitting || submittingAction === "RELEASE_ESCROW"
+                          ? "Marking Direct Payment…"
                           : canPay
-                          ? "Pay Directly (Instant Payout)"
-                          : "Pay Directly (Verify all papers first)"}
+                          ? "Paid Directly to Seller"
+                          : "Paid Directly to Seller (Verify 5/5 checks first)"}
                       </span>
                     </>
                   )}
                 </AstryxButton>
               )}
             </div>
+            )}
           </>
         )}
 

@@ -23,6 +23,12 @@ import {
   hasVerifiedInsuranceArtifact,
   hasVerifiedPucArtifact,
 } from "@/lib/ui/plain-labels";
+import {
+  DirectPaymentClaim,
+  DirectPaymentStatus,
+  parseDirectPaymentClaim,
+  parseDirectPaymentStatus,
+} from "@/lib/rules/deal-guardrails";
 
 export interface CasePartySummary {
   vehicleNumber: string;
@@ -168,6 +174,8 @@ export interface CustomCaseRecord {
   soldAt?: string | null;
   escrowStatus?: EscrowPaymentStatus;
   escrowLockedAmount?: number;
+  directPaymentStatus?: DirectPaymentStatus;
+  directPaymentClaim?: DirectPaymentClaim | null;
   verifiedDocs?: VerifiedDocsSnapshot;
   clarificationState?: {
     clarificationResolved: boolean;
@@ -816,6 +824,13 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
       ? Math.round(rawEscrowLockedAmount)
       : undefined;
 
+  const directPaymentStatus = parseDirectPaymentStatus(
+    obj.directPaymentStatus ?? obj.direct_payment_status
+  );
+  const directPaymentClaim = parseDirectPaymentClaim(
+    obj.directPaymentClaim ?? obj.direct_payment_claim
+  );
+
   const caseReceipts = parseCaseReceiptsList(obj.caseReceipts ?? obj.case_receipts);
   const uploadedFiles = parseUploadedDocumentsList(obj.uploadedFiles ?? obj.uploaded_files);
 
@@ -849,6 +864,8 @@ export function parseCustomCaseRecord(raw: unknown): CustomCaseRecord | null {
     ...(soldAt ? { soldAt } : { soldAt: null }),
     ...(escrowStatus ? { escrowStatus } : {}),
     ...(escrowLockedAmount !== undefined ? { escrowLockedAmount } : {}),
+    ...(directPaymentStatus ? { directPaymentStatus } : {}),
+    ...(directPaymentClaim ? { directPaymentClaim } : {}),
     ...(verifiedDocs ? { verifiedDocs } : {}),
     ...(clarificationState ? { clarificationState } : {}),
     ...(caseReceipts ? { caseReceipts } : {}),

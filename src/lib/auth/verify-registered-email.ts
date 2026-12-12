@@ -6,6 +6,7 @@ export interface VerifyRegisteredEmailResult {
   exists: boolean;
   email: string;
   displayName?: string;
+  userId?: string;
 }
 
 export interface VerifyRegisteredEmailOptions {
@@ -18,7 +19,7 @@ export interface VerifyRegisteredEmailOptions {
     page: number,
     perPage: number
   ) => Promise<{
-    users: Array<{ email?: string | null; user_metadata?: Record<string, unknown> | null }>;
+    users: Array<{ id?: string | null; email?: string | null; user_metadata?: Record<string, unknown> | null }>;
     nextPage?: number | null;
     error?: unknown;
   }>;
@@ -101,6 +102,7 @@ export async function verifyRegisteredUserEmail(
           const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
           return {
             users: (data?.users ?? []) as Array<{
+              id?: string | null;
               email?: string | null;
               user_metadata?: Record<string, unknown> | null;
             }>,
@@ -123,6 +125,9 @@ export async function verifyRegisteredUserEmail(
             exists: true,
             email,
             displayName: extractUserDisplayName(match, email),
+            ...(typeof match.id === "string" && match.id.trim()
+              ? { userId: match.id.trim() }
+              : {}),
           };
         }
         if (nextPage === null) {

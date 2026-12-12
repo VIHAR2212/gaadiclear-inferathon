@@ -50,6 +50,7 @@ interface ArtifactStreamProps {
   showSampleNocButton?: boolean;
   showSampleInsuranceButton?: boolean;
   showSamplePucButton?: boolean;
+  caseLockedWaitingParties?: boolean;
   embedded?: boolean;
   showGuardrailForm?: boolean;
   onDraftChange: (value: string) => void;
@@ -140,6 +141,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
   showSampleNocButton = false,
   showSampleInsuranceButton = true,
   showSamplePucButton = true,
+  caseLockedWaitingParties = false,
   showGuardrailForm = false,
   onDraftChange,
   onSubmitDraft,
@@ -171,6 +173,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+    if (caseLockedWaitingParties) return;
     const file = e.dataTransfer.files?.[0];
     if (file) {
       onUploadFile(file, docCategory);
@@ -354,7 +357,8 @@ export const ArtifactStream = React.memo(function ArtifactStream({
         })}
       </div>
 
-      {/* Flat Upload Card directly on canvas */}
+      {/* Flat Upload Card directly on canvas (hidden while waiting for both parties) */}
+      {!caseLockedWaitingParties && (
       <div
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleDrop}
@@ -453,6 +457,7 @@ export const ArtifactStream = React.memo(function ArtifactStream({
           className="hidden"
         />
       </div>
+      )}
 
       {showGuardrailForm && (
         <form

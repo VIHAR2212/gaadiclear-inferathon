@@ -23,6 +23,10 @@ import { stripInternalStorageKeys } from "@/lib/documents/types";
 import { buildParticipantJoinedLogInput, CaseAuditLogEntry } from "@/lib/logs/case-logs";
 import { recordCaseAuditLogServer } from "@/lib/logs/server-case-logs";
 import { getSandboxId } from "@/lib/security/sandbox";
+import {
+  CASE_STARTED_LOG_ACTION,
+  evaluateDealPartyReadiness,
+} from "@/lib/rules/deal-guardrails";
 
 function sanitizeCaseForClient(record: CustomCaseRecord): CustomCaseRecord {
   if (!record.uploadedFiles || record.uploadedFiles.length === 0) {
@@ -293,7 +297,13 @@ export async function POST(req: NextRequest) {
             : {}),
         };
 
-    const recordJoinAuditLog = async (targetCase: CustomCaseRecord): Promise<CaseAuditLogEntry> => {
+    const wasReadyBefore = evaluateDealPartyReadiness(record, {
+      isCustomCase: true,
+    }).hasBothParties;
+
+    const recordJoinAuditLog = async (
+      targetCase: CustomCaseRecord
+    ): Promise<{ joinLog: CaseAuditLogEntry; caseStartedLog: CaseAuditLogEntry | null }> => {
       const logInput = buildParticipantJoinedLogInput({
         caseId: targetCase.id,
         role,
@@ -301,10 +311,31 @@ export async function POST(req: NextRequest) {
         actorEmail: actor.userEmail || `${role}@gaadiclear.in`,
         shareCode: targetCase.shareCode || shareCode,
       });
-      const { entry } = await recordCaseAuditLogServer(logInput, {
+      const { entry: joinLog } = await recordCaseAuditLogServer(logInput, {
         sandboxId: getSandboxId(req),
       });
-      return entry;
+
+      const isNowReady = evaluateDealPartyReadiness(targetCase, {
+        isCustomCase: true,
+      }).hasBothParties;
+      let caseStartedLog: CaseAuditLogEntry | null = null;
+      if (!wasReadyBefore && isNowReady) {
+        const started = await recordCaseAuditLogServer(
+          {
+            caseId: targetCase.id,
+            role,
+            actorEmail: actor.userEmail || `${role}@gaadiclear.in`,
+            actorName: joiningDisplayName || getRoleDisplayWord(role),
+            shareCode: targetCase.shareCode || shareCode,
+            action: CASE_STARTED_LOG_ACTION,
+            details: `Buyer (${targetCase.buyerName || targetCase.buyerEmail || "Verified Buyer"}) and Seller (${targetCase.sellerName || targetCase.sellerEmail || "Verified Seller"}) are both present · Deal Room workflow unlocked.`,
+          },
+          { sandboxId: getSandboxId(req) }
+        );
+        caseStartedLog = started.entry;
+      }
+
+      return { joinLog, caseStartedLog };
     };
 
     const supabase = getSupabaseAdminClient();
@@ -398,13 +429,14 @@ export async function POST(req: NextRequest) {
             );
           }
           const parsed = mapDbRowToCustomCase(claimed[0]) ?? updated;
-          const joinLog = await recordJoinAuditLog(parsed);
+          const { joinLog, caseStartedLog } = await recordJoinAuditLog(parsed);
           return NextResponse.json({
             ok: true,
             case: sanitizeCaseForClient(parsed),
             role,
             joinedAs: role,
             joinLog,
+            ...(caseStartedLog ? { caseStartedLog } : {}),
             persisted: "supabase",
           });
         }
@@ -441,13 +473,14 @@ export async function POST(req: NextRequest) {
               .maybeSingle();
             if (synced) {
               const parsedSynced = mapDbRowToCustomCase(synced) ?? updated;
-              const joinLog = await recordJoinAuditLog(parsedSynced);
+              const { joinLog, caseStartedLog } = await recordJoinAuditLog(parsedSynced);
               return NextResponse.json({
                 ok: true,
                 case: sanitizeCaseForClient(parsedSynced),
                 role,
                 joinedAs: role,
                 joinLog,
+                ...(caseStartedLog ? { caseStartedLog } : {}),
                 persisted: "supabase",
               });
             }
@@ -472,13 +505,14 @@ export async function POST(req: NextRequest) {
             );
           }
           const parsedSaved = mapDbRowToCustomCase(saved) ?? updated;
-          const joinLog = await recordJoinAuditLog(parsedSaved);
+          const { joinLog, caseStartedLog } = await recordJoinAuditLog(parsedSaved);
           return NextResponse.json({
             ok: true,
             case: sanitizeCaseForClient(parsedSaved),
             role,
             joinedAs: role,
             joinLog,
+            ...(caseStartedLog ? { caseStartedLog } : {}),
             persisted: "supabase",
           });
         }
@@ -502,7 +536,7 @@ export async function POST(req: NextRequest) {
       setFallbackCasesStore([...store, signed]);
     }
 
-    const joinLog = await recordJoinAuditLog(signed);
+    const { joinLog, caseStartedLog } = await recordJoinAuditLog(signed);
 
     return NextResponse.json({
       ok: true,
@@ -510,6 +544,7 @@ export async function POST(req: NextRequest) {
       role,
       joinedAs: role,
       joinLog,
+      ...(caseStartedLog ? { caseStartedLog } : {}),
       persisted: supabase ? "supabase" : "memory",
     });
   } catch {

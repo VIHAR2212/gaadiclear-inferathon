@@ -20,6 +20,7 @@ interface MandatoryChecksProps {
   clarificationState?: MandatoryChecksOptions["clarificationState"];
   uploading?: boolean;
   uploadingCategory?: UploadDocumentCategory | null;
+  caseLockedWaitingParties?: boolean;
   onUploadCategoryFile?: (file: File, category: UploadDocumentCategory) => void;
 }
 
@@ -187,6 +188,7 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
   clarificationState = null,
   uploading = false,
   uploadingCategory = null,
+  caseLockedWaitingParties = false,
   onUploadCategoryFile,
 }: MandatoryChecksProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -250,7 +252,7 @@ export const MandatoryChecks = React.memo(function MandatoryChecks({
             : "bg-[var(--danger-bg)] text-[var(--danger-ink)]";
 
         const inlineAction =
-          item.state !== "passed" && onUploadCategoryFile
+          !caseLockedWaitingParties && item.state !== "passed" && onUploadCategoryFile
             ? INLINE_UPLOAD_MAP[item.id]
             : undefined;
         const isRowUploading = Boolean(

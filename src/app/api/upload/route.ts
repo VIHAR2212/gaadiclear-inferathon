@@ -55,6 +55,10 @@ import {
   stripInternalStorageKeys,
   UploadedDocumentMeta,
 } from "@/lib/documents/types";
+import {
+  evaluateDealPartyReadiness,
+  PARTIES_NOT_READY_ERROR,
+} from "@/lib/rules/deal-guardrails";
 
 export const maxDuration = 60;
 
@@ -251,6 +255,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: resolved.error }, { status: resolved.status });
     }
     const ctx = resolved.ctx;
+    if (
+      ctx.isCustom &&
+      !evaluateDealPartyReadiness(ctx.record, { isCustomCase: true }).hasBothParties
+    ) {
+      return NextResponse.json(
+        { ok: false, error: PARTIES_NOT_READY_ERROR, waitingForParties: true },
+        { status: 403 }
+      );
+    }
     const selected = ctx.preset;
     const logSandboxId = ctx.isCustom ? null : ctx.sandboxId;
 

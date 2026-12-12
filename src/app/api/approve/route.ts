@@ -35,6 +35,10 @@ import { buildOfficialReceiptCore, issueReceiptToken } from "@/lib/receipts/serv
 import { hmacHex } from "@/lib/security/keys";
 import { getSandboxId } from "@/lib/security/sandbox";
 import { rateLimitOrNull } from "@/lib/security/rate-limit";
+import {
+  evaluateDealPartyReadiness,
+  PARTIES_NOT_READY_ERROR,
+} from "@/lib/rules/deal-guardrails";
 
 const ALLOWED_ACTIONS = new Set<ApprovalAction>(["SEND_WHATSAPP_REPLY", "RELEASE_ESCROW"]);
 
@@ -152,6 +156,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: resolved.error }, { status: resolved.status });
     }
     const ctx = resolved.ctx;
+    if (
+      ctx.isCustom &&
+      !evaluateDealPartyReadiness(ctx.record, { isCustomCase: true }).hasBothParties
+    ) {
+      return NextResponse.json(
+        { ok: false, error: PARTIES_NOT_READY_ERROR, waitingForParties: true },
+        { status: 403 }
+      );
+    }
 
     const snapshot = await resolveDealSnapshot(ctx, {
       dealId,

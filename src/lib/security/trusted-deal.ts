@@ -11,6 +11,10 @@ import {
   parseCustomCaseRecord,
   resolveServerDealRole,
 } from "@/lib/cases/custom-cases";
+import type {
+  DirectPaymentClaim,
+  DirectPaymentStatus,
+} from "@/lib/rules/deal-guardrails";
 import {
   getServerDemoCaseState,
   isBuiltInDemoCaseId,
@@ -280,6 +284,8 @@ export async function persistContextState(
     soldAt?: string;
     escrowStatus?: EscrowPaymentStatus;
     escrowLockedAmount?: number;
+    directPaymentStatus?: DirectPaymentStatus;
+    directPaymentClaim?: DirectPaymentClaim | null;
     caseReceipts?: OfficialReceiptRecord[];
     uploadedFile?: UploadedDocumentMeta | null;
   }
@@ -303,6 +309,12 @@ export async function persistContextState(
       ...(extra?.escrowStatus ? { escrowStatus: extra.escrowStatus } : {}),
       ...(extra?.escrowLockedAmount !== undefined
         ? { escrowLockedAmount: extra.escrowLockedAmount }
+        : {}),
+      ...(extra?.directPaymentStatus !== undefined
+        ? { directPaymentStatus: extra.directPaymentStatus }
+        : {}),
+      ...(extra?.directPaymentClaim !== undefined
+        ? { directPaymentClaim: extra.directPaymentClaim }
         : {}),
       ...(extra?.caseReceipts ? { caseReceipts: extra.caseReceipts } : {}),
     });
@@ -335,6 +347,12 @@ export async function persistContextState(
     ...(extra?.escrowStatus ? { escrowStatus: extra.escrowStatus } : {}),
     ...(extra?.escrowLockedAmount !== undefined
       ? { escrowLockedAmount: extra.escrowLockedAmount }
+      : {}),
+    ...(extra?.directPaymentStatus !== undefined
+      ? { directPaymentStatus: extra.directPaymentStatus }
+      : {}),
+    ...(extra?.directPaymentClaim !== undefined
+      ? { directPaymentClaim: extra.directPaymentClaim }
       : {}),
     ...(mergedReceipts ? { caseReceipts: mergedReceipts } : {}),
   };

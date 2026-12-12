@@ -23,6 +23,12 @@ import {
 import type { ChallanSplitOption } from "@/lib/sie/pipeline";
 import { enforceDealInvariants } from "@/lib/rules/rto-engine";
 import { SIE_MODELS } from "@/lib/sie/client";
+import {
+  DirectPaymentClaim,
+  DirectPaymentStatus,
+  parseDirectPaymentClaim,
+  parseDirectPaymentStatus,
+} from "@/lib/rules/deal-guardrails";
 
 export const BUILTIN_DEMO_CASE_IDS = [
   "case-1",
@@ -61,6 +67,8 @@ export interface PersistedCaseState {
   soldAt?: string | null;
   escrowStatus?: EscrowPaymentStatus;
   escrowLockedAmount?: number;
+  directPaymentStatus?: DirectPaymentStatus;
+  directPaymentClaim?: DirectPaymentClaim | null;
   caseReceipts?: OfficialReceiptRecord[];
   updatedAt: string;
 }
@@ -179,6 +187,13 @@ export function parsePersistedCaseState(
       ? Math.round(rawEscrowLockedAmount)
       : undefined;
 
+  const directPaymentStatus = parseDirectPaymentStatus(
+    obj.directPaymentStatus ?? obj.direct_payment_status
+  );
+  const directPaymentClaim = parseDirectPaymentClaim(
+    obj.directPaymentClaim ?? obj.direct_payment_claim
+  );
+
   const caseReceipts = parseCaseReceiptsList(obj.caseReceipts ?? obj.case_receipts);
   const uploadedFiles = parseUploadedDocumentsList(obj.uploadedFiles ?? obj.uploaded_files);
   const updatedAt =
@@ -198,6 +213,8 @@ export function parsePersistedCaseState(
     ...(soldAt ? { soldAt } : {}),
     ...(escrowStatus ? { escrowStatus } : {}),
     ...(escrowLockedAmount !== undefined ? { escrowLockedAmount } : {}),
+    ...(directPaymentStatus ? { directPaymentStatus } : {}),
+    ...(directPaymentClaim ? { directPaymentClaim } : {}),
     ...(caseReceipts ? { caseReceipts } : {}),
     updatedAt,
   };
@@ -266,6 +283,15 @@ export function mergePersistedCaseStates(
       ? incoming.escrowLockedAmount
       : existing?.escrowLockedAmount;
 
+  const directPaymentStatus =
+    incoming.directPaymentStatus !== undefined
+      ? incoming.directPaymentStatus
+      : existing?.directPaymentStatus;
+  const directPaymentClaim =
+    incoming.directPaymentClaim !== undefined
+      ? incoming.directPaymentClaim
+      : existing?.directPaymentClaim;
+
   return {
     caseId: incoming.caseId,
     ...(mergedVerified ? { verifiedDocs: mergedVerified } : {}),
@@ -281,6 +307,8 @@ export function mergePersistedCaseStates(
     ...(soldAt ? { soldAt } : {}),
     ...(escrowStatus ? { escrowStatus } : {}),
     ...(escrowLockedAmount !== undefined ? { escrowLockedAmount } : {}),
+    ...(directPaymentStatus ? { directPaymentStatus } : {}),
+    ...(directPaymentClaim ? { directPaymentClaim } : {}),
     ...(mergedReceipts ? { caseReceipts: mergedReceipts } : {}),
     updatedAt: new Date().toISOString(),
   };
